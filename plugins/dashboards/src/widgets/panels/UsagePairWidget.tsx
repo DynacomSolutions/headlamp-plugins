@@ -35,6 +35,7 @@ const prepare = (ring: PanelRing) => ({
   data: ringToSunburst(ring, { groupBy: 'node' }),
   format: ringFormat(ring),
   title: ring.label,
+  ...(ring.source ? { caption: ring.source } : {}),
 });
 
 function UsagePairWidgetView({
