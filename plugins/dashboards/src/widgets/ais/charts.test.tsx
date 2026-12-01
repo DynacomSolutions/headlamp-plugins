@@ -7,6 +7,7 @@ import { legendHeight } from '../sunburst/NodeSunburstChart';
 import { legendColumns, PieChart } from '../sunburst/PieChart';
 import { SunburstChart } from '../sunburst/SunburstChart';
 import { agentPaint, brightness, identityShade, inkOn, mixColour } from './agentRings';
+import { servingByPool } from './agents';
 import {
   accountsNote,
   agentPlacement,
@@ -165,6 +166,57 @@ describe('agentPlacement with the agent fields', () => {
     const r = panel('a', [row('claude', 'red')]).rows[0];
     expect(r.agent).toBeUndefined();
     expect(agentPlacement(r, members)).toEqual({ pool: 'pool-one', identity: 'red' });
+  });
+});
+
+describe('the route of an agent with no pool name', () => {
+  const members = poolMembers(swap);
+  const place = (fields: Record<string, unknown>) =>
+    agentPlacement(fieldPanel([agentRow(fields)]).rows[0], members);
+  it('puts route pool with a null pool in "Pool not reported", never in Direct', () => {
+    expect(
+      place({ route: 'pool', pool: null, identity: 'red', identitySource: 'gateway-ledger' })
+    ).toEqual({ pool: POOL_NOT_REPORTED_KEY, identity: 'red' });
+  });
+  it('puts route pin with a null pool in Direct', () => {
+    expect(
+      place({ route: 'pin', pool: null, identity: 'solo', identitySource: 'config-dir' })
+    ).toEqual({ pool: DIRECT_KEY, identity: 'solo' });
+  });
+  it('puts a legacy row with no route and a null pool in Direct', () => {
+    expect(place({ pool: null, identity: 'solo', identitySource: 'config-dir' })).toEqual({
+      pool: DIRECT_KEY,
+      identity: 'solo',
+    });
+  });
+  it('keeps a named pool whatever the route says', () => {
+    expect(place({ route: 'pool', pool: 'pool-x', identity: 'red', identitySource: 'x' })).toEqual({
+      pool: 'pool-x',
+      identity: 'red',
+    });
+    expect(place({ route: 'pin', pool: 'pool-x', identity: 'red', identitySource: 'x' })).toEqual({
+      pool: 'pool-x',
+      identity: 'red',
+    });
+  });
+  it('draws the three kinds in the sunburst: only pin and legacy are Direct Identity', () => {
+    const data = agentsToSunburst(
+      fieldPanel([
+        agentRow({ route: 'pool', pool: null, identity: 'red', identitySource: 'a' }),
+        agentRow({ route: 'pin', pool: null, identity: 'solo', identitySource: 'b' }),
+        agentRow({ pool: null, identity: 'old', identitySource: 'c' }),
+      ]),
+      null
+    );
+    const byKey = new Map(data.nodes?.map(n => [n.key, n.categories.map(c => c.label)]));
+    expect(byKey.get(POOL_NOT_REPORTED_KEY)).toEqual(['red']);
+    expect(byKey.get(DIRECT_KEY)?.sort()).toEqual(['old', 'solo']);
+  });
+  it('does not make a pool serving entry for a row with a null pool', () => {
+    const agents = fieldPanel([
+      agentRow({ route: 'pool', pool: null, identity: 'red', identitySource: 'gateway-ledger' }),
+    ]);
+    expect(servingByPool(agents).size).toBe(0);
   });
 });
 

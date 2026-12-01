@@ -24,6 +24,8 @@ export interface AgentRecord {
   source: string;
   /** The pool identity that the session runs under, for example an idle pool agent. Null if none. */
   sessionIdentity: string | null;
+  /** `pool` or `pin`, as the feed says. Empty for a legacy feed or a table row. */
+  route: string;
   age: string;
 }
 
@@ -63,6 +65,7 @@ export function agentTable(panel: PanelModel | null | undefined): AgentRecord[] 
         accounts: a.identities,
         source: a.identitySource,
         sessionIdentity: a.sessionIdentity,
+        route: a.route,
         age: r.value.trim(),
       };
     });
@@ -76,6 +79,7 @@ export function agentTable(panel: PanelModel | null | undefined): AgentRecord[] 
     accounts: [],
     source: text(r.identitySource),
     sessionIdentity: text(r.sessionIdentity) || null,
+    route: text(r.route).toLowerCase(),
     age: text(r.age),
   }));
 }

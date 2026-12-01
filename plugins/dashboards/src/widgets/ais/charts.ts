@@ -94,14 +94,23 @@ export function poolMembers(swap: PanelModel | null | undefined): Map<string, st
  * - An agent with `identitySource` "pod-idle" and no identity is idle: the feed said so, so it is
  *   "Idle" and never "not reported". The pool ring groups by the `pool` name only, whatever the
  *   name is. An idle agent with no pool is in "Pool not reported".
- * - A null pool is a direct login. Neither pool nor identity: not placed.
+ * - A null pool is a direct login only for the route `pin` or a feed with no route. The route `pool`
+ *   with a null pool is "Pool not reported". Neither pool nor identity: not placed.
  */
-function placeFields(pool: string | null, identity: string | null, source: string): AgentPlacement {
+function placeFields(
+  pool: string | null,
+  identity: string | null,
+  source: string,
+  route: string
+): AgentPlacement {
   if (identity === null && source === IDLE_SOURCE) {
     return { pool: pool ?? POOL_NOT_REPORTED_KEY, identity: IDENTITY_IDLE_KEY };
   }
+  // A null pool is a direct login only for the route `pin`, or for a legacy feed with no route. A row
+  // with the route `pool` and no pool name is a pool agent whose pool is not known.
+  const direct = identity !== null && route !== 'pool';
   return {
-    pool: pool ?? (identity === null ? POOL_NOT_REPORTED_KEY : DIRECT_KEY),
+    pool: pool ?? (direct ? DIRECT_KEY : POOL_NOT_REPORTED_KEY),
     identity: identity ?? IDENTITY_NOT_REPORTED_KEY,
   };
 }
@@ -121,7 +130,7 @@ export function agentPlacement(row: PanelRow, members: Map<string, string>): Age
   if (fields) {
     // The new fields are the truth: a null pool is a direct login. Neither pool nor identity: not placed.
     const identity = fields.activeIdentity ?? fields.identity;
-    return placeFields(fields.pool, identity, fields.identitySource);
+    return placeFields(fields.pool, identity, fields.identitySource, fields.route);
   }
   const word = row.detail.trim();
   if (word === '' || /^unknown identity$/i.test(word)) {
@@ -150,7 +159,7 @@ export function placeAgents(
   const table = agentTable(agents);
   if (table) {
     return table.map(a => ({
-      ...placeFields(a.pool, a.identity, a.source),
+      ...placeFields(a.pool, a.identity, a.source, a.route),
       tool: a.tool || 'agent',
       source: a.source,
       sessionIdentity: a.sessionIdentity,

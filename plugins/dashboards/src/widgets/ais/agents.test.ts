@@ -63,6 +63,7 @@ describe('agentTable', () => {
         accounts: [],
         source: 'gateway-ledger',
         sessionIdentity: null,
+        route: '',
         age: '1h 2m',
       },
     ]);
@@ -163,6 +164,7 @@ describe('agentTable with an idle pool agent', () => {
         accounts: [],
         source: 'pod-idle',
         sessionIdentity: 'pool-session-a',
+        route: '',
         age: '2h',
       },
     ]);
