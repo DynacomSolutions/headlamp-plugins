@@ -62,6 +62,8 @@ describe('agentTable', () => {
         tool: 'claude',
         accounts: [],
         source: 'gateway-ledger',
+        sessionIdentity: null,
+        route: '',
         age: '1h 2m',
       },
     ]);
@@ -129,6 +131,43 @@ describe('agentTable with the agent fields on the rows', () => {
   });
   it('lists a gateway-session member as served by its pool', () => {
     expect(Array.from(servingByPool(rowPanel))).toEqual([['pool-x', ['blue']]]);
+  });
+});
+
+describe('agentTable with an idle pool agent', () => {
+  it('keeps the session identity and the pod-idle source of a row with a null identity', () => {
+    const panel = parsePanel({
+      version: 1,
+      id: 'agents',
+      title: 'Agents',
+      status: 'ok',
+      summary: '',
+      stats: [],
+      rows: [
+        {
+          label: 'claude',
+          detail: 'x',
+          value: '2h',
+          status: 'ok',
+          pool: 'pool-x',
+          identity: null,
+          identitySource: 'pod-idle',
+          sessionIdentity: 'pool-session-a',
+        },
+      ],
+    });
+    expect(agentTable(panel)).toEqual([
+      {
+        pool: 'pool-x',
+        identity: null,
+        tool: 'claude',
+        accounts: [],
+        source: 'pod-idle',
+        sessionIdentity: 'pool-session-a',
+        route: '',
+        age: '2h',
+      },
+    ]);
   });
 });
 

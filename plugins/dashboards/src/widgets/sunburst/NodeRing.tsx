@@ -9,7 +9,7 @@ import { useTheme } from '@mui/material/styles';
 import React from 'react';
 import {
   arcPath,
-  fitCentreText,
+  CENTRE,
   freeKey,
   layoutNodeArcs,
   NodeArcKind,
@@ -19,19 +19,28 @@ import {
   SunburstNode,
 } from './geometry';
 import { childShade, colourAt, Mode } from './palette';
-import { clip, percent, RADIUS, VIEW } from './shared';
+import { canvasMeasure, fitHole, fitRingLabel, FittedLabel, HoleItem, HoleLine } from './ringFit';
+import { percent, RADIUS, VIEW } from './shared';
 
 /** Pattern ids must be unique on a page that holds several charts. */
 let patternCounter = 0;
 
-/** The side of a logo before a node label in the ring, in viewBox units. */
+/** The side of a logo that only has to exist, in viewBox units. The fit sets the real size. */
 const ICON = 7;
-/** The font size of a pool name and of an identity or provider name in the ring, in viewBox units. */
-const NODE_FONT = 6.2;
-const RING_FONT = 5.4;
-/** The width of a glyph as a share of the font size, and the longest text on one arc. */
-const GLYPH_SHARE = 0.58;
-const MAX_TEXT = 56;
+/** The largest text of a pool name and of an identity or provider name, in viewBox units. */
+const NODE_FONT = 7.5;
+const RING_FONT = 6.5;
+/** The largest logo that stands alone on an arc, in viewBox units. */
+const MAX_ICON = 10;
+/**
+ * The smallest text and logo that show, in CSS pixels. Under the text minimum the text goes and the
+ * logo stays. Under the logo minimum the logo goes too. The arc keeps its tooltip and its label for
+ * a screen reader.
+ */
+export const MIN_TEXT_PX = 10;
+export const MIN_ICON_PX = 10;
+/** The pixels of one viewBox unit when the ring fills its box and has no size of its own. */
+const DEFAULT_PX_PER_UNIT = 2.4;
 
 /** The crosshatch: two sets of thin lines at right angles, turned by 45 degrees. */
 const HATCH_STEP = 3.4;
@@ -167,7 +176,9 @@ export interface NodeRingProps {
     label: string,
     size: number,
     at?: { x: number; y: number },
-    kind?: ArcRef['kind']
+    kind?: ArcRef['kind'],
+    /** The fill that the logo sits on, so the logo can keep its contrast with it. */
+    onFill?: string
   ) => JSX.Element | null;
   /** The fill and the ink of an arc. An arc that it gives nothing for keeps the default colours. */
   paint?: (arc: ArcRef) => ArcPaint | undefined;
@@ -251,39 +262,81 @@ export function NodeRing({
     return a.categoryKey === shownArc.categoryKey;
   };
 
-  const centreLabel = shownArc ? clip(shownArc.label, 22) : title;
+  const centreLabel = shownArc ? shownArc.label : title;
   const centreValue = shownArc ? format(shownArc.value) : format(used);
   const centreSub = shownArc
     ? shownArc.kind === 'node'
       ? `${percent(share(shownArc.value))} of ${unit ?? 'capacity'}`
-      : `${clip(shownArc.nodeLabel, 10)} · ${percent(share(shownArc.value))}`
+      : `${shownArc.nodeLabel} · ${percent(share(shownArc.value))}`
     : unit
     ? unit
     : `of ${format(data.capacity)} (${percent(capacity > 0 ? Math.min(1, used / capacity) : 0)})`;
 
   /**
-   * What an arc shows on the ring. Without `ringLabels` only a node name shows, whole or not at all. With `ringLabels`, a
-   * node, identity or provider name that is too long for its arc is cut with an ellipsis, down to 4
-   * letters, and a provider arc that fits only its logo shows the logo.
+   * What an arc shows on the ring (see `ringFit.ts`). Without `ringLabels` only a node name shows.
+   * Text and logo stay whole and inside the arc. The text shrinks to the minimum size, then goes and
+   * leaves the logo. When the logo does not fit either, the arc shows nothing.
    */
-  const ringLabel = (a: NodeArcShape): { text: string; icon: boolean } | null => {
-    const kind = a.kind === 'node' || a.kind === 'category' || a.kind === 'child' ? a.kind : null;
-    if (!kind || (kind !== 'node' && !ringLabels)) return null;
-    const font = kind === 'node' ? NODE_FONT : RING_FONT;
-    const r = (a.inner + a.outer) / 2;
-    // The text is a straight line along the middle of the arc: long text would leave the ring.
-    const room = Math.min(2 * r * Math.sin(Math.min(a.end - a.start, Math.PI) / 2) - 3, MAX_TEXT);
-    const glyph = font * GLYPH_SHARE;
-    const hasIcon = !!labelIcon?.(a.label, ICON, undefined, kind);
-    const iconRoom = hasIcon ? ICON + 2 : 0;
-    const chars = Math.floor((room - iconRoom) / glyph);
-    const icon = hasIcon;
-    if (chars >= a.label.length) return { text: a.label, icon };
-    if (!ringLabels) return null;
-    if (chars >= 4) return { text: `${a.label.slice(0, chars - 1)}\u2026`, icon };
-    if (hasIcon && room >= ICON + 1) return { text: '', icon };
-    return null;
-  };
+  const pxPerUnit = size > 0 ? size / VIEW : DEFAULT_PX_PER_UNIT;
+  const family = theme.typography.fontFamily ?? 'sans-serif';
+  // A font that loads after the first draw changes the text widths, so the fit runs again.
+  const [fontsLoaded, setFontsLoaded] = React.useState(0);
+  React.useEffect(() => {
+    const fonts = typeof document === 'undefined' ? undefined : document.fonts;
+    if (!fonts?.addEventListener) return undefined;
+    const again = (): void => setFontsLoaded(n => n + 1);
+    fonts.addEventListener('loadingdone', again);
+    return () => fonts.removeEventListener('loadingdone', again);
+  }, []);
+  const labels = React.useMemo(() => {
+    const measure = canvasMeasure(family);
+    const minFont = MIN_TEXT_PX / pxPerUnit;
+    const minIcon = MIN_ICON_PX / pxPerUnit;
+    const out: Array<{ arc: NodeArcShape; fit: FittedLabel }> = [];
+    for (const a of arcs) {
+      const kind = a.kind === 'node' || a.kind === 'category' || a.kind === 'child' ? a.kind : null;
+      if (!kind || (kind !== 'node' && !ringLabels)) continue;
+      const fit = fitRingLabel(
+        { inner: a.inner, outer: a.outer, start: a.start, end: a.end },
+        {
+          text: a.label,
+          hasIcon: !!labelIcon?.(a.label, ICON, undefined, kind),
+          weight: kind === 'node' ? 600 : 500,
+          maxFont: kind === 'node' ? NODE_FONT : RING_FONT,
+          minFont,
+          maxIcon: MAX_ICON,
+          minIcon,
+          measure,
+        }
+      );
+      if (fit) out.push({ arc: a, fit });
+    }
+    return out;
+    // `fontsLoaded` only asks for a new measure when a font arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arcs, ringLabels, labelIcon, pxPerUnit, family, fontsLoaded]);
+
+  // The centre text. It stays inside the hole: it shrinks to the minimum size, breaks into two
+  // lines when it can, and leaves out the lines that do not fit (the tooltip names the arc).
+  const centre = React.useMemo((): HoleLine[] => {
+    const items: HoleItem[] = [
+      { id: 'value', text: centreValue, base: 22, weight: 600, canSplit: false, rank: 0 },
+      { id: 'label', text: centreLabel, base: 9.5, weight: 400, canSplit: true, rank: 1 },
+      { id: 'sub', text: centreSub, base: 8, weight: 400, canSplit: true, rank: 2 },
+    ];
+    // Show the lines in reading order: label, value, sub.
+    const order = ['label', 'value', 'sub'];
+    const lines = fitHole(
+      items.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)),
+      {
+        hole: RADIUS * CENTRE,
+        minFont: MIN_TEXT_PX / pxPerUnit,
+        measure: canvasMeasure(family),
+      }
+    );
+    return lines;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [centreLabel, centreValue, centreSub, pxPerUnit, family, fontsLoaded]);
 
   return (
     <svg
@@ -374,55 +427,64 @@ export function NodeRing({
           </path>
         );
       })}
-      {arcs.map(a => {
-        const label = ringLabel(a);
-        if (!label) return null;
+      {labels.map(({ arc: a, fit }) => {
         const kind = a.kind as ArcRef['kind'];
-        const font = kind === 'node' ? NODE_FONT : RING_FONT;
         const mid = (a.start + a.end) / 2;
         const r = (a.inner + a.outer) / 2;
         const x = r * Math.sin(mid);
         const y = -r * Math.cos(mid);
-        // Turn the text with the arc, and keep it upright in the lower half.
+        // Turn the label with the arc and keep it upright. Along the tangent the text runs round
+        // the ring. Along the radius it runs out from the centre.
         const deg = (mid * 180) / Math.PI;
-        const turn = deg > 90 && deg < 270 ? deg + 180 : deg;
-        // A logo goes before the label. The logo and the label together stay centred on the arc.
-        const textWidth = label.text.length * font * GLYPH_SHARE;
-        const gap = label.text && label.icon ? 1 : 0;
-        const icon = label.icon
-          ? labelIcon?.(
-              a.label,
-              ICON,
-              { x: x - (textWidth + ICON + gap) / 2, y: y - ICON / 2 },
-              kind
-            )
-          : null;
-        const ink = paint?.(a)?.ink ?? theme.palette.text.primary;
+        const turn =
+          fit.along === 'tangent'
+            ? deg > 90 && deg < 270
+              ? deg + 180
+              : deg
+            : Math.sin(mid) < 0
+            ? deg + 90
+            : deg - 90;
+        // The logo goes before the text. Together they are centred on the middle of the arc.
+        const left = x - fit.length / 2;
+        const painted = paint?.(a);
+        const icon =
+          fit.icon > 0
+            ? labelIcon?.(a.label, fit.icon, { x: left, y: y - fit.icon / 2 }, kind, painted?.fill)
+            : null;
+        const ink = painted?.ink ?? theme.palette.text.primary;
         const id = arcId(a);
         return (
           <g
             key={`label-${id}`}
+            data-label-along={fit.along}
+            data-label-arc={a.kind}
+            data-label-key={a.key}
+            data-label-node={a.nodeKey}
             transform={`rotate(${turn.toFixed(2)} ${x.toFixed(3)} ${y.toFixed(3)})`}
-            style={{ pointerEvents: 'none' }}
+            // The label dims with its arc, so a dimmed arc never keeps a full-strength label.
+            style={{ pointerEvents: 'none', opacity: shown !== null && !related(a) ? 0.4 : 1 }}
           >
             {icon && (
               <g data-node-icon={a.key} style={{ color: ink }}>
                 {icon}
               </g>
             )}
-            {label.text && (
+            {fit.text && (
               <text
                 data-node-label={a.key}
                 data-ring-label={a.kind}
-                x={icon ? x + (ICON + gap) / 2 : x}
+                x={left + (fit.icon > 0 ? fit.icon + fit.gap : 0)}
                 y={y}
-                textAnchor="middle"
+                textAnchor="start"
                 dominantBaseline="central"
-                fontSize={font}
+                fontSize={fit.font}
                 fontWeight={kind === 'node' ? 600 : 500}
                 fill={ink}
+                {...(fit.exact
+                  ? { textLength: fit.textWidth, lengthAdjust: 'spacingAndGlyphs' }
+                  : {})}
               >
-                {label.text}
+                {fit.text}
               </text>
             )}
           </g>
@@ -434,28 +496,20 @@ export function NodeRing({
         textAnchor="middle"
         fill={theme.palette.text.primary}
       >
-        <text
-          y={-14}
-          fontSize={fitCentreText(centreLabel, 9.5, -17, RADIUS)}
-          fill={theme.palette.text.secondary}
-        >
-          {centreLabel}
-        </text>
-        <text
-          y={8}
-          fontSize={fitCentreText(centreValue, 22, 3, RADIUS, true)}
-          fontWeight={600}
-          style={{ fontVariantNumeric: 'tabular-nums' }}
-        >
-          {centreValue}
-        </text>
-        <text
-          y={22}
-          fontSize={fitCentreText(centreSub, 8, 20, RADIUS)}
-          fill={theme.palette.text.secondary}
-        >
-          {centreSub}
-        </text>
+        {centre.map((line, i) => (
+          <text
+            key={`${line.id}-${i}`}
+            data-centre-line={line.id}
+            y={line.y}
+            dominantBaseline="central"
+            fontSize={line.font}
+            fontWeight={line.id === 'value' ? 600 : undefined}
+            fill={line.id === 'value' ? undefined : theme.palette.text.secondary}
+            style={line.id === 'value' ? { fontVariantNumeric: 'tabular-nums' } : undefined}
+          >
+            {line.text}
+          </text>
+        ))}
       </g>
     </svg>
   );

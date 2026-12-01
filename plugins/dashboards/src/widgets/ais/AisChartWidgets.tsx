@@ -8,7 +8,6 @@ import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 import MenuItem from '@mui/material/MenuItem';
-import { useTheme } from '@mui/material/styles';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import React from 'react';
@@ -17,19 +16,11 @@ import { useReportStale } from '../../resilience/stale';
 import { usePanel, usePanelList } from '../panels/data';
 import { sourceOf } from '../panels/PanelPicker';
 import { useSourceLookup, useSources } from '../panels/sourcesConfig';
-import type { ArcRef } from '../sunburst/NodeRing';
 import { PieChart } from '../sunburst/PieChart';
-import { SunburstChart } from '../sunburst/SunburstChart';
-import { agentPaint } from './agentRings';
+import { AgentsSunburst } from './AgentsSunburst';
 import { AIS_PANELS, AisConfig } from './AisWidget';
-import {
-  agentsToSunburst,
-  DIRECT,
-  gatewaySlices,
-  POOL_NOT_REPORTED,
-  providerIndex,
-} from './charts';
-import { labelLogo, poolLabelLogo } from './providerIcon';
+import { gatewaySlices, providerIndex } from './charts';
+import { labelLogo } from './providerIcon';
 
 const GATEWAY_PANEL = 'gateway-usage';
 
@@ -91,32 +82,6 @@ function AgentsWidget({
     sourceId
   );
   useReportStale(agents.staleSince);
-  const data = React.useMemo(
-    () => agentsToSunburst(agents.panel, swap.panel),
-    [agents.panel, swap.panel]
-  );
-  const total = data.nodes?.reduce((s, n) => s + n.used, 0) ?? 0;
-  const poolLogo = React.useMemo(
-    () =>
-      poolLabelLogo(
-        new Set(
-          (data.nodes ?? []).map(n => n.label).filter(l => l !== DIRECT && l !== POOL_NOT_REPORTED)
-        )
-      ),
-    [data.nodes]
-  );
-  // A pool gets the logo of its provider, an identity none, and a provider its own logo.
-  const labelIcon = React.useCallback(
-    (label: string, size: number, at?: { x: number; y: number }, kind?: ArcRef['kind']) =>
-      kind === 'category'
-        ? null
-        : kind === 'child'
-        ? labelLogo(label, size, at)
-        : poolLogo(label, size, at),
-    [poolLogo]
-  );
-  const mode = useTheme().palette.mode === 'dark' ? 'dark' : 'light';
-  const paint = React.useMemo(() => agentPaint(data.nodes ?? [], mode), [data.nodes, mode]);
   return (
     <Frame
       loading={agents.loading || swap.loading || pending}
@@ -125,25 +90,7 @@ function AgentsWidget({
       kiosk={kiosk}
       what="the agents"
     >
-      {total > 0 ? (
-        <SunburstChart
-          data={data}
-          title="Agents"
-          unit="agents"
-          format={v => String(Math.round(v))}
-          kiosk={kiosk}
-          labelIcon={labelIcon}
-          paint={paint}
-          pathSeparator=" > "
-          ringLabels
-          legendChildren
-          tooltip
-        />
-      ) : (
-        <Typography variant="body2" color="text.secondary">
-          No agents are running.
-        </Typography>
-      )}
+      <AgentsSunburst agents={agents.panel} swap={swap.panel} kiosk={kiosk} />
     </Frame>
   );
 }

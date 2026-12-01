@@ -46,6 +46,8 @@ export interface PanelAgentFields {
   identitySource: string;
   sessionIdentity: string | null;
   activeIdentity: string | null;
+  /** How the agent reaches its login: `pool` (a swap pool) or `pin` (a fixed identity). Empty for a legacy feed. */
+  route: string;
   identities: PanelAgentAccount[];
 }
 
@@ -398,6 +400,7 @@ export function parseAgentFields(r: Record<string, unknown>): PanelAgentFields |
     'identitySource' in r ||
     'activeIdentity' in r ||
     'identities' in r ||
+    'route' in r ||
     ('pool' in r && 'identity' in r);
   if (!has) return undefined;
   return {
@@ -406,6 +409,7 @@ export function parseAgentFields(r: Record<string, unknown>): PanelAgentFields |
     identitySource: str(r.identitySource).trim(),
     sessionIdentity: nonEmpty(r.sessionIdentity),
     activeIdentity: nonEmpty(r.activeIdentity),
+    route: str(r.route).trim().toLowerCase(),
     identities: array(r.identities)
       .map(parseAccount)
       .filter((a): a is PanelAgentAccount => a !== null),

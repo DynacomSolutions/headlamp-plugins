@@ -225,12 +225,15 @@ function GroupHeader(props: {
         boxShadow: `inset 0 -1px 0 ${tk.line2}`,
       }}
     >
-      <Box
-        data-group-icon
-        sx={{ flex: 'none', alignSelf: 'center', display: 'inline-flex', color: tk.fg }}
-      >
-        <ProviderIcon name={group.kind === 'pool' ? 'claude' : group.title} />
-      </Box>
+      {/* A pool is named by its name only. Only a provider group has a logo. */}
+      {group.kind !== 'pool' && (
+        <Box
+          data-group-icon
+          sx={{ flex: 'none', alignSelf: 'center', display: 'inline-flex', color: tk.fg }}
+        >
+          <ProviderIcon name={group.title} />
+        </Box>
+      )}
       {link && !editing ? (
         <InternalLink to={link} style={LINK_STYLE}>
           {title}
@@ -407,11 +410,6 @@ function IdentityLine(props: {
               >
                 {pool.open ? '▾' : '▸'}
               </ButtonBase>
-            )}
-            {pool && (
-              <Box data-pool-icon sx={{ flex: 'none', display: 'inline-flex', color: tk.fg }}>
-                <ProviderIcon name="claude" />
-              </Box>
             )}
             {loginProblem && login && (
               <Box
