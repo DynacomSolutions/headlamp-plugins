@@ -1,0 +1,1 @@
+Added Trusted Web Activity notification delegation for Headlamp web push notifications. Individual alerts use the Headlamp status bar icon, and two or more active notifications group under a summary with a stacked icon.
