@@ -12,12 +12,14 @@
  */
 import type { PanelAgentAccount, PanelModel, PanelRow } from '../panels/model';
 import type { SunburstData, SunburstNode } from '../sunburst/geometry';
-import { agentTable } from './agents';
+import { agentTable, IDLE_SOURCE } from './agents';
 import { splitLabel } from './join';
 
 /** The ring names for what the panel does not report. These are real states, not a catch-all. */
 export const POOL_NOT_REPORTED = 'Pool not reported';
 export const IDENTITY_NOT_REPORTED = 'Identity not reported';
+/** The identity name of a ready pool agent that has no login yet (`identitySource` "pod-idle"). */
+export const IDENTITY_IDLE = 'Idle';
 const canon = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** The inner ring name of an identity that is in no swap pool. */
@@ -70,6 +72,23 @@ export function poolMembers(swap: PanelModel | null | undefined): Map<string, st
 }
 
 /**
+ * The ring names of an agent that the feed describes with the new fields.
+ * - An agent with `identitySource` "pod-idle" and no identity is idle: the feed said so, so it is
+ *   "Idle" and never "not reported". The pool ring groups by the `pool` name only, whatever the
+ *   name is. An idle agent with no pool is in "Pool not reported".
+ * - A null pool is a direct login. Neither pool nor identity: not placed.
+ */
+function placeFields(pool: string | null, identity: string | null, source: string): AgentPlacement {
+  if (identity === null && source === IDLE_SOURCE) {
+    return { pool: pool ?? POOL_NOT_REPORTED, identity: IDENTITY_IDLE };
+  }
+  return {
+    pool: pool ?? (identity === null ? POOL_NOT_REPORTED : DIRECT),
+    identity: identity ?? IDENTITY_NOT_REPORTED,
+  };
+}
+
+/**
  * The pool and the identity of one agent row.
  * - A row with the agent fields: the pool (null is "Direct") and `activeIdentity` or else `identity`.
  *   The rules below apply only to a row without these fields.
@@ -84,10 +103,7 @@ export function agentPlacement(row: PanelRow, members: Map<string, string>): Age
   if (fields) {
     // The new fields are the truth: a null pool is a direct login. Neither pool nor identity: not placed.
     const identity = fields.activeIdentity ?? fields.identity;
-    return {
-      pool: fields.pool ?? (identity === null ? POOL_NOT_REPORTED : DIRECT),
-      identity: identity ?? IDENTITY_NOT_REPORTED,
-    };
+    return placeFields(fields.pool, identity, fields.identitySource);
   }
   const word = row.detail.trim();
   if (word === '' || /^unknown identity$/i.test(word)) {
@@ -102,6 +118,8 @@ interface Placed extends AgentPlacement {
   tool: string;
   /** The `identitySource` of the agent. Empty for an older source. */
   source: string;
+  /** The pool identity that the session runs under. Null for an older source. */
+  sessionIdentity: string | null;
   /** Each account of the session. Empty for an older source. */
   accounts: PanelAgentAccount[];
 }
@@ -114,11 +132,10 @@ export function placeAgents(
   const table = agentTable(agents);
   if (table) {
     return table.map(a => ({
-      // A direct login has no pool. An agent with neither a pool nor an identity is not placed.
-      pool: a.pool ?? (a.identity === null ? POOL_NOT_REPORTED : DIRECT),
-      identity: a.identity ?? IDENTITY_NOT_REPORTED,
+      ...placeFields(a.pool, a.identity, a.source),
       tool: a.tool || 'agent',
       source: a.source,
+      sessionIdentity: a.sessionIdentity,
       accounts: a.accounts,
     }));
   }
@@ -127,6 +144,7 @@ export function placeAgents(
     ...agentPlacement(row, members),
     tool: row.label.trim() || 'agent',
     source: '',
+    sessionIdentity: null,
     accounts: [],
   }));
 }
@@ -143,6 +161,20 @@ function sourceNote(sources: Map<string, number>): string | undefined {
           .map(([name, n]) => `${name} ${n}`)
           .join(', ');
   return `identity source ${text}`;
+}
+
+/**
+ * "session identity claude-pool" for one idle session identity, "session identities a 2, b 1" for
+ * several. Empty for none. Only idle agents add to it: their tooltip then names what they wait on.
+ */
+function sessionNote(sessions: Map<string, number>): string | undefined {
+  if (sessions.size === 0) return undefined;
+  if (sessions.size === 1) return `session identity ${Array.from(sessions.keys())[0]}`;
+  const list = Array.from(sessions)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([name, n]) => `${name} ${n}`)
+    .join(', ');
+  return `session identities ${list}`;
 }
 
 /** All tokens of one account: input, output and both cache kinds. */
@@ -208,6 +240,7 @@ export function agentsToSunburst(
     n: number;
     sources: Map<string, number>;
     tools: Map<string, number>;
+    sessions: Map<string, number>;
     accounts: PanelAgentAccount[][];
   }
   // pool -> identity -> provider -> count, sources and tools, in first-seen order.
@@ -220,17 +253,22 @@ export function agentsToSunburst(
       n: 0,
       sources: new Map<string, number>(),
       tools: new Map<string, number>(),
+      sessions: new Map<string, number>(),
       accounts: [],
     };
     leaf.n += 1;
     leaf.accounts.push(a.accounts);
     bump(leaf.sources, a.source);
     bump(leaf.tools, a.tool);
+    if (a.identity === IDENTITY_IDLE && a.sessionIdentity) bump(leaf.sessions, a.sessionIdentity);
     providers.set(provider, leaf);
     ids.set(a.identity, providers);
     tree.set(a.pool, ids);
   }
-  const merge = (leaves: Iterable<Leaf>, of: 'sources' | 'tools'): Map<string, number> => {
+  const merge = (
+    leaves: Iterable<Leaf>,
+    of: 'sources' | 'tools' | 'sessions'
+  ): Map<string, number> => {
     const out = new Map<string, number>();
     for (const l of leaves) for (const [k, n] of l[of]) out.set(k, (out.get(k) ?? 0) + n);
     return out;
@@ -257,6 +295,7 @@ export function agentsToSunburst(
       value: sum(providers.values()),
       detail: joinNotes(
         sourceNote(merge(providers.values(), 'sources')),
+        sessionNote(merge(providers.values(), 'sessions')),
         accountsNote(lists(providers.values()))
       ),
       children: Array.from(providers, ([provider, leaf]) => ({
@@ -266,6 +305,7 @@ export function agentsToSunburst(
         detail: joinNotes(
           toolsNote(leaf.tools),
           sourceNote(leaf.sources),
+          sessionNote(leaf.sessions),
           accountsNote(leaf.accounts)
         ),
       })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label)),

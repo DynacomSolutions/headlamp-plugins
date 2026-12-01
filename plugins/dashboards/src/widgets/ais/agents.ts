@@ -22,8 +22,13 @@ export interface AgentRecord {
   accounts: PanelAgentAccount[];
   /** Where the identity came from, for example `gateway-ledger`. Empty when not reported. */
   source: string;
+  /** The pool identity that the session runs under, for example an idle pool agent. Null if none. */
+  sessionIdentity: string | null;
   age: string;
 }
+
+/** The `identitySource` of an agent that a pool pod keeps ready and that runs no session. */
+export const IDLE_SOURCE = 'pod-idle';
 
 const TABLE_TITLE = /^agents$/i;
 
@@ -57,6 +62,7 @@ export function agentTable(panel: PanelModel | null | undefined): AgentRecord[] 
         tool: r.label.trim(),
         accounts: a.identities,
         source: a.identitySource,
+        sessionIdentity: a.sessionIdentity,
         age: r.value.trim(),
       };
     });
@@ -69,6 +75,7 @@ export function agentTable(panel: PanelModel | null | undefined): AgentRecord[] 
     tool: text(r.tool),
     accounts: [],
     source: text(r.identitySource),
+    sessionIdentity: text(r.sessionIdentity) || null,
     age: text(r.age),
   }));
 }
