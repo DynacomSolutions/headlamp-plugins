@@ -7,6 +7,7 @@ import org.junit.Test
 class NotificationGroupingTest {
     private fun item(
         id: Int,
+        tag: String? = "tag-$id",
         title: String? = "Alert $id",
         text: String? = "Body $id",
         postTime: Long = id.toLong() * 1000L,
@@ -14,7 +15,7 @@ class NotificationGroupingTest {
         isGroupSummary: Boolean = false,
     ) = ActiveNotificationItem(
         id = id,
-        tag = "tag-$id",
+        tag = tag,
         groupKey = groupKey,
         isGroupSummary = isGroupSummary,
         title = title,
@@ -73,12 +74,91 @@ class NotificationGroupingTest {
         val active = listOf(
             item(id = 1, title = "Alert 1", text = "", postTime = 10L),
             item(id = 2, title = "", text = "Body only", postTime = 20L),
-            item(id = NotificationGrouping.SUMMARY_ID, title = "Old summary", postTime = 999L, isGroupSummary = true),
+            item(
+                id = NotificationGrouping.SUMMARY_ID,
+                tag = NotificationGrouping.SUMMARY_TAG,
+                title = "Old summary",
+                postTime = 999L,
+                isGroupSummary = true,
+            ),
             item(id = 50, title = "Unrelated", groupKey = null, postTime = 500L),
         )
         val post = NotificationGrouping.planSummary(active) as GroupSummaryAction.Post
         assertEquals(2, post.count)
         assertEquals("2 Headlamp notifications", post.title)
         assertEquals(listOf("Body only", "Alert 1"), post.lines)
+    }
+
+    @Test
+    fun upsertAddsJustPostedNotificationWhenSnapshotIsStale() {
+        val snapshot = listOf(
+            item(id = 1, tag = "push-1", title = "Alert 1", text = "worker-1", postTime = 100L),
+        )
+        val posted = item(id = 2, tag = "push-2", title = "Alert 2", text = "worker-2", postTime = 200L)
+        val updated = NotificationGrouping.upsert(snapshot, posted)
+        val post = NotificationGrouping.planSummary(updated) as GroupSummaryAction.Post
+        assertEquals(2, post.count)
+        assertEquals(listOf("Alert 2: worker-2", "Alert 1: worker-1"), post.lines)
+    }
+
+    @Test
+    fun upsertReplacesExistingEntryWithSameTagAndId() {
+        val snapshot = listOf(
+            item(id = 1, tag = "push-1", title = "Old title", text = "Old body", postTime = 100L),
+        )
+        val replacement = item(id = 1, tag = "push-1", title = "New title", text = "New body", postTime = 200L)
+        val updated = NotificationGrouping.upsert(snapshot, replacement)
+        assertEquals(1, updated.size)
+        assertEquals("New title", updated.single().title)
+        assertEquals(GroupSummaryAction.Cancel, NotificationGrouping.planSummary(updated))
+    }
+
+    @Test
+    fun removeFiltersCancelledNotificationWhenSnapshotIsStale() {
+        val snapshot = listOf(
+            item(id = 1, tag = "push-1", title = "Alert 1", postTime = 100L),
+            item(id = 2, tag = "push-2", title = "Alert 2", postTime = 200L),
+        )
+        val remaining = NotificationGrouping.remove(snapshot, "push-2", 2)
+        assertEquals(1, remaining.size)
+        assertEquals("push-1", remaining.single().tag)
+        assertEquals(GroupSummaryAction.Cancel, NotificationGrouping.planSummary(remaining))
+    }
+
+    @Test
+    fun removeMatchesBothTagAndId() {
+        val snapshot = listOf(
+            item(id = 1, tag = "push-a", title = "Alert A", postTime = 100L),
+            item(id = 1, tag = "push-b", title = "Alert B", postTime = 200L),
+        )
+        val remaining = NotificationGrouping.remove(snapshot, "push-a", 1)
+        assertEquals(1, remaining.size)
+        assertEquals("push-b", remaining.single().tag)
+    }
+
+    @Test
+    fun distinguishesSummaryTagFromChildWithSameNumericId() {
+        val active = listOf(
+            item(id = 1, tag = "push-1", title = "Alert 1", text = "a", postTime = 100L),
+            item(
+                id = NotificationGrouping.SUMMARY_ID,
+                tag = "push-child",
+                title = "Child with same id",
+                text = "b",
+                postTime = 200L,
+                isGroupSummary = false,
+            ),
+            item(
+                id = NotificationGrouping.SUMMARY_ID,
+                tag = NotificationGrouping.SUMMARY_TAG,
+                title = "Summary",
+                text = "c",
+                postTime = 300L,
+                isGroupSummary = false,
+            ),
+        )
+        val post = NotificationGrouping.planSummary(active) as GroupSummaryAction.Post
+        assertEquals(2, post.count)
+        assertEquals(listOf("Child with same id: b", "Alert 1: a"), post.lines)
     }
 }

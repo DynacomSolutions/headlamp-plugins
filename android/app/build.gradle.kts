@@ -40,6 +40,7 @@ android {
         versionCode = versionProps.getProperty("versionCode").toInt()
         versionName = versionProps.getProperty("versionName")
         manifestPlaceholders["twaHost"] = twaHost
+        resValue("string", "twa_host", twaHost)
         resValue("string", "asset_statements", assetStatements)
     }
 

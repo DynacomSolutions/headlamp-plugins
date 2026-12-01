@@ -43,6 +43,7 @@ async function detectTwaMode(): Promise<boolean> {
   if (typeof document !== 'undefined' && document.referrer.startsWith('android-app://')) {
     return true;
   }
+  if (typeof navigator === 'undefined') return false;
   const nav = navigator as Navigator & {
     getInstalledRelatedApps?: () => Promise<unknown[]>;
   };
@@ -61,7 +62,17 @@ function notifyTwaMode(reg?: ServiceWorkerRegistration | null): void {
   void detectTwaMode()
     .then(enabled => {
       const message = { type: 'headlamp-twa-mode', enabled };
-      reg?.active?.postMessage(message);
+      if (reg) {
+        if (reg.active) {
+          reg.active.postMessage(message);
+        } else {
+          void whenActive(reg)
+            .then(activeReg => {
+              activeReg.active?.postMessage(message);
+            })
+            .catch(() => undefined);
+        }
+      }
       if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
         const controller = navigator.serviceWorker.controller;
         if (controller && controller !== reg?.active) {
