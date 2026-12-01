@@ -108,6 +108,16 @@ A WorkManager job runs every 15 minutes while at least one widget exists.
 The app cancels the job when the last widget is removed.
 The app also refreshes after you configure a widget and when you tap Refresh.
 
+## Trusted Web Activity notifications
+
+The app includes a Trusted Web Activity (TWA) delegation service (`HeadlampDelegationService`) for Headlamp web push notifications.
+When the origin serves a matching `/.well-known/assetlinks.json`, Chrome delegates web push notifications to this app:
+
+- Individual notifications use the monochrome Headlamp icon (`ic_stat_headlamp`).
+- All delegated notifications join the `headlamp_push` group.
+- When two or more notifications are active, the app posts a group summary with a stacked icon (`ic_stat_headlamp_stacked`) and an inbox list of up to five recent items.
+- When fewer than two notifications remain active, the app cancels the summary.
+
 ## Build
 
 You need Java 17 or later and the Android SDK with platform 36 and build-tools 36.0.0.
@@ -123,6 +133,8 @@ The release bundle is in `app/build/outputs/bundle/release/`.
 
 The Kotlin namespace is `app.headlamps`. The application ID comes from the
 environment variable `HEADLAMPS_APPLICATION_ID`. Without it, the build uses `app.headlamps`.
+The Trusted Web Activity host comes from `HEADLAMPS_TWA_HOST` and populates the manifest
+placeholder and `asset_statements` string resource. Without it, the build uses `example.com`.
 
 The release build uses R8 with resource shrinking. It is signed only when all four
 variables are set: `HEADLAMPS_UPLOAD_KEYSTORE_BASE64`, `HEADLAMPS_UPLOAD_STORE_PASSWORD`,
@@ -142,7 +154,7 @@ A manual run of the workflow is a dry run by default. Play checks the release, b
 To publish by hand, set the `publish` input.
 
 The workflow needs these repository secrets: the four `HEADLAMPS_UPLOAD_*` values,
-`HEADLAMPS_APPLICATION_ID` and `HEADLAMPS_PLAY_SERVICE_ACCOUNT_JSON_BASE64`.
+`HEADLAMPS_APPLICATION_ID`, `HEADLAMPS_TWA_HOST` and `HEADLAMPS_PLAY_SERVICE_ACCOUNT_JSON_BASE64`.
 The workflow checks the signing certificate against a fixed SHA-256 fingerprint.
 It keeps the bundle and the R8 `mapping.txt` as an artifact for three days.
 
