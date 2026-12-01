@@ -1,11 +1,11 @@
 /*
  * The model of the runner widget (`runners.overview`): the pools panel, the queue panel and the
  * optional `runs` panel of one runner source, joined in the browser. The pools give one ring each.
- * The `runs` panel gives the tree of running and queued workflow runs: repository, then branch or
- * pull request, then workflow, then job (the steps of a job are one level more). The Running and
- * Queued tiles and the summary come from the `runs` panel (`jobs`), the same snapshot as the repo
- * rows. The pools panel is a separate request and can be from another
- * moment, so it only gives the rings, Free and Pools, unless the `runs` panel has no `jobs`.
+ * The `runs` panel gives the tree of running and queued workflow runs: org, then repository, then
+ * branch or pull request, then workflow, then job (the steps of a job are one level more). The
+ * Running and Queued tiles and the summary come from the `runs` panel (`jobs`), the same snapshot
+ * as the org and repo rows. The pools panel is a separate request and can be from another moment,
+ * so it only gives the rings, Free and Pools, unless the `runs` panel has no `jobs`.
  * A source with no `runs` panel still works: the rows of the queue panel are the list, with no tree.
  */
 import type {
@@ -182,10 +182,18 @@ export interface RefNode extends Counted {
 export interface RepoNode extends Counted {
   key: string;
   name: string;
-  /** The org and the repo name, for the icon lookup. */
+  /** The org and the repo name, for the icon lookup and short display under an org row. */
   org: string;
   short: string;
   refs: RefNode[];
+}
+
+/** One organisation (owner) of repos. */
+export interface OrgNode extends Counted {
+  key: string;
+  /** The organisation or owner name, or `NO_ORG` when a repo has no `org/` prefix. */
+  name: string;
+  repos: RepoNode[];
 }
 
 /** The text of a key part. A comma and a bar never stay in it, so a key holds no list separator. */
@@ -193,10 +201,13 @@ const escPart = (s: string): string => s.replace(/[%,|]/g, c => `%${c.charCodeAt
 
 /**
  * The stable key of a tree node: its level, then the names that lead to it, joined with a bar.
- * The key depends only on the data (repo, ref, workflow, run id, job id), so it stays the same
- * when the list is fetched again. A key holds no comma.
+ * The key depends only on the data (org, repo, ref, workflow, run id, job id), so it stays the
+ * same when the list is fetched again. A key holds no comma.
  */
-export function nodeKey(level: 'r' | 'b' | 'w' | 'j', ...parts: ReadonlyArray<string>): string {
+export function nodeKey(
+  level: 'o' | 'r' | 'b' | 'w' | 'j',
+  ...parts: ReadonlyArray<string>
+): string {
   return [level, ...parts.map(escPart)].join('|');
 }
 
@@ -208,6 +219,12 @@ const tally = (runs: ReadonlyArray<PanelRun>): Counted => ({
 
 /** Most running first, then the longest time first. The sort is stable, so ties keep their place. */
 const byBusy = (a: Counted, b: Counted): number => b.running - a.running || b.longest - a.longest;
+/** Most running first, then most queued, then longest time, then org name. */
+const byOrg = (a: OrgNode, b: OrgNode): number =>
+  b.running - a.running ||
+  b.queued - a.queued ||
+  b.longest - a.longest ||
+  a.name.localeCompare(b.name);
 /** The longest time first. The sort is stable. */
 const byLongest = (a: Counted, b: Counted): number => b.longest - a.longest;
 
@@ -278,17 +295,18 @@ export interface TreeOptions {
 }
 
 /**
- * Groups runs into the tree repo, ref (branch or pull request), workflow, job. The counts are jobs.
- * GitHub-hosted jobs are always excluded: a run with only hosted jobs is excluded, and so is every
- * group that has nothing left. Runs of one workflow name under one ref share a workflow row. Every
- * visible run is in exactly one workflow row.
+ * Groups runs into the tree org, repo, ref (branch or pull request), workflow, job. The counts are
+ * jobs. GitHub-hosted jobs are always excluded: a run with only hosted jobs is excluded, and so is
+ * every group that has nothing left. Runs of one workflow name under one ref share a workflow row.
+ * Every visible run is in exactly one workflow row.
  *
- * Only repositories with running or queued jobs are listed. Order: most running first, then the
- * longest time. Refs and workflows go by the longest time.
+ * Only repositories with running or queued jobs are listed. Orgs go by running count (most first),
+ * then queued count, then longest time, then name. Repos go by running count, then longest time.
+ * Refs and workflows go by longest time.
  */
-export function groupTree(runs: ReadonlyArray<PanelRun>, opts: TreeOptions = {}): RepoNode[] {
+export function groupTree(runs: ReadonlyArray<PanelRun>, opts: TreeOptions = {}): OrgNode[] {
   const pools = opts.pools ?? new Set<string>();
-  const nodes = [...groupBy<PanelRun>(runs, repoLabelOf).entries()]
+  const repos = [...groupBy<PanelRun>(runs, repoLabelOf).entries()]
     .map(([label, inRepo]): RepoNode | null => {
       const visibleRuns = inRepo.filter(r => !isHostedRun(r, pools));
       if (visibleRuns.length === 0) return null;
@@ -340,7 +358,7 @@ export function groupTree(runs: ReadonlyArray<PanelRun>, opts: TreeOptions = {})
       };
     })
     .filter((n): n is RepoNode => n !== null);
-  const listed = new Set(nodes.map(n => n.name));
+  const listed = new Set(repos.map(n => n.name));
   // Repos that no run lists, but that have queued jobs in the queue panel.
   const queued = new Map<string, number>();
   for (const q of opts.queue ?? []) queued.set(q.repo, (queued.get(q.repo) ?? 0) + q.queued);
@@ -348,7 +366,7 @@ export function groupTree(runs: ReadonlyArray<PanelRun>, opts: TreeOptions = {})
     if (count <= 0 || listed.has(repo)) continue;
     listed.add(repo);
     const { org, name } = splitRepo(repo);
-    nodes.push({
+    repos.push({
       key: nodeKey('r', repo),
       name: repo,
       org,
@@ -359,19 +377,34 @@ export function groupTree(runs: ReadonlyArray<PanelRun>, opts: TreeOptions = {})
       longest: 0,
     });
   }
-  return nodes.sort(byBusy);
+  return [...groupBy<RepoNode>(repos, r => r.org).entries()]
+    .map(([org, inOrg]): OrgNode => {
+      const sortedRepos = [...inOrg].sort(byBusy);
+      return {
+        key: nodeKey('o', org),
+        name: org,
+        repos: sortedRepos,
+        running: sortedRepos.reduce((n, r) => n + r.running, 0),
+        queued: sortedRepos.reduce((n, r) => n + r.queued, 0),
+        longest: sortedRepos.reduce((m, r) => Math.max(m, r.longest), 0),
+      };
+    })
+    .sort(byOrg);
 }
 
 /** The keys of every node of a tree, for pruning the state in the URL. */
-export function treeKeys(tree: ReadonlyArray<RepoNode>): Set<string> {
+export function treeKeys(tree: ReadonlyArray<OrgNode>): Set<string> {
   const keys = new Set<string>();
-  for (const repo of tree) {
-    keys.add(repo.key);
-    for (const ref of repo.refs) {
-      keys.add(ref.key);
-      for (const wf of ref.workflows) {
-        keys.add(wf.key);
-        for (const j of wf.jobs) keys.add(j.key);
+  for (const org of tree) {
+    keys.add(org.key);
+    for (const repo of org.repos) {
+      keys.add(repo.key);
+      for (const ref of repo.refs) {
+        keys.add(ref.key);
+        for (const wf of ref.workflows) {
+          keys.add(wf.key);
+          for (const j of wf.jobs) keys.add(j.key);
+        }
       }
     }
   }

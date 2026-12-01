@@ -607,14 +607,16 @@ and `queue` panels of the source. It fetches the optional `runs` panel only when
   same size in every pool. The tiles and the rings come from the pools panel.
 - **One scroll area** under them, with every row. There is no "+N more" row. With nothing to show, one quiet line
   says "No queued jobs". A fixed summary line is at the bottom.
-- **With the `runs` panel the list is a tree**. The levels are: the repository (`owner/repo`), the pull request
-  or branch, the workflow, the job, and the steps of the job. The ref row shows `PR #12` and the branch name
-  when the run has `pr`. It shows the branch name when the run has no `pr`. It shows "No branch" when the ref is
-  empty. A workflow row merges the runs of one workflow name under one ref. When a workflow row holds more than
-  one run, each job shows a short run id, for example `#abc123`. Every row shows its running and queued job
-  counts and its longest time. The counts are jobs: the widget sums `counts` of each run, so the repo rows add
-  up to the top Running and Queued tiles. Repos go by running count (most first), then by the longest time.
-  Refs and workflows go by the longest time. Repos are folded at first.
+- **With the `runs` panel the list is a tree**. The levels are: the org (owner), the repository (short name under
+  its org), the pull request or branch, the workflow, the job, and the steps of the job. A repository without an
+  `org/` prefix groups under "No org". The ref row shows `PR #12` and the branch name when the run has `pr`. It
+  shows the branch name when the run has no `pr`. It shows "No branch" when the ref is empty. A workflow row
+  merges the runs of one workflow name under one ref. When a workflow row holds more than one run, each job shows
+  a short run id, for example `#abc123`. Every row shows its running and queued job counts and its longest time.
+  The counts are jobs: the widget sums `counts` of each run, so the org and repo rows add up to the top Running
+  and Queued tiles. Orgs go by running count (most first), then queued count, then longest time, then name. Repos
+  go by running count (most first), then by the longest time. Refs and workflows go by the longest time. Orgs are
+  open at first and repos are folded at first.
 - **Job row**. A job row shows its state (running, assigned or queued, with a mark and a word), its node, the
   time it waited and the time it ran. The node is `node` of the job. When the source gives no node, the row
   shows the pool in muted text, with the title "Node not reported, pool shown". The running time is
@@ -628,14 +630,14 @@ and `queue` panels of the source. It fetches the optional `runs` panel only when
   state, sized by its step count.
 - **A click opens or folds a row in place**. Enter and Space do the same. No row and no label in the widget is
   a link. Nothing in the list navigates, opens a tab or changes the dashboard tab.
-- **The view is in the URL**. The open rows are in the query param `w.<instanceId>`, where `instanceId` is the id
-  of the widget. The value is a comma-separated list of stable node keys that differ from the default. By
-  default the repos are folded, so the list holds the open rows. With `expand: "all"` everything is open, so the
-  list holds the folded rows. The widget writes the param with history replace, so Back does not step through
-  every click. The URL alone shows the same view. The view survives the refresh of the data, a page reload and
-  the kiosk mode (`?kiosk=1`). The widget drops the keys of rows that no longer exist only when it writes the
-  value, never when it reads it. In edit mode a click changes the view but not the URL. The dashboard keeps
-  every `w.` param when it rewrites the query.
+- **The view is in the URL**. The toggled rows are in the query param `w.<instanceId>`, where `instanceId` is the
+  id of the widget. The value is a comma-separated list of stable node keys that differ from the default. By
+  default orgs are open and repos are folded, so the list holds any folded org rows and any open repo, ref,
+  workflow or job rows. With `expand: "all"` everything is open, so the list holds the folded rows. The widget
+  writes the param with history replace, so Back does not step through every click. The URL alone shows the same
+  view. The view survives the refresh of the data, a page reload and the kiosk mode (`?kiosk=1`). The widget
+  drops the keys of rows that no longer exist only when it writes the value, never when it reads it. In edit
+  mode a click changes the view but not the URL. The dashboard keeps every `w.` param when it rewrites the query.
 - **Runner pools only**. The tree shows only jobs that run on the pools of the source. A job is GitHub-hosted when
   the source sets `hosted: true` on it. When the source sets `hosted: false` the job is not hosted. When `hosted`
   is missing, a job is hosted when its `pool` is empty, or when the `pools` panel has rows and none of them has
@@ -646,17 +648,18 @@ and `queue` panels of the source. It fetches the optional `runs` panel only when
   oldest wait. There is no tree. These rows are plain rows.
 - **Options**. `view` is `full` (default: tiles, rings and list), `summary` (the tiles and the rings side by side
   in one strip, with no list) or `list` (the tree only, with no tiles and no rings; the summary line is left out
-  and only the "jobs not listed" note stays). `expand: "all"` opens every repo, ref, workflow and job at first, so
-  a tab can show the whole queue. A click still folds any row. Without `expand` the defaults above apply. In the
-  settings, "Open at first" has the values "Repos only" and "Everything".
-- **Repo icons**. A repo row shows a small icon when the icon map has one. The map is the two ConfigMaps
-  `runner-icons` (the `gh.` keys) and `uptime-icons` (the app icons of the Uptime widget), merged, in the namespace `headlamp-dashboards`: a value is a small
-  `data:image/svg+xml` or `data:image/png` address, and a key is lower case. A ConfigMap key cannot hold a slash, so
-  the avatar of an org is the key `gh.<org>` and the own icon of a repo is `gh.<org>.<repo>`. A repo row takes its
-  own key, then a key with the repo name (the app icons of the Uptime widget, with the same suffix match), then the
-  avatar of its org. A repo that the source does not know has the avatar of its org. With no key there is no
-  icon: the widget never draws a made-up logo and never loads an icon from an external host. When one row has an
-  icon, every repo row keeps an empty slot of the same size, so the names line up.
+  and only the "jobs not listed" note stays). `expand: "all"` opens every org, repo, ref, workflow and job at
+  first, so a tab can show the whole queue. A click still folds any row. Without `expand` the defaults above
+  apply. In the settings, "Open at first" has the values "Orgs and repos" and "Everything".
+- **Org and repo icons**. An org or repo row shows a small icon when the icon map has one. The map is the two
+  ConfigMaps `runner-icons` (the `gh.` keys) and `uptime-icons` (the app icons of the Uptime widget), merged, in
+  the namespace `headlamp-dashboards`: a value is a small `data:image/svg+xml` or `data:image/png` address, and a
+  key is lower case. A ConfigMap key cannot hold a slash, so the avatar of an org is the key `gh.<org>` and the
+  own icon of a repo is `gh.<org>.<repo>`. An org row takes the avatar of its org. A repo row takes its own key,
+  then a key with the repo name (the app icons of the Uptime widget, with the same suffix match), then the avatar
+  of its org. A repo that the source does not know has the avatar of its org. With no key there is no icon: the
+  widget never draws a made-up logo and never loads an icon from an external host. When one org or repo row has an
+  icon, every row at that level keeps an empty slot of the same size, so the names line up.
 
 #### Optional `runs` panel (v1 extension)
 

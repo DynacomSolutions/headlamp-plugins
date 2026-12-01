@@ -214,17 +214,18 @@ describe('the icons in the runner list', () => {
     expect(container.querySelector('[data-group-icon]')).toBeNull();
   });
 
-  it('shows the own icon of a repo, then the avatar of its org', async () => {
+  it('shows the avatar on the org row, and the own icon of a repo before the avatar of its org', async () => {
     request.mockResolvedValue({ data: { 'gh.acme': PNG, 'gh.acme.web': SVG } });
     const { container } = draw();
     const icon = (key: string) =>
       container.querySelector(`[data-group-key="${key}"] [data-group-icon]`)?.getAttribute('src');
     await waitFor(() => expect(icon('r|acme/docs')).toBe(PNG));
+    expect(icon('o|acme')).toBe(PNG);
     expect(icon('r|acme/web')).toBe(SVG);
     expect(icon('r|acme/Repo not known')).toBe(PNG);
   });
 
-  it('keeps the names aligned: a repo with no icon has an empty slot of the same size', async () => {
+  it('keeps the names aligned: an org or repo with no icon has an empty slot of the same size', async () => {
     request.mockResolvedValue({ data: { 'gh.acme': PNG } });
     const { container } = draw();
     await waitFor(() =>
@@ -232,10 +233,12 @@ describe('the icons in the runner list', () => {
         container.querySelector('[data-group-key="r|acme/web"] [data-group-icon]')
       ).not.toBeNull()
     );
-    const none = container.querySelector('[data-group-key="r|nobody/tool"]')!;
-    expect(none.querySelector('[data-group-icon-slot]')).not.toBeNull();
-    expect(none.querySelector('[data-group-icon]')).toBeNull();
-    expect(none.querySelector('[data-group-icon-slot]')?.children).toHaveLength(0);
+    for (const key of ['o|nobody', 'r|nobody/tool']) {
+      const none = container.querySelector(`[data-group-key="${key}"]`)!;
+      expect(none.querySelector('[data-group-icon-slot]')).not.toBeNull();
+      expect(none.querySelector('[data-group-icon]')).toBeNull();
+      expect(none.querySelector('[data-group-icon-slot]')?.children).toHaveLength(0);
+    }
   });
 
   it('uses no external address: every icon is a data address from the map', async () => {

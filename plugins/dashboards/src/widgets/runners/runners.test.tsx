@@ -525,13 +525,14 @@ const grouped = panelOf([
   run('a7', 'org-c/tool', 'running', 5, { workflow: 'build', ref: '' }),
   run('a8', 'loose', 'queued', 1),
 ]);
+const ORG_A = nodeKey('o', 'org-a');
 const WEB = nodeKey('r', 'org-a/web');
 const WEB_FEAT = nodeKey('b', 'org-a/web', 'feat-x');
 const WEB_FEAT_CI = nodeKey('w', 'org-a/web', 'feat-x', 'ci');
 const WEB_FEAT_CI_JOB3 = nodeKey('j', 'org-a/web', 'feat-x', 'ci', 'a3', 'a3-j');
 const model = () => joinRunners({ pools, queue: emptyQueue, runs: grouped });
 
-describe('grouping by repo, ref, workflow and job', () => {
+describe('grouping by org, repo, ref, workflow and job', () => {
   it('splits the org from the repo name', () => {
     expect(splitRepo('org/.cluster')).toEqual({ org: 'org', name: '.cluster' });
     expect(splitRepo('org/a/b')).toEqual({ org: 'org', name: 'a/b' });
@@ -539,27 +540,27 @@ describe('grouping by repo, ref, workflow and job', () => {
     expect(splitRepo('/x')).toEqual({ org: 'No org', name: '/x' });
   });
 
-  it('builds repo, then ref, then workflow, then job, and puts every run in one workflow', () => {
+  it('builds org, then repo, then ref, then workflow, then job, and puts every run in one workflow', () => {
     const tree = groupTree(grouped.runs);
-    expect(tree.map(r => r.name)).toEqual([
-      'org-a/web',
-      'org-a/api',
-      'org-c/tool',
-      'org-b/app',
-      'loose',
-    ]);
-    const web = tree[0];
+    expect(tree.map(o => o.name)).toEqual(['org-a', 'org-c', 'org-b', 'No org']);
+    expect(tree[0].repos.map(r => r.short)).toEqual(['web', 'api']);
+    expect(tree[0].repos.map(r => r.name)).toEqual(['org-a/web', 'org-a/api']);
+    const web = tree[0].repos[0];
     expect(web.refs.map(r => r.name)).toEqual(['feat-x', 'main']);
     expect(web.refs[0].workflows.map(w => w.name)).toEqual(['ci', 'lint']);
     // Two runs of the same workflow under one ref share one workflow row.
     expect(web.refs[0].workflows[0].runs.map(r => r.id)).toEqual(['a3', 'a4']);
     expect(web.refs[0].workflows[0].jobs.map(j => j.job.id)).toEqual(['a3-j', 'a4-j']);
-    const all = tree.flatMap(r => r.refs.flatMap(f => f.workflows.flatMap(w => w.runs)));
+    const all = tree.flatMap(o =>
+      o.repos.flatMap(r => r.refs.flatMap(f => f.workflows.flatMap(w => w.runs)))
+    );
     expect(all).toHaveLength(8);
   });
 
   it('counts the jobs and the longest time in every level', () => {
-    const [web] = groupTree(grouped.runs);
+    const [orgA] = groupTree(grouped.runs);
+    expect(orgA).toMatchObject({ name: 'org-a', running: 4, queued: 1, longest: 200 });
+    const [web] = orgA.repos;
     expect(web).toMatchObject({ running: 3, queued: 1, longest: 200 });
     expect(web.refs[0]).toMatchObject({ running: 2, queued: 1, longest: 200, pr: 7 });
     expect(web.refs[1]).toMatchObject({ running: 1, queued: 0, longest: 90 });
@@ -567,18 +568,27 @@ describe('grouping by repo, ref, workflow and job', () => {
     expect(web.refs[0].workflows[1]).toMatchObject({ running: 0, queued: 1, longest: 60 });
   });
 
-  it('sorts repos by running jobs then longest time, and refs and workflows by longest time', () => {
+  it('sorts orgs by running, queued, longest then name; repos by running then longest; refs and workflows by longest', () => {
+    const orgs = groupTree([
+      run('o1', 'zeta/r', 'queued', 10),
+      run('o2', 'alpha/r', 'queued', 10),
+      run('o3', 'beta/r', 'queued', 50),
+      run('o4', 'gamma/r1', 'queued', 5),
+      run('o5', 'gamma/r2', 'queued', 5),
+      run('o6', 'acme/r', 'running', 1),
+    ] as never);
+    expect(orgs.map(o => o.name)).toEqual(['acme', 'gamma', 'beta', 'alpha', 'zeta']);
     const tie = groupTree([
       run('x1', 'o/short', 'running', 5),
       run('x2', 'o/long', 'running', 50),
       run('x3', 'o/idle', 'queued', 900),
     ] as never);
-    expect(tie.map(r => r.name)).toEqual(['o/long', 'o/short', 'o/idle']);
+    expect(tie[0].repos.map(r => r.short)).toEqual(['long', 'short', 'idle']);
     const refs = groupTree([
       run('y1', 'o/r', 'running', 5, { ref: 'a' }),
       run('y2', 'o/r', 'running', 50, { ref: 'b' }),
       run('y3', 'o/r', 'running', 20, { ref: 'b', workflow: 'z' }),
-    ] as never)[0].refs;
+    ] as never)[0].repos[0].refs;
     expect(refs.map(r => r.name)).toEqual(['b', 'a']);
     expect(refs[0].workflows.map(w => w.name)).toEqual(['wf-y2', 'z']);
   });
@@ -588,7 +598,7 @@ describe('grouping by repo, ref, workflow and job', () => {
       run('n1', 'o/r', 'running', 5, { workflow: '' }),
       run('n2', 'o/r', 'running', 6, { workflow: '' }),
     ] as never);
-    expect(tree[0].refs[0].workflows.map(w => w.name).sort()).toEqual(['n1', 'n2']);
+    expect(tree[0].repos[0].refs[0].workflows.map(w => w.name).sort()).toEqual(['n1', 'n2']);
   });
 
   it('keeps a run of an unknown repo under its owner, in a row that says so', () => {
@@ -598,9 +608,11 @@ describe('grouping by repo, ref, workflow and job', () => {
     ]);
     expect(p.runs.map(r => r.repoKnown)).toEqual([false, true]);
     const tree = groupTree(p.runs);
-    expect(tree.map(r => [r.name, r.running, r.queued])).toEqual([
-      ['org-a/web', 5, 0],
-      ['org-a/Repo not known', 0, 2],
+    expect(tree).toHaveLength(1);
+    expect(tree[0]).toMatchObject({ name: 'org-a', running: 5, queued: 2, longest: 40 });
+    expect(tree[0].repos.map(r => [r.short, r.running, r.queued])).toEqual([
+      ['web', 5, 0],
+      ['Repo not known', 0, 2],
     ]);
     expect(placeOf({ repo: 'org-a', repoKnown: false })).toEqual({
       org: 'org-a',
@@ -612,7 +624,7 @@ describe('grouping by repo, ref, workflow and job', () => {
   it('treats a missing repoKnown as known', () => {
     const p = parsePanel({ version: 1, id: 'runs', runs: [run('k1', 'org-a/web', 'running', 1)] });
     expect(p.runs[0].repoKnown).toBe(true);
-    expect(groupTree(p.runs)[0].name).toBe('org-a/web');
+    expect(groupTree(p.runs)[0].repos[0].name).toBe('org-a/web');
   });
 
   it('writes the counts as text', () => {
@@ -626,10 +638,12 @@ describe('grouping by repo, ref, workflow and job', () => {
     const b = treeKeys(groupTree(JSON.parse(JSON.stringify(grouped.runs))));
     expect([...a]).toEqual([...b]);
     for (const k of a) expect(k).not.toContain(',');
+    expect(a.has(ORG_A)).toBe(true);
     expect(a.has(WEB)).toBe(true);
     expect(a.has(WEB_FEAT)).toBe(true);
     expect(a.has(WEB_FEAT_CI)).toBe(true);
     expect(a.has(WEB_FEAT_CI_JOB3)).toBe(true);
+    expect(nodeKey('o', 'a,b|c%d')).toBe('o|a%2cb%7cc%25d');
     expect(nodeKey('r', 'a,b|c%d')).toBe('r|a%2cb%7cc%25d');
     expect(runSuffixOf({ id: 'run-123456789' })).toBe('#456789');
     expect(runSuffixOf({ id: 'a3' })).toBe('#a3');
@@ -661,17 +675,25 @@ describe('grouping by repo, ref, workflow and job', () => {
 });
 
 describe('the tree in the view', () => {
-  it('folds every repo at first, so no ref row shows', () => {
+  it('opens every org and folds every repo at first, so repos show and no ref row shows', () => {
     const { container } = mount(model());
-    expect(names(container, 'repo')).toEqual([
-      'org-a/web',
-      'org-a/api',
-      'org-c/tool',
-      'org-b/app',
-      'loose',
-    ]);
+    expect(names(container, 'org')).toEqual(['org-a', 'org-c', 'org-b', 'No org']);
+    for (const o of rows(container, 'org')) expect(o.getAttribute('aria-expanded')).toBe('true');
+    expect(names(container, 'repo')).toEqual(['web', 'api', 'tool', 'app', 'loose']);
     for (const r of rows(container, 'repo')) expect(r.getAttribute('aria-expanded')).toBe('false');
     expect(rows(container, 'ref')).toHaveLength(0);
+    expect(searchNow()).toBe('');
+  });
+
+  it('folds and reopens an org row in place, hiding its repos and keeping the toggle in the URL', () => {
+    const { container } = mount(model());
+    fireEvent.click(byKey(container, ORG_A));
+    expect(byKey(container, ORG_A).getAttribute('aria-expanded')).toBe('false');
+    expect(names(container, 'repo')).toEqual(['tool', 'app', 'loose']);
+    expect(param()).toBe(ORG_A);
+    fireEvent.click(byKey(container, ORG_A));
+    expect(byKey(container, ORG_A).getAttribute('aria-expanded')).toBe('true');
+    expect(names(container, 'repo')).toEqual(['web', 'api', 'tool', 'app', 'loose']);
     expect(searchNow()).toBe('');
   });
 
@@ -698,6 +720,11 @@ describe('the tree in the view', () => {
   it('opens and folds a row with Enter and with Space, at every level', () => {
     const { container } = mount(model());
     const press = (el: Element, key: string) => fireEvent.keyDown(el, { key });
+    press(byKey(container, ORG_A), 'Enter');
+    expect(byKey(container, ORG_A).getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector(`[data-group-key="${WEB}"]`)).toBeNull();
+    press(byKey(container, ORG_A), ' ');
+    expect(byKey(container, ORG_A).getAttribute('aria-expanded')).toBe('true');
     press(byKey(container, WEB), 'Enter');
     expect(byKey(container, WEB).getAttribute('aria-expanded')).toBe('true');
     press(byKey(container, WEB_FEAT), ' ');
@@ -721,6 +748,10 @@ describe('the tree in the view', () => {
 
   it('shows the counts and the longest time in every row', () => {
     const { container } = mount(model(), { expand: 'all' });
+    const orgA = byKey(container, ORG_A);
+    expect(orgA.querySelector('[data-group-running]')?.textContent).toBe('4 running');
+    expect(orgA.querySelector('[data-group-queued]')?.textContent).toBe('1 queued');
+    expect(orgA.querySelector('[data-time]')?.textContent).toBe('3m 20s');
     const web = byKey(container, WEB);
     expect(web.querySelector('[data-group-running]')?.textContent).toBe('3 running');
     expect(web.querySelector('[data-group-queued]')?.textContent).toBe('1 queued');
@@ -759,11 +790,13 @@ describe('the tree in the view', () => {
   it('indents each level further', () => {
     const { container } = mount(model(), { expand: 'all' });
     const pad = (el: Element) => parseFloat(getComputedStyle(el).paddingLeft);
+    const org = byKey(container, ORG_A);
     const repo = byKey(container, WEB);
     const ref = byKey(container, WEB_FEAT);
     const wf = byKey(container, WEB_FEAT_CI);
     const job = container.querySelector(`[data-job-key="${WEB_FEAT_CI_JOB3}"]`)!;
-    expect(pad(repo)).toBe(0);
+    expect(pad(org)).toBe(0);
+    expect(pad(repo)).toBeGreaterThan(pad(org));
     expect(pad(ref)).toBeGreaterThan(pad(repo));
     expect(pad(wf)).toBeGreaterThan(pad(ref));
     expect(pad(job)).toBeGreaterThan(pad(wf));
@@ -941,10 +974,26 @@ describe('the open rows in the URL', () => {
     expect(byKey(again.container, WEB).getAttribute('aria-expanded')).toBe('true');
   });
 
+  it('restores a folded org row from the URL, in kiosk mode too', () => {
+    const entries = [
+      `/dashboards/ops/overview?kiosk=1&${new URLSearchParams({ 'w.w1': ORG_A }).toString()}`,
+    ];
+    const { container } = mount(model(), { entries });
+    expect(byKey(container, ORG_A).getAttribute('aria-expanded')).toBe('false');
+    expect(container.querySelector(`[data-group-key="${WEB}"]`)).toBeNull();
+    expect(byKey(container, nodeKey('o', 'org-b')).getAttribute('aria-expanded')).toBe('true');
+    expect(searchNow()).toContain('kiosk=1');
+    expect(param()).toBe(ORG_A);
+  });
+
   it('with expand all opens everything, and the URL holds the folded rows', () => {
     const { container } = mount(model(), { expand: 'all' });
     expect(searchNow()).toBe('');
-    for (const r of [...rows(container, 'repo'), ...rows(container, 'ref')]) {
+    for (const r of [
+      ...rows(container, 'org'),
+      ...rows(container, 'repo'),
+      ...rows(container, 'ref'),
+    ]) {
       expect(r.getAttribute('aria-expanded')).toBe('true');
     }
     expect(jobs(container)).toHaveLength(8);
@@ -1053,15 +1102,19 @@ describe('job counts in the rows', () => {
     ]);
   });
 
-  it('sums the counts of the runs in each repo, not the number of runs', () => {
+  it('sums the counts of the runs in each org and repo, not the number of runs', () => {
     const tree = groupTree(jobsPanel.runs);
-    expect(tree.map(r => [r.name, r.running, r.queued])).toEqual([
-      ['org-b/app', 6, 2],
+    expect(tree.map(o => [o.name, o.running, o.queued])).toEqual([
+      ['org-a', 7, 3],
+      ['org-b', 6, 2],
+    ]);
+    expect(tree.flatMap(o => o.repos).map(r => [r.name, r.running, r.queued])).toEqual([
       ['org-a/web', 5, 2],
       ['org-a/api', 2, 1],
+      ['org-b/app', 6, 2],
     ]);
-    expect(tree.reduce((n, r) => n + r.running, 0)).toBe(13);
-    expect(tree.reduce((n, r) => n + r.queued, 0)).toBe(5);
+    expect(tree.reduce((n, o) => n + o.running, 0)).toBe(13);
+    expect(tree.reduce((n, o) => n + o.queued, 0)).toBe(5);
   });
 
   it('orders by the running job count, then by the longest time', () => {
@@ -1069,17 +1122,19 @@ describe('job counts in the rows', () => {
       withCounts('f1', 'o/few', 'running', 900, { running: 1, queued: 0 }),
       withCounts('f2', 'o/many', 'running', 5, { running: 3, queued: 0 }),
     ] as never);
-    expect(flip.map(r => r.name)).toEqual(['o/many', 'o/few']);
+    expect(flip[0].repos.map(r => r.name)).toEqual(['o/many', 'o/few']);
   });
 
   it('falls back to one job for each run when the counts are missing', () => {
-    const web = groupTree(grouped.runs).find(r => r.name === 'org-a/web')!;
+    const web = groupTree(grouped.runs)
+      .flatMap(o => o.repos)
+      .find(r => r.name === 'org-a/web')!;
     expect(web).toMatchObject({ running: 3, queued: 1 });
     const mixed = groupTree([
       withCounts('m1', 'o/r', 'running', 5, { running: 4, queued: 1 }),
       run('m2', 'o/r', 'queued', 9),
     ] as never);
-    expect(mixed[0]).toMatchObject({ running: 4, queued: 2 });
+    expect(mixed[0].repos[0]).toMatchObject({ running: 4, queued: 2 });
   });
 
   it('shows no unlisted note when the listed jobs equal the totals, or no totals exist', () => {
@@ -1214,16 +1269,18 @@ describe('the expand and view options', () => {
     expect(viewOf(undefined)).toBe('full');
   });
 
-  it('keeps the default without the option: repos folded, nothing below them drawn', () => {
+  it('keeps the default without the option: orgs open, repos folded, nothing below them drawn', () => {
     const { container } = mount(model());
+    expect(new Set(open(container, '[data-group="org"]'))).toEqual(new Set(['true']));
     expect(new Set(open(container, '[data-group="repo"]'))).toEqual(new Set(['false']));
     expect(container.querySelector('[data-group="ref"]')).toBeNull();
     expect(container.querySelector('[data-job]')).toBeNull();
   });
 
-  it('with expand all opens every repo, ref, workflow and job, with no collapse', () => {
+  it('with expand all opens every org, repo, ref, workflow and job, with no collapse', () => {
     const { container } = mount(model(), { expand: 'all' });
     expect(new Set(open(container, '[data-group]'))).toEqual(new Set(['true']));
+    expect(rows(container, 'org')).toHaveLength(4);
     expect(rows(container, 'repo')).toHaveLength(5);
     expect(rows(container, 'ref')).toHaveLength(6);
     expect(rows(container, 'workflow')).toHaveLength(7);
@@ -1346,8 +1403,9 @@ describe('GitHub-hosted jobs, active repos and no Nodes strip', () => {
     const { container } = mount(joinRunners({ pools, queue: emptyQueue, runs: runsPanel }), {
       entries: ['/dashboards/ops/overview?w.w1.hosted=1'],
     });
+    expect(names(container, 'org')).toEqual(['my-org']);
     const list = names(container, 'repo');
-    expect(list).toEqual(['my-org/my-repo', 'my-org/flag-false']);
+    expect(list).toEqual(['my-repo', 'flag-false']);
     expect(container.querySelector('[data-hosted-toggle]')).toBeNull();
     expect(container.querySelector('[data-hosted-chip]')).toBeNull();
     expect(container.textContent).not.toContain('Show GitHub-hosted');
@@ -1363,6 +1421,7 @@ describe('GitHub-hosted jobs, active repos and no Nodes strip', () => {
 
   it('shows no idle repos when nothing is queued or running', () => {
     const { container } = mount(joinRunners({ pools, queue: emptyQueue, runs: panelOf([]) }));
+    expect(rows(container, 'org')).toHaveLength(0);
     expect(rows(container, 'repo')).toHaveLength(0);
     expect(container.querySelector('[data-last-run]')).toBeNull();
     expect(container.querySelector('[data-runners-empty]')?.textContent).toBe('No queued jobs');
@@ -1382,13 +1441,14 @@ describe('GitHub-hosted jobs, active repos and no Nodes strip', () => {
       ],
     });
     const { container } = mount(joinRunners({ pools, queue: mixedQueue, runs: runsPanel }));
-    expect(names(container, 'repo')).toEqual(['my-org/my-repo', 'my-org/flag-false', 'org/repo-a']);
+    expect(names(container, 'org')).toEqual(['my-org', 'org']);
+    expect(names(container, 'repo')).toEqual(['my-repo', 'flag-false', 'repo-a']);
     expect(container.querySelector('[data-last-run]')).toBeNull();
     const queued = byKey(container, nodeKey('r', 'org/repo-a'));
     expect(queued.querySelector('[data-group-queued]')?.textContent).toBe('1 queued');
     expect(queued.hasAttribute('aria-expanded')).toBe(false);
-    expect(names(container, 'repo')).not.toContain('my-org/hosted-only');
-    expect(names(container, 'repo')).not.toContain('org/repo-idle');
+    expect(names(container, 'repo')).not.toContain('hosted-only');
+    expect(names(container, 'repo')).not.toContain('repo-idle');
   });
 
   it('works with none of the optional job fields: nothing is hidden', () => {
