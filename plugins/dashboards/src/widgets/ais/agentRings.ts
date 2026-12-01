@@ -11,7 +11,6 @@ import type { ArcPaint, ArcRef } from '../sunburst/NodeRing';
 import { colourAt, Mode } from '../sunburst/palette';
 import {
   DIRECT_KEY,
-  IDENTITY_IDLE_KEY,
   IDENTITY_NOT_REPORTED_KEY,
   POOL_NOT_REPORTED_KEY,
   PROVIDER_NOT_REPORTED,
@@ -96,14 +95,12 @@ export function agentPaint(
     const base = poolBase(arc.nodeKey);
     let fill = base;
     if (arc.kind === 'category') {
-      // "Not reported" and "Idle" are real states, not logins. They keep the hue of the pool and
-      // fade towards the background, "Idle" less, so the two stay apart.
+      // "Not reported" is a missing state, not a login. It keeps the hue of the pool and fades
+      // towards the background.
       const towards = mode === 'dark' ? '#000000' : '#ffffff';
       fill =
         arc.categoryKey === IDENTITY_NOT_REPORTED_KEY
           ? mixColour(base, towards, 55)
-          : arc.categoryKey === IDENTITY_IDLE_KEY
-          ? mixColour(base, towards, 35)
           : identityShade(base, identityIndex.get(`${arc.nodeKey}\u0000${arc.key}`) ?? 0, mode);
     } else if (arc.kind === 'child') {
       fill = providerColour(

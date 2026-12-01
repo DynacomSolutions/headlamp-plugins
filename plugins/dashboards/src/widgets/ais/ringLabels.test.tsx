@@ -83,12 +83,12 @@ describe('the ring labels of the agents sunburst', () => {
     }
   });
 
-  it('shows idle agents as "Idle", not as "Identity not reported"', () => {
+  it('does not group unassigned idle agents under "Idle" or "Identity not reported"', () => {
     const { container } = draw('dark');
     const ring = container.querySelector('svg[data-ring]')?.getAttribute('aria-label') ?? '';
     const arcs = Array.from(container.querySelectorAll('svg[data-ring] path[data-arc="category"]'));
     const labels = arcs.map(a => a.getAttribute('aria-label') ?? '');
-    expect(labels.some(l => l.startsWith('pool-a > Idle: 3 agents'))).toBe(true);
+    expect(labels.some(l => l.includes('Idle'))).toBe(false);
     expect(labels.some(l => /not reported/.test(l))).toBe(false);
     expect(ring).not.toMatch(/not reported/);
   });
