@@ -17,6 +17,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
 
 const listed = vi.hoisted(() => ({ ids: [] as string[] }));
 const fetched = vi.hoisted(() => ({ ids: [] as string[] }));
+const runItems = vi.hoisted(() => ({ list: [] as unknown[] }));
 
 vi.mock('../panels/sourcesConfig', () => ({
   useSourceLookup: () => ({
@@ -34,7 +35,7 @@ vi.mock('../panels/data', () => {
     summary: '',
     rows,
     stats: [],
-    runs: [],
+    runs: id === 'runs' ? runItems.list : [],
   });
   return {
     usePanelList: () => ({
@@ -71,6 +72,7 @@ const mount = () =>
 
 beforeEach(() => {
   fetched.ids = [];
+  runItems.list = [];
 });
 afterEach(cleanup);
 
@@ -96,5 +98,29 @@ describe('RunnersWidget panels', () => {
     expect(container.querySelector('[data-runner-nodes]')).toBeNull();
     expect(container.querySelector('[data-hosted-toggle]')).toBeNull();
     expect(container.querySelector('[data-runners-empty]')?.textContent).toBe('No queued jobs');
+  });
+
+  it('renders org rows open by default with short repo names below them', () => {
+    listed.ids = ['pools', 'queue', 'runs'];
+    runItems.list = [
+      {
+        id: 'r1',
+        repo: 'acme/api',
+        repoKnown: true,
+        workflow: 'ci',
+        ref: 'main',
+        pool: 'pool-a',
+        state: 'running',
+        seconds: 42,
+        jobs: [],
+      },
+    ];
+    const { container } = mount();
+    const org = container.querySelector('[data-group="org"]');
+    const repo = container.querySelector('[data-group="repo"]');
+    expect(org?.querySelector('[data-group-name]')?.textContent).toBe('acme');
+    expect(org?.getAttribute('aria-expanded')).toBe('true');
+    expect(repo?.querySelector('[data-group-name]')?.textContent).toBe('api');
+    expect(repo?.getAttribute('aria-expanded')).toBe('false');
   });
 });

@@ -1,22 +1,23 @@
 /*
  * Draws the runner model (see `join.ts`): fixed stat tiles on top, one ring for each pool (use,
  * queued and free), then one scroll area with the list. With the `runs` panel the list is a tree:
- * a repository, then its branch or pull request, then the workflow, then the job. The steps of a
- * job are one more level that opens under the job. Each row shows the running and queued job
- * counts and the longest time. A job row shows its state, node, waited time and running time.
+ * an org, then a repository, then its branch or pull request, then the workflow, then the job. The
+ * steps of a job are one more level that opens under the job. Each row shows the running and queued
+ * job counts and the longest time. A job row shows its state, node, waited time and running time.
  * Without the `runs` panel the list is the queue rows.
  * Every row is drawn: nothing folds into a "+N more" line.
  *
  * A click, or Enter or Space, opens or folds a row in place. No row is a link: nothing in the
- * list navigates, opens a tab or changes the dashboard tab. Repos are folded at first. The open
- * rows are in the page URL, in the param `w.<widget id>`, written with history replace. The URL
- * holds the node keys that differ from the default, so a reload, a refresh of the data and the
- * kiosk mode keep the view. In edit mode a click changes the view only, not the URL.
+ * list navigates, opens a tab or changes the dashboard tab. Orgs are open at first and repos are
+ * folded at first. The toggled rows are in the page URL, in the param `w.<widget id>`, written with
+ * history replace. The URL holds the node keys that differ from the default, so a reload, a refresh
+ * of the data and the kiosk mode keep the view. In edit mode a click changes the view only, not the
+ * URL.
  *
  * Two options change the look, so one tab can use the widget as a compact strip and another as a
  * full list: `view` (`full`, `summary` for the tiles and rings only, `list` for the tree only) and
- * `expand` (`all` opens every row at first; the default folds the repos).
- * A repo row shows its icon when the icon map has one (see `icons.ts`).
+ * `expand` (`all` opens every row at first; the default opens orgs and folds repos).
+ * An org or repo row shows its icon when the icon map has one (see `icons.ts`).
  */
 import { Icon } from '@iconify/react';
 import Box from '@mui/material/Box';
@@ -30,7 +31,7 @@ import { StatusMark } from '../panels/StatusMark';
 import { useTokens } from '../panels/tokens';
 import { useElementSize } from '../promql/useElementSize';
 import { GroupIcon } from './GroupIcon';
-import { type IconMap, repoIconFor, useIconMap } from './icons';
+import { type IconMap, orgIconFor, repoIconFor, useIconMap } from './icons';
 import {
   type Counted,
   formatNodeKeys,
@@ -41,10 +42,10 @@ import {
   jobRunSecondsOf,
   jobWaitSecondsOf,
   NO_BRANCH,
+  type OrgNode,
   parseNodeKeys,
   progressOf,
   type QueueRow,
-  type RepoNode,
   type RunnerModel,
   type RunnerPool,
   runSuffixOf,
@@ -60,7 +61,7 @@ import {
 export type RunnersViewMode = 'full' | 'summary' | 'list';
 export const VIEW_MODES: ReadonlyArray<RunnersViewMode> = ['full', 'summary', 'list'];
 
-/** `all` opens every row at first. Anything else keeps the default (repos folded). */
+/** `all` opens every row at first. Anything else keeps the default (orgs open, repos folded). */
 export type RunnersExpand = 'default' | 'all';
 
 /** Reads the `view` option of a saved config. A missing or wrong value gives `full`. */
@@ -450,13 +451,15 @@ function Chevron(props: { open: boolean; show: boolean }): JSX.Element {
   );
 }
 
+const INDENT = 14;
+
 const rowSx = (tk: ReturnType<typeof useTokens>, depth: number) => ({
   display: 'flex',
   flexDirection: 'column' as const,
   gap: '3px',
   minWidth: 0,
   py: '5px',
-  pl: `${depth * 18}px`,
+  pl: `${depth * INDENT}px`,
   boxShadow: `inset 0 -1px 0 ${tk.line}`,
 });
 
@@ -472,7 +475,7 @@ function StepList(props: { steps: ReadonlyArray<PanelStep>; depth: number }): JS
   const tk = useTokens();
   const colours = useStepColours();
   return (
-    <Box data-step-list sx={{ pl: `${props.depth * 18 + 16}px`, py: '4px' }}>
+    <Box data-step-list sx={{ pl: `${props.depth * INDENT + 16}px`, py: '4px' }}>
       {props.steps.map((s, i) => (
         <Box
           key={`${s.name}-${i}`}
@@ -580,11 +583,11 @@ function GroupCounts(props: Counted): JSX.Element {
   );
 }
 
-type GroupKind = 'repo' | 'ref' | 'workflow';
+type GroupKind = 'org' | 'repo' | 'ref' | 'workflow';
 
 /**
- * The row of a repo, a branch or pull request, or a workflow: chevron, name, the counts and the
- * longest time. A click or Enter or Space opens or folds it in place. It is never a link.
+ * The row of an org, a repo, a branch or pull request, or a workflow: chevron, name, the counts
+ * and the longest time. A click or Enter or Space opens or folds it in place. It is never a link.
  */
 function GroupRow(props: {
   kind: GroupKind;
@@ -623,8 +626,8 @@ function GroupRow(props: {
       <Box
         data-group-name
         sx={{
-          fontSize: kind === 'repo' ? 13.5 : 13,
-          fontWeight: kind === 'workflow' ? 500 : 600,
+          fontSize: kind === 'org' ? 13.5 : 13,
+          fontWeight: kind === 'org' ? 700 : kind === 'workflow' ? 500 : 600,
           overflow: 'hidden',
           textOverflow: 'ellipsis',
           whiteSpace: 'nowrap',
@@ -782,91 +785,121 @@ function RefLabel(props: { name: string; pr?: number }): JSX.Element {
 }
 
 /**
- * The tree: repo, then branch or pull request, then workflow, then job (and the steps of a job).
- * Every row opens and folds in place. `toggled` holds the node keys that differ from the default:
- * with no `expandAll` they are the open rows, with `expandAll` they are the rows that the user
- * folded. No row is a link.
+ * The tree: org, then repo, then branch or pull request, then workflow, then job (and the steps of
+ * a job). Every row opens and folds in place. `toggled` holds the node keys that differ from the
+ * default: org rows are always open by default (so a toggled org is folded); repos and below are
+ * folded by default unless `expandAll` is true. No row is a link.
  */
 function RunTree(props: {
-  tree: RepoNode[];
+  tree: OrgNode[];
   toggled: ReadonlySet<string>;
   expandAll: boolean;
   toggle: (key: string) => void;
   icons: IconMap;
 }): JSX.Element {
   const { tree, toggled, expandAll, toggle, icons } = props;
-  // One slot for every repo row as soon as one has an icon, so the names stay aligned.
-  const slot = React.useMemo(
-    () => tree.some(r => repoIconFor(r.org, r.short, icons) !== undefined),
+  // One slot for every org or repo row as soon as one has an icon, so the names stay aligned.
+  const orgSlot = React.useMemo(
+    () => tree.some(o => orgIconFor(o.name, icons) !== undefined),
     [tree, icons]
   );
+  const repoSlot = React.useMemo(
+    () => tree.some(o => o.repos.some(r => repoIconFor(r.org, r.short, icons) !== undefined)),
+    [tree, icons]
+  );
+  const isOrgOpen = (key: string): boolean => !toggled.has(key);
   const isOpen = (key: string): boolean => (expandAll ? !toggled.has(key) : toggled.has(key));
   return (
     <>
-      {tree.map(repo => {
-        const repoOpen = isOpen(repo.key);
-        const expandable = repo.refs.length > 0;
+      {tree.map(org => {
+        const orgOpen = isOrgOpen(org.key);
+        const orgExpandable = org.repos.length > 0;
         return (
-          <React.Fragment key={repo.key}>
+          <React.Fragment key={org.key}>
             <GroupRow
-              kind="repo"
-              nodeKey={repo.key}
-              group={repo}
-              label={repo.name}
-              name={repo.name}
+              kind="org"
+              nodeKey={org.key}
+              group={org}
+              label={org.name}
+              name={org.name}
               depth={0}
-              open={repoOpen && expandable}
-              expandable={expandable}
-              toggle={() => toggle(repo.key)}
-              icon={repoIconFor(repo.org, repo.short, icons)}
-              slot={slot}
+              open={orgOpen && orgExpandable}
+              expandable={orgExpandable}
+              toggle={() => toggle(org.key)}
+              icon={orgIconFor(org.name, icons)}
+              slot={orgSlot}
             />
-            {repoOpen &&
-              expandable &&
-              repo.refs.map(ref => {
-                const refOpen = isOpen(ref.key);
+            {orgOpen &&
+              orgExpandable &&
+              org.repos.map(repo => {
+                const repoOpen = isOpen(repo.key);
+                const expandable = repo.refs.length > 0;
                 return (
-                  <React.Fragment key={ref.key}>
+                  <React.Fragment key={repo.key}>
                     <GroupRow
-                      kind="ref"
-                      nodeKey={ref.key}
-                      group={ref}
-                      label={<RefLabel name={ref.name} pr={ref.pr} />}
-                      name={
-                        ref.pr !== undefined ? `PR #${ref.pr} ${ref.name}` : ref.name || NO_BRANCH
-                      }
+                      kind="repo"
+                      nodeKey={repo.key}
+                      group={repo}
+                      label={repo.short}
+                      name={repo.name}
                       depth={1}
-                      open={refOpen}
-                      expandable
-                      toggle={() => toggle(ref.key)}
+                      open={repoOpen && expandable}
+                      expandable={expandable}
+                      toggle={() => toggle(repo.key)}
+                      icon={repoIconFor(repo.org, repo.short, icons)}
+                      slot={repoSlot}
                     />
-                    {refOpen &&
-                      ref.workflows.map(wf => {
-                        const wfOpen = isOpen(wf.key);
+                    {repoOpen &&
+                      expandable &&
+                      repo.refs.map(ref => {
+                        const refOpen = isOpen(ref.key);
                         return (
-                          <React.Fragment key={wf.key}>
+                          <React.Fragment key={ref.key}>
                             <GroupRow
-                              kind="workflow"
-                              nodeKey={wf.key}
-                              group={wf}
-                              label={wf.name}
-                              name={wf.name}
+                              kind="ref"
+                              nodeKey={ref.key}
+                              group={ref}
+                              label={<RefLabel name={ref.name} pr={ref.pr} />}
+                              name={
+                                ref.pr !== undefined
+                                  ? `PR #${ref.pr} ${ref.name}`
+                                  : ref.name || NO_BRANCH
+                              }
                               depth={2}
-                              open={wfOpen}
-                              expandable={wf.jobs.length > 0}
-                              toggle={() => toggle(wf.key)}
+                              open={refOpen}
+                              expandable
+                              toggle={() => toggle(ref.key)}
                             />
-                            {wfOpen &&
-                              wf.jobs.map(entry => (
-                                <JobRow
-                                  key={entry.key}
-                                  entry={entry}
-                                  suffix={wf.runs.length > 1 ? runSuffixOf(entry.run) : ''}
-                                  depth={3}
-                                  open={isOpen(entry.key)}
-                                  toggle={() => toggle(entry.key)}
-                                />
-                              ))}
+                            {refOpen &&
+                              ref.workflows.map(wf => {
+                                const wfOpen = isOpen(wf.key);
+                                return (
+                                  <React.Fragment key={wf.key}>
+                                    <GroupRow
+                                      kind="workflow"
+                                      nodeKey={wf.key}
+                                      group={wf}
+                                      label={wf.name}
+                                      name={wf.name}
+                                      depth={3}
+                                      open={wfOpen}
+                                      expandable={wf.jobs.length > 0}
+                                      toggle={() => toggle(wf.key)}
+                                    />
+                                    {wfOpen &&
+                                      wf.jobs.map(entry => (
+                                        <JobRow
+                                          key={entry.key}
+                                          entry={entry}
+                                          suffix={wf.runs.length > 1 ? runSuffixOf(entry.run) : ''}
+                                          depth={4}
+                                          open={isOpen(entry.key)}
+                                          toggle={() => toggle(entry.key)}
+                                        />
+                                      ))}
+                                  </React.Fragment>
+                                );
+                              })}
                           </React.Fragment>
                         );
                       })}
@@ -916,7 +949,7 @@ function QueueRows(props: { rows: QueueRow[] }): JSX.Element {
 function useTreeState(props: {
   instanceId?: string;
   editing: boolean;
-  tree: RepoNode[];
+  tree: OrgNode[];
 }): [ReadonlySet<string>, (key: string) => void] {
   const { instanceId, editing, tree } = props;
   const [text, write] = useWidgetUrlState(instanceId);

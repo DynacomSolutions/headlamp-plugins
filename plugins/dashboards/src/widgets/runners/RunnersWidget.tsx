@@ -3,9 +3,9 @@
  * one runner source in one widget. It reads the `pools` and `queue` panels. It also reads the
  * optional `runs` panel when the source lists it (see `join.ts`).
  * Each panel is fetched like the panel widget does, never sooner than the panel's own
- * `refreshSeconds`. With the `runs` panel the list is a tree: repository, then branch or pull
- * request, then workflow, then job. A click opens or folds a row in place. The open rows are in
- * the page URL, in the param `w.<instanceId>` (see `RunnersView.tsx`).
+ * `refreshSeconds`. With the `runs` panel the list is a tree: org, then repository, then branch or
+ * pull request, then workflow, then job. A click opens or folds a row in place. The toggled rows
+ * are in the page URL, in the param `w.<instanceId>` (see `RunnersView.tsx`).
  */
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -29,7 +29,7 @@ export interface RunnersConfig {
    * strip) or `list` (the tree only).
    */
   view?: 'full' | 'summary' | 'list';
-  /** `all` opens every repo, branch, workflow and job at first. A missing value keeps the default (repos folded). */
+  /** `all` opens every org, repo, branch, workflow and job at first. A missing value keeps the default (orgs open, repos folded). */
   expand?: 'all';
 }
 
@@ -161,7 +161,7 @@ function RunnersSettings(props: WidgetSettingsProps<RunnersConfig>): JSX.Element
         size="small"
         label="View"
         value={viewOf(config.view)}
-        helperText="Full: tiles, rings and list. Summary: tiles and rings in one strip. List: the tree of repos, branches, workflows and jobs only."
+        helperText="Full: tiles, rings and list. Summary: tiles and rings in one strip. List: the tree of orgs, repos, branches, workflows and jobs only."
         onChange={e => onChange({ ...config, view: e.target.value as RunnersConfig['view'] })}
       >
         {VIEW_MODES.map(v => (
@@ -175,7 +175,7 @@ function RunnersSettings(props: WidgetSettingsProps<RunnersConfig>): JSX.Element
         size="small"
         label="Open at first"
         value={expandOf(config.expand)}
-        helperText="Default: the repos are folded. All: every repo, branch, workflow and job is open."
+        helperText="Default: orgs are open and repos are folded. All: every org, repo, branch, workflow and job is open."
         onChange={e => {
           const next: RunnersConfig = { ...config };
           if (e.target.value === 'all') next.expand = 'all';
@@ -183,7 +183,7 @@ function RunnersSettings(props: WidgetSettingsProps<RunnersConfig>): JSX.Element
           onChange(next);
         }}
       >
-        <MenuItem value="default">Repos only</MenuItem>
+        <MenuItem value="default">Orgs and repos</MenuItem>
         <MenuItem value="all">Everything</MenuItem>
       </TextField>
     </Box>
@@ -194,7 +194,7 @@ export const runnersWidget: WidgetDefinition<RunnersConfig> = {
   type: 'runners.overview',
   title: 'Runner pools and queue',
   description:
-    'One ring for each runner pool, the totals, and a tree of running and queued jobs by repository, branch or pull request and workflow.',
+    'One ring for each runner pool, the totals, and a tree of running and queued jobs by org, repository, branch or pull request and workflow.',
   icon: 'mdi:server-network',
   category: 'Monitoring',
   defaultSize: { w: 3, h: 8 },
