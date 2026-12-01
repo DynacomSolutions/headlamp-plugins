@@ -23,7 +23,6 @@ import { joinAis, LIMIT_PROVIDER, PROVIDER_NAME } from './join';
 import {
   isAisSource,
   labelLogo,
-  poolLabelLogo,
   ProviderIcon,
   providerLogoIn,
   providerLogoKey,
@@ -226,15 +225,15 @@ describe('logos in the AIS widget', () => {
     expect(keys).toEqual(['anthropic', 'kimi', 'openai', 'opencode', 'pi', 'xai', 'zai'].sort());
   });
 
-  it('shows the Claude logo on the pool line, in the name column', () => {
+  it('shows no logo on a pool line, only on a provider group', () => {
     const c = draw();
     const pool = c.querySelector('[data-ais-row^="pool:"], [data-ais-row="pool-one"]');
     expect(pool).not.toBeNull();
-    const icon = (pool as Element).querySelector('[data-pool-icon] [data-provider-icon]');
-    expect(icon?.getAttribute('data-provider-icon')).toBe('claude');
-    expect((pool as Element).querySelector('[data-ais-label]')?.contains(icon as Element)).toBe(
-      true
-    );
+    expect((pool as Element).querySelector('[data-provider-icon]')).toBeNull();
+    expect(c.querySelectorAll('[data-group-kind="pool"] [data-provider-icon]')).toHaveLength(0);
+    expect(
+      c.querySelectorAll('[data-group-kind="provider"] [data-provider-icon]').length
+    ).toBeGreaterThan(0);
   });
 
   it('draws the same in the light theme and at the narrow width, with no logo outside the name column', () => {
@@ -278,7 +277,7 @@ describe('logos in the charts', () => {
     expect(keys).toEqual(['claude', 'openai', 'alibaba']);
   });
 
-  it('shows the Claude logo for the pool of the agents legend and no logo for Direct', () => {
+  it('shows no logo for a pool in the agents legend', () => {
     const agents = parsePanel({
       version: 1,
       id: 'agents',
@@ -308,7 +307,6 @@ describe('logos in the charts', () => {
       ],
     } as unknown as Parameters<typeof parsePanel>[0]);
     const data = agentsToSunburst(agents, null);
-    const pools = new Set(data.nodes?.map(n => n.label).filter(l => l !== DIRECT));
     const c = render(
       themed(
         <SunburstChart
@@ -316,7 +314,9 @@ describe('logos in the charts', () => {
           title="Agents"
           unit="agents"
           format={v => String(v)}
-          labelIcon={poolLabelLogo(pools)}
+          labelIcon={(label, size, at, kind) =>
+            kind === 'child' ? labelLogo(label, size, at) : null
+          }
         />
       )
     ).container;
@@ -324,7 +324,7 @@ describe('logos in the charts', () => {
     expect(rows.length).toBe(data.nodes?.length);
     for (const n of data.nodes ?? []) {
       const icon = c.querySelector(`[data-legend-node="${n.key}"] [data-provider-icon]`);
-      expect(icon !== null, n.label).toBe(n.label !== DIRECT);
+      expect(icon, n.label).toBeNull();
     }
   });
 });

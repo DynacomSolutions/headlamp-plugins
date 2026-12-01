@@ -49,7 +49,8 @@ export interface SunburstChartProps {
     label: string,
     size: number,
     at?: { x: number; y: number },
-    kind?: ArcRef['kind']
+    kind?: ArcRef['kind'],
+    onFill?: string
   ) => JSX.Element | null;
   /** The fill and the ink of an arc (node-first data only). Arcs it gives nothing for keep the default. */
   paint?: (arc: ArcRef) => ArcPaint | undefined;

@@ -169,9 +169,9 @@ export function NodeSunburstChart({
       sx={{
         display: 'flex',
         width: '100%',
-        alignItems: 'center',
+        alignItems: 'flex-start',
         gap: '6px',
-        height: LINE,
+        minHeight: LINE,
         pl: opts.indent ? `${opts.indent}px` : 0,
         fontSize: opts.bold ? 12.5 : 11.5,
         fontWeight: opts.bold ? 700 : 400,
@@ -188,14 +188,18 @@ export function NodeSunburstChart({
         sx={{
           flex: 1,
           minWidth: 0,
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap',
+          // A long name wraps onto more lines. It is never cut, and value and share stay on line 1.
+          whiteSpace: 'normal',
+          overflowWrap: 'anywhere',
+          lineHeight: `${LINE}px`,
         }}
       >
         {label}
       </Box>
-      <Box component="span" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+      <Box
+        component="span"
+        sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', lineHeight: `${LINE}px` }}
+      >
         {format(value)}
       </Box>
       <Box
@@ -204,6 +208,7 @@ export function NodeSunburstChart({
           color: 'text.secondary',
           fontWeight: 400,
           minWidth: 34,
+          lineHeight: `${LINE}px`,
           textAlign: 'right',
           fontVariantNumeric: 'tabular-nums',
         }}

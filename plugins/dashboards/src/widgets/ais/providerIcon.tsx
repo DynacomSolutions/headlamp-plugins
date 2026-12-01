@@ -5,6 +5,7 @@
  * nothing: there is no letter tile and no made-up mark.
  */
 import React from 'react';
+import { logoToneOn } from './logoTone';
 import { PROVIDER_LOGOS } from './providerIcons.generated';
 
 /** The logo id of each provider name, after `canon`. One logo can have more than one name. */
@@ -69,11 +70,17 @@ export function ProviderIcon(props: {
   y?: number;
   /** Hide the logo from screen readers, because the provider name is next to it. Default on. */
   decorative?: boolean;
+  /**
+   * The fill that the logo sits on, for a logo on an arc. The logo then follows the contrast rule of
+   * `logoTone.ts`: its own colours when they show, else one flat ink colour.
+   */
+  onFill?: string;
 }): JSX.Element | null {
-  const { name, size = PROVIDER_ICON_SIZE, x, y, decorative = true } = props;
+  const { name, size = PROVIDER_ICON_SIZE, x, y, decorative = true, onFill } = props;
   const key = providerLogoKey(name) ?? providerLogoIn(name);
   const logo = key ? PROVIDER_LOGOS[key] : undefined;
   if (!key || !logo) return null;
+  const tone = onFill === undefined ? undefined : logoToneOn(key, onFill);
   return (
     <svg
       data-provider-icon={key}
@@ -87,10 +94,17 @@ export function ProviderIcon(props: {
       aria-hidden={decorative ? true : undefined}
       aria-label={decorative ? undefined : logo.brand}
       focusable="false"
-      style={{ flex: 'none', display: 'block' }}
+      data-logo-mono={tone?.mono ? 'true' : undefined}
+      style={{ flex: 'none', display: 'block', color: tone?.colour }}
     >
       {logo.paths.map((p, i) => (
-        <path key={i} d={p.d} fill={p.fill} fillRule={p.fillRule} clipRule={p.clipRule} />
+        <path
+          key={i}
+          d={p.d}
+          fill={tone?.mono ? tone.colour : p.fill}
+          fillRule={p.fillRule}
+          clipRule={p.clipRule}
+        />
       ))}
     </svg>
   );
@@ -104,19 +118,10 @@ export function ProviderIcon(props: {
 export const labelLogo = (
   label: string,
   size: number,
-  at?: { x: number; y: number }
+  at?: { x: number; y: number },
+  _kind?: unknown,
+  onFill?: string
 ): JSX.Element | null =>
-  providerLogoKey(label) ? <ProviderIcon name={label} size={size} x={at?.x} y={at?.y} /> : null;
-
-/**
- * Like `labelLogo`, and the name of a swap pool also gets the Claude logo, because every swap pool
- * is a pool of Claude logins.
- */
-export const poolLabelLogo =
-  (pools: ReadonlySet<string>) =>
-  (label: string, size: number, at?: { x: number; y: number }): JSX.Element | null =>
-    pools.has(label) ? (
-      <ProviderIcon name="claude" size={size} x={at?.x} y={at?.y} />
-    ) : (
-      labelLogo(label, size, at)
-    );
+  providerLogoKey(label) ? (
+    <ProviderIcon name={label} size={size} x={at?.x} y={at?.y} onFill={onFill} />
+  ) : null;
