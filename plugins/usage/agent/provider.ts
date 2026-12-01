@@ -4,7 +4,7 @@ import { defineProvider, defineTool, promString, setting, z } from '../../../age
 import { parseAgentState, type AgentHost } from '../src/nodes/agentState.js';
 import { idOf, namespaceDataName, nameOf, NO_NAMES, uniqueNames, type NameContext } from '../src/nodes/names.js';
 import { assembleNodeMetrics, NODE_QUERIES, type NodeSample, type QueryKey } from '../src/nodes/nodeMetrics.js';
-import { buildNodeTree, type NodeTree, type Resource, type SunNode } from '../src/nodes/tree.js';
+import { buildNodeTree, sharedCpuSource, type NodeTree, type Resource, type SunNode } from '../src/nodes/tree.js';
 
 const QUERIES = {
   cpu: (sel: string, w: string) => `sum by (GROUP) (rate(container_cpu_usage_seconds_total{container!="",container!="POD"${sel}}[${w}]))`,
@@ -73,6 +73,8 @@ const ringSchema = z.object({
   segments: z.array(segmentSchema),
   /** One entry per node, with the categories of that node. Lets a chart split the ring by node first. */
   nodes: z.array(nodeSchema).optional(),
+  /** CPU ring only: where the used figure comes from and over what time. Absent when unknown or when the nodes differ. */
+  source: z.string().optional(),
 });
 
 type Segment = { key: string; label: string; value: number; children?: Segment[] };
@@ -148,7 +150,17 @@ function ring(id: 'cpu' | 'memory', trees: NodeTree[]): z.infer<typeof ringSchem
     }))
     .filter(n => n.capacity > 0 || n.used > 0)
     .sort((a, b) => Math.max(b.capacity, b.used) - Math.max(a.capacity, a.used) || a.key.localeCompare(b.key));
-  return { id, label: cores ? 'CPU' : 'Memory', unit: cores ? 'cores' : 'bytes', capacity: round(capacity), used: round(used), segments, ...(nodes.length ? { nodes } : {}) };
+  const source = cores ? sharedCpuSource(trees) : undefined;
+  return {
+    id,
+    label: cores ? 'CPU' : 'Memory',
+    unit: cores ? 'cores' : 'bytes',
+    capacity: round(capacity),
+    used: round(used),
+    segments,
+    ...(nodes.length ? { nodes } : {}),
+    ...(source ? { source } : {}),
+  };
 }
 
 /** Reads the agent state of each URL. A failed or invalid backend is skipped. Hosts are keyed by node name, so two URLs that answer for the same node count once. */

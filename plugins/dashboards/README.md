@@ -863,6 +863,9 @@ It is sized for 6 columns and 8 rows (`w` 6, `h` 8). Options: `first` and `secon
   below them, whichever gives the bigger rings.
 - A hover on a node name, a bar segment or an arc shows the same group in both rings. In kiosk mode a tap
   selects instead.
+- When the ring has an optional `source` (the agent sends it on the CPU ring), a small caption under the CPU
+  heading of the legend shows it, for example `node exporter, 1 min average`. It wraps inside its column, so it
+  never overlaps the Memory heading. An older agent sends none, and then no caption shows.
 - Without per-node data from the agent, the widget draws two category-first charts, each with its own legend.
 
 ### The sunburst component

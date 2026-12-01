@@ -645,6 +645,12 @@ export function nodesLabel(count: number): string {
   return `${count} nodes`;
 }
 
+/** One source label for a set of trees: only when every tree with a figure reports the same source. */
+export function sharedCpuSource(trees: Array<Pick<NodeTree, 'used' | 'source'>>): string | undefined {
+  const sources = new Set(trees.filter(t => t.used !== null).map(t => t.source));
+  return sources.size === 1 ? [...sources][0] : undefined;
+}
+
 /**
  * One tree for the selected nodes. One node gives that node's tree. More than one gives a root
  * whose first ring is one arc per node (key `node:<name>`). Each node's wedge is sized by its
@@ -679,9 +685,7 @@ export function buildCombinedTree(
     .sort((a, b) => b.span - a.span || byValue(a, b));
   const hostMetrics = trees.length > 0 && trees.every(x => x.t.hostMetrics);
   const total = sum(nodes);
-  // One label for the ring only when every node with a figure reports the same source.
-  const sources = new Set(trees.filter(x => x.t.used !== null).map(x => x.t.source));
-  const [source] = sources.size === 1 ? [...sources] : [];
+  const source = sharedCpuSource(trees.map(x => x.t));
   return {
     // Built by hand: `node` would drop an idle node, which keeps its wedge.
     root: {

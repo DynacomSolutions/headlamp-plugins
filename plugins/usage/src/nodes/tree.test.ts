@@ -5,6 +5,7 @@ import {
   buildNodeTree,
   findPath,
   gapNodes,
+  sharedCpuSource,
   splitTenant,
   SunNode,
 } from './tree';
@@ -439,6 +440,18 @@ describe('findPath', () => {
     const t = buildNodeTree(metrics({ memUsed: 100 }), host(units), 'memory', icon);
     const r = findPath(t.root, ['t3', 't3/p:x', 't3/p:x/t:missing']);
     expect(r.map(n => n.key)).toEqual(['root', 't3', 't3/p:x']);
+  });
+});
+
+describe('sharedCpuSource', () => {
+  it('returns the one source of the trees that have a figure', () => {
+    expect(sharedCpuSource([{ used: 1, source: 'A' }, { used: 2, source: 'A' }])).toBe('A');
+    expect(sharedCpuSource([{ used: 1, source: 'A' }, { used: null, source: undefined }])).toBe('A');
+  });
+  it('returns nothing when the sources differ, or no tree has a figure', () => {
+    expect(sharedCpuSource([{ used: 1, source: 'A' }, { used: 2, source: 'B' }])).toBeUndefined();
+    expect(sharedCpuSource([{ used: null, source: undefined }])).toBeUndefined();
+    expect(sharedCpuSource([])).toBeUndefined();
   });
 });
 
