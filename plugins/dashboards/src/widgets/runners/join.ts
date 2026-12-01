@@ -12,7 +12,6 @@ import type {
   JobCounts,
   PanelJob,
   PanelModel,
-  PanelRepo,
   PanelRun,
   PanelStatus,
   PanelStep,
@@ -39,24 +38,8 @@ export interface QueueRow {
   oldest: string;
 }
 
-/** One node of the optional `nodes` panel, with the CPU figure that the source measured. */
-export interface RunnerNode {
-  name: string;
-  /** Busy cores and allocatable cores; null when the source gave no figure that we can read. */
-  busy: number | null;
-  allocatable: number | null;
-  /** Where the figure comes from, for example "metrics-server". Empty when not given. */
-  source: string;
-  /** The sample window as the source wrote it, for example "10s". Empty when not given. */
-  window: string;
-  /** The row detail text. It shows when the figure cannot be read. */
-  detail: string;
-}
-
 export interface RunnerModel {
   pools: RunnerPool[];
-  /** The nodes of the optional `nodes` panel, most busy first. Empty when the source has none. */
-  nodes: RunnerNode[];
   stats: Stat[];
   /** The runs, running first (longest first), then queued (oldest first). Empty when the source has no `runs` panel. */
   runs: PanelRun[];
@@ -69,8 +52,6 @@ export interface RunnerModel {
   tree: boolean;
   /** The names of the rows of the pools panel. A job on another pool is on a GitHub-hosted runner. */
   poolNames: string[];
-  /** The repos of the optional `repos` panel, or null when the source has none. */
-  repos: PanelRepo[] | null;
   /** The list when there is no tree. */
   queue: QueueRow[];
   status: PanelStatus;
@@ -101,81 +82,6 @@ export function poolsOf(panel: PanelModel | null | undefined): RunnerPool[] {
     const c = countsOf(r.detail);
     return { name: r.label, ...c, cap: capOf(r.value), status: r.status };
   });
-}
-
-const cores = (text: string | undefined): number | null => {
-  if (text === undefined || !/^\s*\d+(?:\.\d+)?\s*$/.test(text)) return null;
-  return Number(text);
-};
-
-/** "CPU busy 37.9/62.0 cores" gives both numbers. Case, spacing and the word "cores" are loose. */
-export function cpuFromDetail(detail: string): { busy: number; allocatable: number } | null {
-  const m = /cpu\s+busy\s+(\d+(?:\.\d+)?)\s*(?:\/|of)\s*(\d+(?:\.\d+)?)/i.exec(detail);
-  return m ? { busy: Number(m[1]), allocatable: Number(m[2]) } : null;
-}
-
-/** The share of allocatable that is busy, or null when it cannot be worked out. */
-export function busyShare(n: Pick<RunnerNode, 'busy' | 'allocatable'>): number | null {
-  return n.busy !== null && n.allocatable !== null && n.allocatable > 0
-    ? n.busy / n.allocatable
-    : null;
-}
-
-/**
- * The rows of the `nodes` panel: one node each, the row label is the node name. The row `meta`
- * keys `cpuBusy`, `cpuAllocatable`, `cpuSource` and `cpuWindow` win. A key that is missing or not
- * a number falls back to the row detail text "CPU busy 37.9/62.0 cores". Most busy first; a node
- * with no readable figure comes last, by name.
- */
-export function nodesOf(panel: PanelModel | null | undefined): RunnerNode[] {
-  const nodes = (panel?.rows ?? []).map<RunnerNode>(r => {
-    const fromText = cpuFromDetail(r.detail);
-    return {
-      name: r.label,
-      busy: cores(r.meta?.cpuBusy) ?? fromText?.busy ?? null,
-      allocatable: cores(r.meta?.cpuAllocatable) ?? fromText?.allocatable ?? null,
-      source: (r.meta?.cpuSource ?? '').trim(),
-      window: (r.meta?.cpuWindow ?? '').trim(),
-      detail: r.detail,
-    };
-  });
-  return nodes.sort((a, b) => {
-    const x = busyShare(a);
-    const y = busyShare(b);
-    if (x === null || y === null)
-      return x === y ? a.name.localeCompare(b.name) : x === null ? 1 : -1;
-    return y - x || a.name.localeCompare(b.name);
-  });
-}
-
-/** "10s" as "10 s", "1m" as "1 min". Text that is not a plain window stays as it is. */
-export function windowText(window: string): string {
-  const m = /^(\d+)\s*(s|m|h)$/.exec(window);
-  return m ? `${m[1]} ${m[2] === 'm' ? 'min' : m[2]}` : window;
-}
-
-/** The name that the label has when the runner source has no title. */
-export const DEFAULT_SOURCE_TITLE = 'Runner source';
-
-/**
- * "My runners, metrics-server, 10 s sample": the title of the runner source, then what the source
- * gave. The title is the one the panel source has in the dashboard settings. It names only what
- * the source gave: no window means no "sample" part.
- */
-export function nodeSourceLabel(n: Pick<RunnerNode, 'source' | 'window'>, title?: string): string {
-  return [
-    title?.trim() || DEFAULT_SOURCE_TITLE,
-    n.source,
-    n.window ? `${windowText(n.window)} sample` : '',
-  ]
-    .filter(Boolean)
-    .join(', ');
-}
-
-/** "37.9 of 62.0 cores busy", or the row detail text when the figure cannot be read. */
-export function nodeBusyText(n: RunnerNode): string {
-  if (n.busy === null || n.allocatable === null) return n.detail;
-  return `${n.busy.toFixed(1)} of ${n.allocatable.toFixed(1)} cores busy`;
 }
 
 export function queueRowsOf(panel: PanelModel | null | undefined): QueueRow[] {
@@ -251,8 +157,6 @@ export interface JobEntry {
   key: string;
   job: PanelJob;
   run: PanelRun;
-  /** True when the job ran on a GitHub-hosted runner. */
-  hosted: boolean;
 }
 
 /** One workflow under one ref. Its runs share the workflow name. */
@@ -262,8 +166,6 @@ export interface WorkflowNode extends Counted {
   runs: PanelRun[];
   /** The visible jobs of all runs of the workflow, run by run. */
   jobs: JobEntry[];
-  /** True when every job of the workflow is GitHub-hosted. */
-  hosted: boolean;
 }
 
 /** One branch or pull request of a repo. */
@@ -274,8 +176,6 @@ export interface RefNode extends Counted {
   /** The pull request number, when a run of the ref has one. */
   pr?: number;
   workflows: WorkflowNode[];
-  /** True when every job of the ref is GitHub-hosted. */
-  hosted: boolean;
 }
 
 /** One repo. The label is `owner/repo`, or the owner and `UNKNOWN_REPO`. */
@@ -286,14 +186,6 @@ export interface RepoNode extends Counted {
   org: string;
   short: string;
   refs: RefNode[];
-  /** True when every job of the repo is GitHub-hosted. */
-  hosted: boolean;
-  /** True when no job of the repo is listed: the row has no children. It may still show a queued count. */
-  idle: boolean;
-  /** When the last run of the repo started (RFC 3339), from the `repos` panel. */
-  lastRunAt?: string;
-  /** The result of the last run, from the `repos` panel. */
-  lastConclusion?: string;
 }
 
 /** The text of a key part. A comma and a bar never stay in it, so a key holds no list separator. */
@@ -367,15 +259,11 @@ export function isHostedRun(run: PanelRun, pools: ReadonlySet<string>): boolean 
 }
 
 /**
- * The job counts of a run for the rows. A run that lists hosted jobs, when they are hidden, counts
- * only its visible listed jobs. Any other run keeps the counts of the source.
+ * The job counts of a run for the rows. A run that lists hosted jobs counts only its non-hosted
+ * listed jobs. Any other run keeps the counts of the source.
  */
-function visibleCountsOf(
-  run: PanelRun,
-  pools: ReadonlySet<string>,
-  showHosted: boolean
-): JobCounts {
-  if (showHosted || !run.jobs.some(j => isHostedJob(j, pools))) return jobCountsOf(run);
+function visibleCountsOf(run: PanelRun, pools: ReadonlySet<string>): JobCounts {
+  if (!run.jobs.some(j => isHostedJob(j, pools))) return jobCountsOf(run);
   const visible = run.jobs.filter(j => !isHostedJob(j, pools));
   const queued = visible.filter(j => j.phase === 'queued').length;
   return { running: visible.length - queued, queued };
@@ -383,62 +271,31 @@ function visibleCountsOf(
 
 /** What the tree builder needs besides the runs. */
 export interface TreeOptions {
-  /** Show GitHub-hosted jobs. Default: hide them. */
-  showHosted?: boolean;
   /** The names of the pools of the source. */
   pools?: ReadonlySet<string>;
-  /** The repos of the `repos` panel. They add the idle repos. */
-  repos?: ReadonlyArray<PanelRepo> | null;
-  /** The queue rows. A repo that is only here is listed with its queued count. */
+  /** The queue rows. A repo that is only here with queued jobs is listed with its queued count. */
   queue?: ReadonlyArray<QueueRow>;
 }
 
-/** Newest first. A missing or bad time goes last. */
-const atOf = (iso: string | undefined): number => {
-  const t = iso ? Date.parse(iso) : NaN;
-  return Number.isFinite(t) ? t : -Infinity;
-};
-
 /**
  * Groups runs into the tree repo, ref (branch or pull request), workflow, job. The counts are jobs.
- * GitHub-hosted jobs are hidden unless `showHosted`: a run with only hosted jobs is hidden, and so
- * is every group that has nothing left. Runs of one workflow name under one ref share a workflow
- * row. Every visible run is in exactly one workflow row.
+ * GitHub-hosted jobs are always excluded: a run with only hosted jobs is excluded, and so is every
+ * group that has nothing left. Runs of one workflow name under one ref share a workflow row. Every
+ * visible run is in exactly one workflow row.
  *
- * Every repo stays listed. A repo with no visible job is an idle row with no children, with its
- * last run time when the `repos` panel gives it, unless the `repos` panel says that all its jobs
- * are GitHub-hosted (then it is hidden unless `showHosted`). Without the `repos` panel the idle
- * rows are the repos of the queue rows and the repos that have a visible run.
- *
- * Order: repos with running or queued jobs first (most running first, then the longest time), then
- * idle repos by the last run time, newest first. Refs and workflows go by the longest time.
+ * Only repositories with running or queued jobs are listed. Order: most running first, then the
+ * longest time. Refs and workflows go by the longest time.
  */
 export function groupTree(runs: ReadonlyArray<PanelRun>, opts: TreeOptions = {}): RepoNode[] {
-  const showHosted = opts.showHosted === true;
   const pools = opts.pools ?? new Set<string>();
-  const known = new Map((opts.repos ?? []).map(r => [r.repo, r]));
   const nodes = [...groupBy<PanelRun>(runs, repoLabelOf).entries()]
     .map(([label, inRepo]): RepoNode | null => {
-      const visibleRuns = showHosted ? inRepo : inRepo.filter(r => !isHostedRun(r, pools));
-      const meta = known.get(label);
+      const visibleRuns = inRepo.filter(r => !isHostedRun(r, pools));
+      if (visibleRuns.length === 0) return null;
       const place = placeOf(inRepo[0]);
-      const base = {
-        key: nodeKey('r', label),
-        name: label,
-        org: place.org,
-        short: place.name,
-        ...(meta?.lastRunAt ? { lastRunAt: meta.lastRunAt } : {}),
-        ...(meta?.lastConclusion ? { lastConclusion: meta.lastConclusion } : {}),
-      };
-      if (visibleRuns.length === 0) {
-        // Nothing to list. The repo stays as an idle row, unless the source says that it is
-        // hosted only, or has no `repos` panel to say that the repo exists.
-        if (!meta || meta.hosted === true) return null;
-        return { ...base, refs: [], running: 0, queued: 0, longest: 0, hosted: false, idle: true };
-      }
       const counted = (list: ReadonlyArray<PanelRun>): Counted => ({
-        running: list.reduce((n, r) => n + visibleCountsOf(r, pools, showHosted).running, 0),
-        queued: list.reduce((n, r) => n + visibleCountsOf(r, pools, showHosted).queued, 0),
+        running: list.reduce((n, r) => n + visibleCountsOf(r, pools).running, 0),
+        queued: list.reduce((n, r) => n + visibleCountsOf(r, pools).queued, 0),
         longest: list.reduce((m, r) => Math.max(m, r.seconds), 0),
       });
       const refs = [...groupBy<PanelRun>(visibleRuns, r => r.ref).entries()]
@@ -447,20 +304,18 @@ export function groupTree(runs: ReadonlyArray<PanelRun>, opts: TreeOptions = {})
             .map(([name, own]): WorkflowNode => {
               const entries = own.flatMap(run =>
                 run.jobs
+                  .filter(job => !isHostedJob(job, pools))
                   .map(job => ({
                     key: nodeKey('j', label, ref, name, run.id, job.id),
                     job,
                     run,
-                    hosted: isHostedJob(job, pools),
                   }))
-                  .filter(e => showHosted || !e.hosted)
               );
               return {
                 key: nodeKey('w', label, ref, name),
                 name,
                 runs: own,
                 jobs: entries,
-                hosted: own.every(r => isHostedRun(r, pools)),
                 ...counted(own),
               };
             })
@@ -471,64 +326,40 @@ export function groupTree(runs: ReadonlyArray<PanelRun>, opts: TreeOptions = {})
             name: ref,
             ...(pr !== undefined ? { pr } : {}),
             workflows,
-            hosted: inRef.every(r => isHostedRun(r, pools)),
             ...counted(inRef),
           };
         })
         .sort(byLongest);
       return {
-        ...base,
+        key: nodeKey('r', label),
+        name: label,
+        org: place.org,
+        short: place.name,
         refs,
-        hosted: visibleRuns.every(r => isHostedRun(r, pools)),
-        idle: false,
         ...counted(visibleRuns),
       };
     })
     .filter((n): n is RepoNode => n !== null);
   const listed = new Set(nodes.map(n => n.name));
-  const idle = (label: string, extra: Partial<RepoNode> = {}): RepoNode => {
-    const { org, name } = splitRepo(label);
-    const meta = known.get(label);
-    return {
-      key: nodeKey('r', label),
-      name: label,
+  // Repos that no run lists, but that have queued jobs in the queue panel.
+  const queued = new Map<string, number>();
+  for (const q of opts.queue ?? []) queued.set(q.repo, (queued.get(q.repo) ?? 0) + q.queued);
+  for (const [repo, count] of queued) {
+    if (count <= 0 || listed.has(repo)) continue;
+    listed.add(repo);
+    const { org, name } = splitRepo(repo);
+    nodes.push({
+      key: nodeKey('r', repo),
+      name: repo,
       org,
       short: name,
       refs: [],
       running: 0,
-      queued: 0,
+      queued: count,
       longest: 0,
-      hosted: meta?.hosted === true,
-      idle: true,
-      ...(meta?.lastRunAt ? { lastRunAt: meta.lastRunAt } : {}),
-      ...(meta?.lastConclusion ? { lastConclusion: meta.lastConclusion } : {}),
-      ...extra,
-    };
-  };
-  // Repos that no run lists: the queue rows, then the `repos` panel.
-  const queued = new Map<string, number>();
-  for (const q of opts.queue ?? []) queued.set(q.repo, (queued.get(q.repo) ?? 0) + q.queued);
-  for (const [repo, count] of queued) {
-    if (listed.has(repo)) continue;
-    listed.add(repo);
-    nodes.push(idle(repo, { queued: count }));
+    });
   }
-  for (const r of opts.repos ?? []) {
-    if (listed.has(r.repo)) continue;
-    if (r.hosted === true && !showHosted) continue;
-    listed.add(r.repo);
-    nodes.push(idle(r.repo));
-  }
-  const busy = (n: RepoNode): boolean => n.running + n.queued > 0;
-  return nodes.sort((a, b) =>
-    busy(a) !== busy(b)
-      ? busy(a)
-        ? -1
-        : 1
-      : busy(a)
-      ? byBusy(a, b)
-      : atOf(b.lastRunAt) - atOf(a.lastRunAt)
-  );
+  return nodes.sort(byBusy);
 }
 
 /** The keys of every node of a tree, for pruning the state in the URL. */
@@ -673,10 +504,6 @@ export function joinRunners(input: {
   pools: PanelModel | null;
   queue: PanelModel | null;
   runs: PanelModel | null;
-  /** The optional `repos` panel. */
-  repos?: PanelModel | null;
-  /** The optional `nodes` panel. */
-  nodes?: PanelModel | null;
 }): RunnerModel {
   const pools = poolsOf(input.pools);
   const queueStats = input.queue?.stats ?? [];
@@ -711,13 +538,11 @@ export function joinRunners(input: {
     : input.pools?.summary || input.queue?.summary || '';
   return {
     pools,
-    nodes: nodesOf(input.nodes),
     stats: [running, queued, free, poolCount, { ...oldest, label: 'Oldest wait' }],
     runs,
     unlisted,
     tree: input.runs !== null,
     poolNames: pools.map(p => p.name),
-    repos: input.repos?.repos ?? null,
     queue: queueRowsOf(input.queue),
     status,
     summary,

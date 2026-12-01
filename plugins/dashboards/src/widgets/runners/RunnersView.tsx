@@ -20,8 +20,6 @@
  */
 import { Icon } from '@iconify/react';
 import Box from '@mui/material/Box';
-import FormControlLabel from '@mui/material/FormControlLabel';
-import Switch from '@mui/material/Switch';
 import Tooltip from '@mui/material/Tooltip';
 import React from 'react';
 import { ScrollArea } from '../../components/ScrollArea';
@@ -43,14 +41,11 @@ import {
   jobRunSecondsOf,
   jobWaitSecondsOf,
   NO_BRANCH,
-  nodeBusyText,
-  nodeSourceLabel,
   parseNodeKeys,
   progressOf,
   type QueueRow,
   type RepoNode,
   type RunnerModel,
-  type RunnerNode,
   type RunnerPool,
   runSuffixOf,
   STEP_GAP,
@@ -84,7 +79,6 @@ const HATCH_STEP = 3.4;
 let hatchCounter = 0;
 
 const EMPTY = 'No queued jobs';
-export const HOSTED_WORD = 'GitHub-hosted';
 
 /** The words for a step state, for the tooltip and the screen reader. */
 export const STEP_WORD: Record<StepState, string> = {
@@ -211,74 +205,6 @@ function PoolRing(props: { pool: RunnerPool; hatchId: string }): JSX.Element {
         </Box>
       </Box>
     </Tooltip>
-  );
-}
-
-/**
- * The CPU figure that the runner source gives for each node, most busy first. A plain list: no row
- * is a link or opens anything. The source label says where the figure comes from and over what
- * time. The list has its own scroll area when there are many nodes.
- */
-function Nodes(props: { nodes: RunnerNode[]; sourceTitle?: string }): JSX.Element {
-  const tk = useTokens();
-  const labels = props.nodes.map(n => nodeSourceLabel(n, props.sourceTitle));
-  // One shared label sits in the heading. Nodes with different labels each carry their own.
-  const shared = labels.every(l => l === labels[0]) ? labels[0] : '';
-  const small = { fontSize: 11, color: tk.fg2, minWidth: 0 } as const;
-  return (
-    <Box data-runner-nodes sx={{ flex: 'none', minWidth: 0 }}>
-      <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }}>
-        <Box component="span" sx={{ fontSize: 12, fontWeight: 600, color: tk.fg2 }}>
-          Nodes
-        </Box>
-        {shared && (
-          <Box component="span" data-runner-nodes-source sx={small}>
-            {shared}
-          </Box>
-        )}
-      </Box>
-      <ScrollArea label="Nodes" sx={{ flex: 'none', maxHeight: 112 }}>
-        <Box role="list">
-          {props.nodes.map((n, i) => {
-            const busy = nodeBusyText(n);
-            return (
-              <Box
-                key={`${n.name} ${i}`}
-                role="listitem"
-                data-runner-node={n.name}
-                sx={{ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0, fontSize: 13 }}
-              >
-                <Box component="span" sx={{ fontWeight: 600, flex: 'none' }}>
-                  {n.name}
-                </Box>
-                <Box
-                  component="span"
-                  data-runner-node-busy
-                  title={busy}
-                  sx={{
-                    minWidth: 0,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {busy}
-                </Box>
-                {!shared && (
-                  <Box
-                    component="span"
-                    data-runner-node-source
-                    sx={{ ...small, marginLeft: 'auto', whiteSpace: 'nowrap' }}
-                  >
-                    {labels[i]}
-                  </Box>
-                )}
-              </Box>
-            );
-          })}
-        </Box>
-      </ScrollArea>
-    </Box>
   );
 }
 
@@ -654,58 +580,6 @@ function GroupCounts(props: Counted): JSX.Element {
   );
 }
 
-/** The chip on a job, a group or a repo that runs on GitHub-hosted runners only. */
-function HostedChip(): JSX.Element {
-  const tk = useTokens();
-  return (
-    <Box
-      component="span"
-      data-hosted-chip
-      title="Runs on GitHub-hosted runners, not on the runners of this source"
-      sx={{
-        flex: 'none',
-        fontSize: 10.5,
-        lineHeight: 1.4,
-        px: '6px',
-        borderRadius: '8px',
-        fontWeight: 400,
-        color: tk.fg2,
-        boxShadow: `inset 0 0 0 1px ${tk.line2}`,
-        whiteSpace: 'nowrap',
-      }}
-    >
-      {HOSTED_WORD}
-    </Box>
-  );
-}
-
-/** "last run 1h 20m ago", with the full local date and time in the title. */
-function LastRun(props: { at?: string; conclusion?: string }): JSX.Element {
-  const tk = useTokens();
-  const t = props.at ? Date.parse(props.at) : NaN;
-  const known = Number.isFinite(t);
-  const text = known ? `last run ${formatWait((Date.now() - t) / 1000)} ago` : 'no recent run';
-  const title = known
-    ? `${new Date(t).toLocaleString()}${props.conclusion ? `, ${props.conclusion}` : ''}`
-    : 'The source has no recent run for this repository';
-  return (
-    <Box
-      data-last-run
-      title={title}
-      sx={{
-        ml: 'auto',
-        flex: 'none',
-        fontSize: 11.5,
-        fontVariantNumeric: 'tabular-nums',
-        whiteSpace: 'nowrap',
-        color: tk.mut,
-      }}
-    >
-      {text}
-    </Box>
-  );
-}
-
 type GroupKind = 'repo' | 'ref' | 'workflow';
 
 /**
@@ -727,10 +601,6 @@ function GroupRow(props: {
   icon?: string;
   /** Draw the icon slot, even when this row has no icon. */
   slot?: boolean;
-  /** Show the chip: every job of this row is GitHub-hosted. */
-  hosted?: boolean;
-  /** Show the last run time instead of the counts: the row has no running or queued job. */
-  lastRun?: { at?: string; conclusion?: string };
 }): JSX.Element {
   const { kind, group, depth, open, expandable, toggle, icon, slot = false } = props;
   const tk = useTokens();
@@ -766,12 +636,7 @@ function GroupRow(props: {
       >
         {props.label}
       </Box>
-      {props.hosted && <HostedChip />}
-      {props.lastRun ? (
-        <LastRun at={props.lastRun.at} conclusion={props.lastRun.conclusion} />
-      ) : (
-        <GroupCounts running={group.running} queued={group.queued} longest={group.longest} />
-      )}
+      <GroupCounts running={group.running} queued={group.queued} longest={group.longest} />
     </Box>
   );
 }
@@ -858,7 +723,6 @@ function JobRow(props: {
               </Box>
             )}
           </Box>
-          {entry.hosted && <HostedChip />}
           <Box
             data-job-node
             data-node-reported={node.reported ? 'true' : 'false'}
@@ -941,6 +805,7 @@ function RunTree(props: {
     <>
       {tree.map(repo => {
         const repoOpen = isOpen(repo.key);
+        const expandable = repo.refs.length > 0;
         return (
           <React.Fragment key={repo.key}>
             <GroupRow
@@ -950,20 +815,14 @@ function RunTree(props: {
               label={repo.name}
               name={repo.name}
               depth={0}
-              open={repoOpen && !repo.idle}
-              expandable={!repo.idle}
+              open={repoOpen && expandable}
+              expandable={expandable}
               toggle={() => toggle(repo.key)}
               icon={repoIconFor(repo.org, repo.short, icons)}
               slot={slot}
-              hosted={repo.hosted}
-              lastRun={
-                repo.idle && repo.queued === 0
-                  ? { at: repo.lastRunAt, conclusion: repo.lastConclusion }
-                  : undefined
-              }
             />
             {repoOpen &&
-              !repo.idle &&
+              expandable &&
               repo.refs.map(ref => {
                 const refOpen = isOpen(ref.key);
                 return (
@@ -980,7 +839,6 @@ function RunTree(props: {
                       open={refOpen}
                       expandable
                       toggle={() => toggle(ref.key)}
-                      hosted={ref.hosted}
                     />
                     {refOpen &&
                       ref.workflows.map(wf => {
@@ -997,7 +855,6 @@ function RunTree(props: {
                               open={wfOpen}
                               expandable={wf.jobs.length > 0}
                               toggle={() => toggle(wf.key)}
-                              hosted={wf.hosted}
                             />
                             {wfOpen &&
                               wf.jobs.map(entry => (
@@ -1051,58 +908,6 @@ function QueueRows(props: { rows: QueueRow[] }): JSX.Element {
 }
 
 /**
- * The filter "Show GitHub-hosted", kept in the page URL as `w.<instanceId>.hosted=1` (history
- * replace). In edit mode, or with no `instanceId`, a change is local to the view and the URL stays.
- */
-function useHostedFilter(props: {
-  instanceId?: string;
-  editing: boolean;
-}): [boolean, (on: boolean) => void] {
-  const { instanceId, editing } = props;
-  const [text, write] = useWidgetUrlState(instanceId, 'hosted');
-  const localOnly = editing || !instanceId;
-  const [local, setLocal] = React.useState<boolean | null>(null);
-  React.useEffect(() => {
-    if (!localOnly) setLocal(null);
-  }, [localOnly]);
-  const on = localOnly && local !== null ? local : text === '1';
-  const set = React.useCallback(
-    (next: boolean) => {
-      if (localOnly) setLocal(next);
-      else write(next ? '1' : '');
-    },
-    [localOnly, write]
-  );
-  return [on, set];
-}
-
-/** The small switch that shows or hides the GitHub-hosted jobs. */
-function HostedToggle(props: { on: boolean; set: (on: boolean) => void }): JSX.Element {
-  const tk = useTokens();
-  return (
-    <FormControlLabel
-      data-hosted-toggle
-      sx={{
-        m: 0,
-        flex: 'none',
-        alignSelf: 'flex-end',
-        // A small gap, so the label does not touch the thumb of the switch.
-        '& .MuiFormControlLabel-label': { fontSize: 11.5, color: tk.fg2, ml: 0.75 },
-      }}
-      control={
-        <Switch
-          size="small"
-          checked={props.on}
-          onChange={e => props.set(e.target.checked)}
-          inputProps={{ 'aria-label': `Show ${HOSTED_WORD}` }}
-        />
-      }
-      label={`Show ${HOSTED_WORD}`}
-    />
-  );
-}
-
-/**
  * The open rows of the tree, kept in the page URL (`w.<instanceId>`, written with history replace)
  * so the URL alone reproduces the view. In edit mode, or with no `instanceId`, a toggle changes
  * the view only and the URL stays as it is. A key that no longer exists is dropped only when the
@@ -1111,7 +916,6 @@ function HostedToggle(props: { on: boolean; set: (on: boolean) => void }): JSX.E
 function useTreeState(props: {
   instanceId?: string;
   editing: boolean;
-  /** The tree with every node, also the hidden ones: only keys outside it are dropped on a write. */
   tree: RepoNode[];
 }): [ReadonlySet<string>, (key: string) => void] {
   const { instanceId, editing, tree } = props;
@@ -1153,41 +957,25 @@ export function RunnersView(props: {
   expand?: RunnersExpand;
   /** The id of the widget on the page: the open rows are in the URL param `w.<instanceId>`. */
   instanceId?: string;
-  /** The title of the runner source. It starts the label of the Nodes strip. */
-  sourceTitle?: string;
 }): JSX.Element {
-  const { model, editing, view = 'full', expand = 'default', instanceId, sourceTitle } = props;
+  const { model, editing, view = 'full', expand = 'default', instanceId } = props;
   const tk = useTokens();
   const root = useElementSize<HTMLDivElement>();
   const icons = useIconMap();
-  const [showHosted, setShowHosted] = useHostedFilter({ instanceId, editing });
   const treeOptions = React.useMemo<TreeOptions>(
     () => ({
-      showHosted,
       pools: new Set(model.poolNames),
-      repos: model.repos,
       queue: model.queue,
     }),
-    [showHosted, model.poolNames, model.repos, model.queue]
+    [model.poolNames, model.queue]
   );
   const tree = React.useMemo(() => groupTree(model.runs, treeOptions), [model.runs, treeOptions]);
-  // The switch shows when the filter hides something, and while it is on (so it can be turned off).
-  const everything = React.useMemo(
-    () => (showHosted ? tree : groupTree(model.runs, { ...treeOptions, showHosted: true })),
-    [showHosted, tree, model.runs, treeOptions]
-  );
-  const hasHosted = model.tree && (showHosted || treeKeys(everything).size !== treeKeys(tree).size);
 
-  const [toggled, toggle] = useTreeState({ instanceId, editing, tree: everything });
+  const [toggled, toggle] = useTreeState({ instanceId, editing, tree });
   const empty = model.tree ? tree.length === 0 : model.queue.length === 0;
   const showSummary = view !== 'list';
   const showList = view !== 'summary';
   const unlisted = model.tree && model.unlisted > 0;
-  // The nodes strip is not in the list view. It sits below the strip, so it reads with the summary.
-  const nodesStrip =
-    showSummary && model.nodes.length > 0 ? (
-      <Nodes nodes={model.nodes} sourceTitle={sourceTitle} />
-    ) : null;
   const summary = (
     <>
       <Box data-runners-tiles sx={{ flex: view === 'summary' ? '1 1 0' : 'none', minWidth: 0 }}>
@@ -1230,8 +1018,6 @@ export function RunnersView(props: {
         ) : (
           summary
         ))}
-      {nodesStrip}
-      {showList && model.tree && hasHosted && <HostedToggle on={showHosted} set={setShowHosted} />}
       {showList && (
         <ScrollArea label="Running and queued runs">
           {empty ? (
