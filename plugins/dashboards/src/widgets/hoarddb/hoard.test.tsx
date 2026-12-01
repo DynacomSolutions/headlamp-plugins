@@ -16,7 +16,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
 import { LinkContext } from '../../links';
 import { parsePanel } from '../panels/model';
 import { engineTitle, HoardView, sectionsOf } from './HoardView';
-import { countText, joinHoard } from './join';
+import { countText, engineStatusWord, joinHoard, nodeStatusWord } from './join';
 
 afterEach(cleanup);
 
@@ -457,5 +457,93 @@ describe('HoardView with the live fields', () => {
       '3 of 4 engines healthy, 14 databases. Worst: postgres degraded'
     );
     expect(container.textContent).not.toMatch(/\+\s*\d+\s*more|\d+ more|Other/);
+  });
+
+  it('shows recovering for warning instances with reason recovering while keeping warn status', () => {
+    expect(nodeStatusWord('warn', 'recovering')).toBe('Recovering');
+    expect(nodeStatusWord('warn', 'Recovering WAL')).toBe('Recovering');
+    expect(nodeStatusWord('warn', 'replication lag')).toBe('Degraded');
+    expect(nodeStatusWord('crit', 'recovering')).toBe('Down');
+
+    const recoveringPanel = panel('engines', [
+      {
+        label: 'postgres',
+        detail: 'cnpg, 3 instances',
+        value: '14 dbs',
+        status: 'warn',
+        count: { value: 14, unit: 'databases' },
+        instances: [
+          inst('db-1', 'node-a', 'primary'),
+          inst('db-2', 'node-b', 'standby'),
+          inst('db-3', 'node-c', 'standby', 'warn', 'recovering'),
+        ],
+      },
+      {
+        label: 'kv',
+        detail: 'kv, 2 instances',
+        value: '-',
+        count: { value: 3, unit: 'namespaces' },
+        instances: [inst('kv-0', 'node-a', 'primary'), inst('kv-1', 'node-b', 'replica')],
+      },
+    ]);
+    const m = joinHoard({ engines: recoveringPanel });
+    expect(m.engines[0].status).toBe('warn');
+    expect(m.engines[0].issue).toBe('db-3 on node-c recovering');
+    expect(engineStatusWord(m.engines[0])).toBe('Recovering');
+
+    const { container } = view(m);
+    const seg = container.querySelector('[data-engine="postgres"] [data-instance="db-3"]');
+    expect(seg?.getAttribute('data-section-status')).toBe('warn');
+    expect(
+      container.querySelector('[data-engine="postgres"]')?.getAttribute('data-engine-status')
+    ).toBe('warn');
+    expect(seg?.querySelector('title')?.textContent).toBe(
+      'postgres, instance db-3, node node-c, role standby, status recovering'
+    );
+    const icon = container.querySelector('[data-engine="postgres"] [data-ring-hit] title');
+    expect(icon?.textContent).toContain('postgres: Recovering, 14 dbs');
+    expect(icon?.textContent).toContain('db-3, node node-c, role standby, status recovering');
+    expect(icon?.textContent).not.toContain('reason: recovering');
+    expect(
+      container.querySelector('[data-engine="postgres"] svg[role="img"]')?.getAttribute('aria-label')
+    ).toContain('postgres: Recovering.');
+    expect(container.querySelector('[data-hoard-summary]')?.textContent).toBe(
+      '1 of 2 engines healthy, 14 databases. Worst: postgres recovering'
+    );
+  });
+
+  it('keeps degraded for warning instances with another reason', () => {
+    const lagPanel = panel('engines', [
+      {
+        label: 'postgres',
+        detail: 'cnpg, 3 instances',
+        value: '14 dbs',
+        status: 'warn',
+        count: { value: 14, unit: 'databases' },
+        instances: [
+          inst('db-1', 'node-a', 'primary'),
+          inst('db-2', 'node-b', 'standby'),
+          inst('db-3', 'node-c', 'standby', 'warn', 'replication lag'),
+        ],
+      },
+    ]);
+    const m = joinHoard({ engines: lagPanel });
+    expect(m.engines[0].issue).toBe('db-3 on node-c degraded: replication lag');
+    expect(engineStatusWord(m.engines[0])).toBe('Degraded');
+
+    const { container } = view(m);
+    const seg = container.querySelector('[data-engine="postgres"] [data-instance="db-3"]');
+    expect(seg?.getAttribute('data-section-status')).toBe('warn');
+    expect(seg?.querySelector('title')?.textContent).toBe(
+      'postgres, instance db-3, node node-c, role standby, status degraded, reason: replication lag'
+    );
+    const icon = container.querySelector('[data-engine="postgres"] [data-ring-hit] title');
+    expect(icon?.textContent).toContain('postgres: Degraded, 14 dbs');
+    expect(icon?.textContent).toContain(
+      'db-3, node node-c, role standby, status degraded, reason: replication lag'
+    );
+    expect(container.querySelector('[data-hoard-summary]')?.textContent).toBe(
+      '0 of 1 engines healthy, 14 databases. Worst: postgres degraded'
+    );
   });
 });
