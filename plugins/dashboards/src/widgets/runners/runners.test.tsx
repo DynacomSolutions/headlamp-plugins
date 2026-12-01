@@ -15,7 +15,6 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
 
 import { parsePanel } from '../panels/model';
 import {
-  busyShare,
   capOf,
   countsOf,
   formatNodeKeys,
@@ -26,10 +25,7 @@ import {
   jobRunSecondsOf,
   jobWaitSecondsOf,
   joinRunners,
-  nodeBusyText,
   nodeKey,
-  nodesOf,
-  nodeSourceLabel,
   orderRuns,
   parseNodeKeys,
   placeOf,
@@ -169,7 +165,6 @@ interface MountOptions {
   editing?: boolean;
   expand?: 'all' | 'default';
   view?: 'full' | 'summary' | 'list';
-  sourceTitle?: string;
 }
 
 /** Mounts the view in a router, so the URL state can be read and written. */
@@ -184,7 +179,6 @@ const mount = (model: Model, o: MountOptions = {}) => {
           instanceId={o.instanceId === null ? undefined : o.instanceId ?? 'w1'}
           expand={o.expand}
           view={o.view}
-          sourceTitle={o.sourceTitle}
         />
       </MemoryRouter>
     </ThemeProvider>
@@ -1309,10 +1303,7 @@ describe('the expand and view options', () => {
   });
 });
 
-/** An RFC 3339 time that lies `minutes` minutes before now. */
-const ago = (minutes: number): string => new Date(Date.now() - minutes * 60_000).toISOString();
-
-describe('GitHub-hosted jobs and idle repos', () => {
+describe('GitHub-hosted jobs, active repos and no Nodes strip', () => {
   const hjob = (id: string, pool: string, extra: Record<string, unknown> = {}) => ({
     id,
     name: `job-${id}`,
@@ -1337,48 +1328,7 @@ describe('GitHub-hosted jobs and idle repos', () => {
     // The flag wins over an empty pool.
     hrun('h4', 'my-org/flag-false', [hjob('jn', '', { hosted: false })], { running: 1, queued: 0 }),
   ]);
-  const reposPanel = parsePanel({
-    version: 1,
-    id: 'repos',
-    title: 'Repos',
-    repos: [
-      { repo: 'my-org/idle-old', lastRunAt: ago(300), lastConclusion: 'failure' },
-      { repo: 'my-org/idle-new', lastRunAt: ago(80), lastConclusion: 'success' },
-      { repo: 'my-org/idle-hosted', lastRunAt: ago(10), hosted: true },
-      { repo: 'my-org/hosted-only', lastRunAt: ago(5), hosted: true },
-      { repo: 'my-org/never' },
-      { repo: '' },
-      { lastRunAt: ago(1) },
-      7,
-      { repo: 'my-org/bad-time', lastRunAt: 'yesterday', hosted: 'yes' },
-    ],
-  });
-  const withRepos = () =>
-    joinRunners({ pools, queue: emptyQueue, runs: runsPanel, repos: reposPanel });
   const MY = nodeKey('r', 'my-org/my-repo');
-  const toggle = (c: HTMLElement) =>
-    c.querySelector('[data-hosted-toggle] input') as HTMLInputElement;
-
-  it('reads the repos panel, and drops bad entries and bad fields', () => {
-    expect(reposPanel.repos?.map(r => r.repo)).toEqual([
-      'my-org/idle-old',
-      'my-org/idle-new',
-      'my-org/idle-hosted',
-      'my-org/hosted-only',
-      'my-org/never',
-      'my-org/bad-time',
-    ]);
-    expect(reposPanel.repos?.[1]).toMatchObject({ lastConclusion: 'success' });
-    expect(reposPanel.repos?.[2].hosted).toBe(true);
-    expect(reposPanel.repos?.[4]).toEqual({ repo: 'my-org/never' });
-    expect(reposPanel.repos?.[5]).toEqual({ repo: 'my-org/bad-time' });
-    expect(parsePanel({ version: 1, id: 'runs' }).repos).toBeUndefined();
-    expect(parsePanel({ version: 1, id: 'repos', repos: 'x' }).repos).toBeUndefined();
-    const job = panelOf([
-      hrun('p', 'a/b', [hjob('j', 'p', { hosted: 'yes' }), hjob('k', 'p', { hosted: true })]),
-    ]);
-    expect(job.runs[0].jobs.map(j => j.hosted)).toEqual([undefined, true]);
-  });
 
   it('decides what is GitHub-hosted: the flag first, else an empty or unknown pool', () => {
     const pl = new Set(['pool-a']);
@@ -1392,377 +1342,68 @@ describe('GitHub-hosted jobs and idle repos', () => {
     expect(isHostedJob({ pool: '' }, new Set())).toBe(true);
   });
 
-  it('hides GitHub-hosted jobs by default, and the runs, groups and repos that only have them', () => {
-    const { container } = mount(withRepos());
+  it('always excludes GitHub-hosted jobs and never renders a toggle or chip', () => {
+    const { container } = mount(joinRunners({ pools, queue: emptyQueue, runs: runsPanel }), {
+      entries: ['/dashboards/ops/overview?w.w1.hosted=1'],
+    });
     const list = names(container, 'repo');
-    expect(list).toContain('my-org/my-repo');
-    expect(list).toContain('my-org/flag-false');
-    expect(list).not.toContain('my-org/flag-only');
-    expect(list).not.toContain('my-org/hosted-only');
+    expect(list).toEqual(['my-org/my-repo', 'my-org/flag-false']);
+    expect(container.querySelector('[data-hosted-toggle]')).toBeNull();
     expect(container.querySelector('[data-hosted-chip]')).toBeNull();
+    expect(container.textContent).not.toContain('Show GitHub-hosted');
     fireEvent.click(byKey(container, MY));
     fireEvent.click(container.querySelector('[data-group="ref"]')!);
     fireEvent.click(container.querySelector('[data-group="workflow"]')!);
     expect(jobs(container).map(j => j.getAttribute('data-job'))).toEqual(['ja']);
-    // The counts are the visible jobs: 2 jobs in the run, 1 of them hosted.
+    // The counts are the visible non-hosted jobs: 2 jobs in the run, 1 of them hosted.
     expect(byKey(container, MY).querySelector('[data-group-running]')?.textContent).toBe(
       '1 running'
     );
-    expect(toggle(container).checked).toBe(false);
   });
 
-  it('shows them with a GitHub-hosted chip when the filter is on, and writes it to the URL', () => {
-    const { container } = mount(withRepos(), { entries: ['/dashboards/ops/overview?kiosk=1'] });
-    const push = vi.spyOn(hist, 'push');
-    const replace = vi.spyOn(hist, 'replace');
-    fireEvent.click(toggle(container));
-    expect(replace).toHaveBeenCalledTimes(1);
-    expect(push).not.toHaveBeenCalled();
-    expect(param('w.w1.hosted')).toBe('1');
-    expect(new URLSearchParams(searchNow()).get('kiosk')).toBe('1');
-    expect(toggle(container).checked).toBe(true);
-    const list = names(container, 'repo');
-    expect(list).toContain('my-org/flag-only');
-    expect(list).toContain('my-org/hosted-only');
-    // A repo with only hosted jobs has the chip. A repo with some has none on the repo row.
-    const chip = (key: string) =>
-      byKey(container, nodeKey('r', key)).querySelector('[data-hosted-chip]');
-    expect(chip('my-org/flag-only')?.textContent).toBe('GitHub-hosted');
-    expect(chip('my-org/hosted-only')?.textContent).toBe('GitHub-hosted');
-    expect(chip('my-org/my-repo')).toBeNull();
-    expect(chip('my-org/flag-false')).toBeNull();
-    // The counts now include the hosted job.
-    expect(byKey(container, MY).querySelector('[data-group-running]')?.textContent).toBe(
-      '2 running'
-    );
-    // Inside the repo: the hosted job has the chip, the other has not.
-    fireEvent.click(byKey(container, MY));
-    fireEvent.click(
-      container.querySelector(`[data-group="ref"][data-group-key^="b|my-org/my-repo"]`)!
-    );
-    fireEvent.click(
-      container.querySelector(`[data-group="workflow"][data-group-key^="w|my-org/my-repo"]`)!
-    );
-    const chipOf = (id: string) =>
-      container.querySelector(`[data-job="${id}"] [data-hosted-chip]`)?.textContent ?? null;
-    expect(chipOf('jh')).toBe('GitHub-hosted');
-    expect(chipOf('ja')).toBeNull();
-    // Turning it off removes the param.
-    fireEvent.click(toggle(container));
-    expect(param('w.w1.hosted')).toBeNull();
-    expect(names(container, 'repo')).not.toContain('my-org/flag-only');
+  it('shows no idle repos when nothing is queued or running', () => {
+    const { container } = mount(joinRunners({ pools, queue: emptyQueue, runs: panelOf([]) }));
+    expect(rows(container, 'repo')).toHaveLength(0);
+    expect(container.querySelector('[data-last-run]')).toBeNull();
+    expect(container.querySelector('[data-runners-empty]')?.textContent).toBe('No queued jobs');
   });
 
-  it('restores the filter from the URL and keeps it when the data refreshes', () => {
-    const { container, update } = mount(withRepos(), {
-      entries: ['/dashboards/ops/overview?w.w1.hosted=1'],
+  it('lists active runs and queued repos from the queue panel, and skips 0-queued rows', () => {
+    const mixedQueue = parsePanel({
+      version: 1,
+      id: 'queue',
+      title: 'Queue',
+      status: 'ok',
+      summary: '1 queued job',
+      stats: [{ label: 'Oldest', value: '35s', status: 'ok' }],
+      rows: [
+        { label: 'org/repo-a', detail: 'pool pool-a, 1 queued', value: '35s', status: 'ok' },
+        { label: 'org/repo-idle', detail: 'pool pool-a, 0 queued', value: '-', status: 'ok' },
+      ],
     });
-    expect(toggle(container).checked).toBe(true);
-    expect(names(container, 'repo')).toContain('my-org/flag-only');
-    update(withRepos());
-    expect(toggle(container).checked).toBe(true);
-    expect(names(container, 'repo')).toContain('my-org/flag-only');
-  });
-
-  it('keeps the open rows and the filter apart: both params stay', () => {
-    const { container } = mount(withRepos());
-    fireEvent.click(toggle(container));
-    fireEvent.click(byKey(container, MY));
-    expect(param()).toBe(MY);
-    expect(param('w.w1.hosted')).toBe('1');
-    fireEvent.click(toggle(container));
-    expect(param()).toBe(MY);
-    expect(param('w.w1.hosted')).toBeNull();
-  });
-
-  it('keeps a key of a hidden hosted node when it writes, and drops only dead keys', () => {
-    const hostedRow = nodeKey('r', 'my-org/flag-only');
-    const entries = [
-      `/dashboards/ops/overview?${new URLSearchParams({
-        'w.w1': `${hostedRow},r|gone/repo`,
-      }).toString()}`,
-    ];
-    const { container } = mount(withRepos(), { entries });
-    fireEvent.click(byKey(container, MY));
-    expect(param()?.split(',').sort()).toEqual([MY, hostedRow].sort());
-  });
-
-  it('does not write the filter to the URL in edit mode, but still applies it', () => {
-    const { container } = mount(withRepos(), { editing: true });
-    const replace = vi.spyOn(hist, 'replace');
-    fireEvent.click(toggle(container));
-    expect(names(container, 'repo')).toContain('my-org/flag-only');
-    expect(replace).not.toHaveBeenCalled();
-    expect(searchNow()).toBe('');
-  });
-
-  it('shows no switch when no job is GitHub-hosted', () => {
-    const { container } = mount(model());
-    expect(container.querySelector('[data-hosted-toggle]')).toBeNull();
-    expect(container.querySelector('[data-hosted-chip]')).toBeNull();
-  });
-
-  it('lists an idle repo with its last run time, folded, with no children', () => {
-    const { container } = mount(withRepos());
-    const row = byKey(container, nodeKey('r', 'my-org/idle-new'));
-    expect(row.querySelector('[data-last-run]')?.textContent).toBe('last run 1h 20m ago');
-    const title = row.querySelector('[data-last-run]')?.getAttribute('title') ?? '';
-    expect(title).toContain(String(new Date(Date.now() - 80 * 60_000).getFullYear()));
-    expect(title).toContain('success');
-    expect(row.querySelector('[data-group-running], [data-group-queued]')).toBeNull();
-    expect(row.hasAttribute('aria-expanded')).toBe(false);
-    expect(row.getAttribute('role')).toBeNull();
-    fireEvent.click(row);
-    expect(searchNow()).toBe('');
-    expect(
-      rows(container, 'ref').filter(r => r.getAttribute('data-group-key')?.includes('idle-new'))
-    ).toHaveLength(0);
-    // A repo with no run time says so.
-    const never = byKey(container, nodeKey('r', 'my-org/never'));
-    expect(never.querySelector('[data-last-run]')?.textContent).toBe('no recent run');
-  });
-
-  it('orders the repos with jobs first, then the idle repos by the last run, newest first', () => {
-    const { container } = mount(withRepos());
-    expect(names(container, 'repo')).toEqual([
-      'my-org/my-repo',
-      'my-org/flag-false',
-      'my-org/idle-new',
-      'my-org/idle-old',
-      'my-org/never',
-      'my-org/bad-time',
-    ]);
-  });
-
-  it('hides an idle repo that the source calls hosted, unless the filter is on', () => {
-    const { container } = mount(withRepos());
-    expect(names(container, 'repo')).not.toContain('my-org/idle-hosted');
-    cleanup();
-    const on = mount(withRepos(), { entries: ['/dashboards/ops/overview?w.w1.hosted=1'] });
-    const names2 = names(on.container, 'repo');
-    expect(names2).toContain('my-org/idle-hosted');
-    // Newest idle first: idle-hosted ran 10 minutes ago.
-    expect(names2.indexOf('my-org/idle-hosted')).toBeLessThan(names2.indexOf('my-org/idle-new'));
-    const row = byKey(on.container, nodeKey('r', 'my-org/idle-hosted'));
-    expect(row.querySelector('[data-hosted-chip]')?.textContent).toBe('GitHub-hosted');
-  });
-
-  it('works with no repos panel: the repos of the runs and of the queue, no idle repo', () => {
-    const { container } = mount(
-      joinRunners({ pools, queue, runs: runsPanel }) // queue has org/repo-a
-    );
+    const { container } = mount(joinRunners({ pools, queue: mixedQueue, runs: runsPanel }));
     expect(names(container, 'repo')).toEqual(['my-org/my-repo', 'my-org/flag-false', 'org/repo-a']);
     expect(container.querySelector('[data-last-run]')).toBeNull();
     const queued = byKey(container, nodeKey('r', 'org/repo-a'));
     expect(queued.querySelector('[data-group-queued]')?.textContent).toBe('1 queued');
     expect(queued.hasAttribute('aria-expanded')).toBe(false);
-    // A hosted-only repo is not listed: nothing says that it exists.
     expect(names(container, 'repo')).not.toContain('my-org/hosted-only');
+    expect(names(container, 'repo')).not.toContain('org/repo-idle');
   });
 
-  it('works with none of the new fields: nothing is hidden, nothing is idle', () => {
+  it('works with none of the optional job fields: nothing is hidden', () => {
     const { container } = mount(model());
     expect(rows(container, 'repo')).toHaveLength(5);
     expect(container.querySelector('[data-last-run]')).toBeNull();
+    expect(container.querySelector('[data-hosted-toggle]')).toBeNull();
     expect(container.querySelector('[data-hosted-chip]')).toBeNull();
   });
 
-  it('lists a repo of the repos panel once, also when a run lists it', () => {
-    const p = parsePanel({
-      version: 1,
-      id: 'repos',
-      repos: [{ repo: 'my-org/my-repo', lastRunAt: ago(3) }],
-    });
-    const { container } = mount(
-      joinRunners({ pools, queue: emptyQueue, runs: runsPanel, repos: p })
-    );
-    expect(names(container, 'repo').filter(n => n === 'my-org/my-repo')).toHaveLength(1);
-    expect(byKey(container, MY).querySelector('[data-last-run]')).toBeNull();
-  });
-});
-
-describe('node CPU strip (nodes panel)', () => {
-  const nodesPanel = (rows: unknown[]) =>
-    parsePanel({ version: 1, id: 'nodes', title: 'Nodes', status: 'ok', summary: '', rows });
-  const row = (label: string, detail: string, meta?: Record<string, string>) => ({
-    label,
-    detail,
-    value: '',
-    status: 'ok',
-    ...(meta ? { meta } : {}),
-  });
-  const metaFor = (busy: string, alloc: string) => ({
-    cpuBusy: busy,
-    cpuAllocatable: alloc,
-    cpuSource: 'metrics-server',
-    cpuWindow: '10s',
-  });
-  const strip = (
-    nodes: ReturnType<typeof nodesPanel> | null,
-    view?: 'full' | 'summary' | 'list',
-    sourceTitle?: string
-  ) => mount(joinRunners({ pools, queue: emptyQueue, runs: null, nodes }), { view, sourceTitle });
-  const nodeRows = (c: HTMLElement) =>
-    [...c.querySelectorAll('[data-runner-node]')].map(r => [
-      r.getAttribute('data-runner-node'),
-      r.querySelector('[data-runner-node-busy]')?.textContent,
-    ]);
-
-  it('shows each node with its busy cores and the source label from meta, busiest first', () => {
-    const { container } = strip(
-      nodesPanel([
-        row('worker-1', 'CPU busy 5.0/62.0 cores', metaFor('5.0', '62.0')),
-        row('worker-2', 'CPU busy 37.9/62.0 cores', metaFor('37.9', '62.0')),
-      ]),
-      undefined,
-      'My runners'
-    );
-    expect(nodeRows(container)).toEqual([
-      ['worker-2', '37.9 of 62.0 cores busy'],
-      ['worker-1', '5.0 of 62.0 cores busy'],
-    ]);
-    expect(container.querySelector('[data-runner-nodes-source]')?.textContent).toBe(
-      'My runners, metrics-server, 10 s sample'
-    );
-  });
-
-  it('shows the strip in the summary view and hides it in the list view', () => {
-    const p = nodesPanel([row('worker-1', '', metaFor('1.0', '4.0'))]);
-    expect(strip(p, 'summary').container.querySelector('[data-runner-nodes]')).not.toBeNull();
-    cleanup();
-    expect(strip(p, 'list').container.querySelector('[data-runner-nodes]')).toBeNull();
-  });
-
-  it('falls back to the detail text when meta is missing, and names only what is known', () => {
-    const { container } = strip(nodesPanel([row('worker-1', 'CPU busy 37.9/62.0 cores')]));
-    expect(nodeRows(container)).toEqual([['worker-1', '37.9 of 62.0 cores busy']]);
-    // No source and no window in the data, and no source title: the label is "Runner source".
-    expect(container.querySelector('[data-runner-nodes-source]')?.textContent).toBe(
-      'Runner source'
-    );
-  });
-
-  it('starts the label with the source title, and falls back for a blank title', () => {
-    const { container } = strip(
-      nodesPanel([row('worker-1', 'CPU busy 1.0/4.0 cores')]),
-      undefined,
-      'Build farm'
-    );
-    expect(container.querySelector('[data-runner-nodes-source]')?.textContent).toBe('Build farm');
-    expect(nodeSourceLabel({ source: '', window: '' }, '  ')).toBe('Runner source');
-  });
-
-  it('does not invent a window: source alone, or window alone', () => {
-    expect(nodeSourceLabel({ source: 'metrics-server', window: '' }, 'My runners')).toBe(
-      'My runners, metrics-server'
-    );
-    expect(nodeSourceLabel({ source: '', window: '1m' }, 'My runners')).toBe(
-      'My runners, 1 min sample'
-    );
-  });
-
-  it('shows nothing without a nodes panel', () => {
-    const { container } = strip(null);
-    expect(container.querySelector('[data-runner-nodes]')).toBeNull();
-    expect(joinRunners({ pools, queue: emptyQueue, runs: null }).nodes).toEqual([]);
-  });
-
-  it('keeps a node with an unparsable detail: its name and the detail text, last in the order', () => {
-    const { container } = strip(
-      nodesPanel([
-        row('worker-1', 'metrics not available'),
-        row('worker-2', '', metaFor('2.0', '8.0')),
-      ])
-    );
-    expect(nodeRows(container)).toEqual([
-      ['worker-2', '2.0 of 8.0 cores busy'],
-      ['worker-1', 'metrics not available'],
-    ]);
-  });
-
-  it('reads a bad meta number as missing and uses the detail text', () => {
-    const [n] = nodesOf(
-      nodesPanel([row('worker-1', 'CPU busy 3.0/8.0 cores', metaFor('lots', '8.0'))])
-    );
-    expect(nodeBusyText(n)).toBe('3.0 of 8.0 cores busy');
-  });
-
-  it('reads a comma decimal as missing and uses the detail text', () => {
-    const [n] = nodesOf(
-      nodesPanel([row('worker-1', 'CPU busy 37.9/62.0 cores', metaFor('37,9', '62,0'))])
-    );
-    expect(n.busy).toBe(37.9);
-    expect(n.allocatable).toBe(62);
-    expect(nodeBusyText(n)).toBe('37.9 of 62.0 cores busy');
-    // Neither the meta nor the detail has a readable figure: the detail text stays.
-    const [m] = nodesOf(
-      nodesPanel([row('worker-2', 'CPU busy 37,9/62,0', metaFor('37,9', '62,0'))])
-    );
-    expect(m.busy).toBeNull();
-    expect(nodeBusyText(m)).toBe('CPU busy 37,9/62,0');
-  });
-
-  it('keeps a node that is busier than allocatable, first, and shows the figure as it is', () => {
-    const { container } = strip(
-      nodesPanel([
-        row('worker-1', '', metaFor('4.0', '8.0')),
-        row('worker-2', '', metaFor('9.5', '8.0')),
-      ])
-    );
-    expect(nodeRows(container)).toEqual([
-      ['worker-2', '9.5 of 8.0 cores busy'],
-      ['worker-1', '4.0 of 8.0 cores busy'],
-    ]);
-  });
-
-  it('shows allocatable 0 as a figure, with no share, after the nodes that have a share', () => {
-    const [n] = nodesOf(nodesPanel([row('worker-1', '', metaFor('1.0', '0.0'))]));
-    expect(busyShare(n)).toBeNull();
-    expect(nodeBusyText(n)).toBe('1.0 of 0.0 cores busy');
-    const { container } = strip(
-      nodesPanel([
-        row('worker-1', '', metaFor('1.0', '0.0')),
-        row('worker-2', '', metaFor('1.0', '8.0')),
-      ])
-    );
-    expect(nodeRows(container).map(r => r[0])).toEqual(['worker-2', 'worker-1']);
-  });
-
-  it('uses the scroll area, a list with items, and a title with the full busy text', () => {
-    const { container } = strip(
-      nodesPanel([
-        row('worker-1', '', metaFor('1.0', '4.0')),
-        row('worker-2', '', metaFor('2.0', '4.0')),
-      ])
-    );
-    const box = container.querySelector('[data-runner-nodes]') as HTMLElement;
-    expect(box.querySelector('[data-scroll-area][aria-label="Nodes"]')).not.toBeNull();
-    expect(box.querySelector('[role="list"]')).not.toBeNull();
-    expect(box.querySelectorAll('[role="list"] > [role="listitem"]')).toHaveLength(2);
-    expect(
-      [...box.querySelectorAll('[data-runner-node-busy]')].map(e => e.getAttribute('title'))
-    ).toEqual(['2.0 of 4.0 cores busy', '1.0 of 4.0 cores busy']);
-  });
-
-  it('draws two nodes with the same name, with no key collision', () => {
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const { container } = strip(
-      nodesPanel([
-        row('worker-1', '', metaFor('1.0', '4.0')),
-        row('worker-1', '', metaFor('2.0', '4.0')),
-      ])
-    );
-    expect(container.querySelectorAll('[data-runner-node="worker-1"]')).toHaveLength(2);
-    expect(spy.mock.calls.flat().join(' ')).not.toMatch(/same key/);
-    spy.mockRestore();
-  });
-
-  it('has no link and nothing to click', () => {
-    const { container } = strip(
-      nodesPanel([row('worker-1', '', metaFor('1.0', '4.0'))]),
-      'summary'
-    );
-    const box = container.querySelector('[data-runner-nodes]') as HTMLElement;
-    expect(box.querySelector('a, button, [role="button"], [href]')).toBeNull();
-  });
+  it.each(['full', 'summary', 'list'] as const)(
+    'never renders a Nodes strip in the %s view',
+    view => {
+      const { container } = mount(model(), { view });
+      expect(container.querySelector('[data-runner-nodes]')).toBeNull();
+    }
+  );
 });

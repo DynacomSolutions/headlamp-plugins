@@ -1,7 +1,7 @@
 /*
  * The runner widget (`runners.overview`): the pools, the queue and the running workflow runs of
  * one runner source in one widget. It reads the `pools` and `queue` panels. It also reads the
- * `runs`, `repos` and `nodes` panels, each one only when the source lists it (see `join.ts`).
+ * optional `runs` panel when the source lists it (see `join.ts`).
  * Each panel is fetched like the panel widget does, never sooner than the panel's own
  * `refreshSeconds`. With the `runs` panel the list is a tree: repository, then branch or pull
  * request, then workflow, then job. A click opens or folds a row in place. The open rows are in
@@ -33,13 +33,11 @@ export interface RunnersConfig {
   expand?: 'all';
 }
 
-/** The panel ids that the runner source serves. `runs`, `repos` and `nodes` are optional. */
+/** The panel ids that the runner source serves. `runs` is optional. */
 export const RUNNER_PANELS = {
   pools: 'pools',
   queue: 'queue',
   runs: 'runs',
-  repos: 'repos',
-  nodes: 'nodes',
 } as const;
 
 export function RunnersWidget({
@@ -81,33 +79,7 @@ export function RunnersWidget({
     reportRefreshed,
     sourceId
   );
-  // The `repos` panel is optional too, with the same rule.
-  const hasRepos = list.panels.some(p => p.id === RUNNER_PANELS.repos);
-  const repos = usePanel(
-    source,
-    hasRepos ? RUNNER_PANELS.repos : '',
-    refreshSignal,
-    min(RUNNER_PANELS.repos),
-    reportRefreshed,
-    sourceId
-  );
-  // The `nodes` panel (the source's own CPU figure for each node) is optional, with the same rule.
-  const hasNodes = list.panels.some(p => p.id === RUNNER_PANELS.nodes);
-  const nodes = usePanel(
-    source,
-    hasNodes ? RUNNER_PANELS.nodes : '',
-    refreshSignal,
-    min(RUNNER_PANELS.nodes),
-    reportRefreshed,
-    sourceId
-  );
-  const states = [
-    pools,
-    queue,
-    ...(hasRuns ? [runs] : []),
-    ...(hasRepos ? [repos] : []),
-    ...(hasNodes ? [nodes] : []),
-  ];
+  const states = [pools, queue, ...(hasRuns ? [runs] : [])];
   useReportStale(
     states.reduce<number | undefined>(
       (a, s) =>
@@ -121,10 +93,8 @@ export function RunnersWidget({
         pools: pools.panel,
         queue: queue.panel,
         runs: hasRuns ? runs.panel : null,
-        repos: hasRepos ? repos.panel : null,
-        nodes: hasNodes ? nodes.panel : null,
       }),
-    [pools.panel, queue.panel, runs.panel, repos.panel, nodes.panel, hasRuns, hasRepos, hasNodes]
+    [pools.panel, queue.panel, runs.panel, hasRuns]
   );
   if (states.some(s => s.loading) || list.loading || pending) {
     return (
@@ -152,7 +122,6 @@ export function RunnersWidget({
             editing={!!editing}
             view={viewOf(config.view)}
             expand={expandOf(config.expand)}
-            sourceTitle={source?.title}
           />
         </Box>
       )}

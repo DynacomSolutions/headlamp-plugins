@@ -1,4 +1,4 @@
-/* The runner widget: which panels it fetches, and the title that starts the Nodes label. */
+/* The runner widget: which panels it fetches, and that it omits Nodes and idle repos. */
 import { createTheme, ThemeProvider } from '@mui/material/styles';
 import { cleanup, render } from '@testing-library/react';
 import React from 'react';
@@ -15,12 +15,12 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
   },
 }));
 
-const listed = vi.hoisted(() => ({ ids: [] as string[], title: '' as string }));
+const listed = vi.hoisted(() => ({ ids: [] as string[] }));
 const fetched = vi.hoisted(() => ({ ids: [] as string[] }));
 
 vi.mock('../panels/sourcesConfig', () => ({
   useSourceLookup: () => ({
-    source: { id: 'runners', title: listed.title, kind: 'url', baseUrl: 'https://example.com' },
+    source: { id: 'runners', title: 'My runners', kind: 'url', baseUrl: 'https://example.com' },
     pending: false,
   }),
   useSources: () => [],
@@ -34,6 +34,7 @@ vi.mock('../panels/data', () => {
     summary: '',
     rows,
     stats: [],
+    runs: [],
   });
   return {
     usePanelList: () => ({
@@ -43,14 +44,6 @@ vi.mock('../panels/data', () => {
     }),
     usePanel: (_s: unknown, id: string) => {
       if (id) fetched.ids.push(id);
-      if (id === 'nodes') {
-        const meta = { cpuBusy: '2.0', cpuAllocatable: '8.0', cpuSource: 'metrics-server' };
-        return {
-          loading: false,
-          error: null,
-          panel: panel('nodes', [{ label: 'worker-1', detail: '', value: '', status: 'ok', meta }]),
-        };
-      }
       return { loading: false, error: null, panel: id ? panel(id, []) : null };
     },
   };
@@ -78,36 +71,30 @@ const mount = () =>
 
 beforeEach(() => {
   fetched.ids = [];
-  listed.title = 'My runners';
 });
 afterEach(cleanup);
 
 describe('RunnersWidget panels', () => {
-  it('fetches the nodes panel only when the source lists it', () => {
+  it('fetches the runs panel only when the source lists it', () => {
     listed.ids = ['pools', 'queue'];
     mount();
-    expect(fetched.ids).not.toContain('nodes');
+    expect(fetched.ids).toContain('pools');
+    expect(fetched.ids).toContain('queue');
+    expect(fetched.ids).not.toContain('runs');
     cleanup();
     fetched.ids = [];
-    listed.ids = ['pools', 'queue', 'nodes'];
+    listed.ids = ['pools', 'queue', 'runs'];
     mount();
-    expect(fetched.ids).toContain('nodes');
+    expect(fetched.ids).toContain('runs');
   });
 
-  it('starts the Nodes label with the title of the panel source', () => {
-    listed.ids = ['pools', 'queue', 'nodes'];
+  it('never fetches the repos or nodes panels, even when the source lists them', () => {
+    listed.ids = ['pools', 'queue', 'runs', 'repos', 'nodes'];
     const { container } = mount();
-    expect(container.querySelector('[data-runner-nodes-source]')?.textContent).toBe(
-      'My runners, metrics-server'
-    );
-  });
-
-  it('uses "Runner source" when the source has no title', () => {
-    listed.ids = ['pools', 'queue', 'nodes'];
-    listed.title = '';
-    const { container } = mount();
-    expect(container.querySelector('[data-runner-nodes-source]')?.textContent).toBe(
-      'Runner source, metrics-server'
-    );
+    expect(fetched.ids).not.toContain('repos');
+    expect(fetched.ids).not.toContain('nodes');
+    expect(container.querySelector('[data-runner-nodes]')).toBeNull();
+    expect(container.querySelector('[data-hosted-toggle]')).toBeNull();
+    expect(container.querySelector('[data-runners-empty]')?.textContent).toBe('No queued jobs');
   });
 });
