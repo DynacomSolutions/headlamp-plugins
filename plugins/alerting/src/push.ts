@@ -36,15 +36,73 @@ function whenActive(reg: ServiceWorkerRegistration): Promise<ServiceWorkerRegist
   });
 }
 
+async function detectTwaMode(): Promise<boolean> {
+  if (typeof document !== 'undefined' && document.referrer.startsWith('android-app://')) {
+    return true;
+  }
+  if (typeof navigator === 'undefined') return false;
+  const nav = navigator as Navigator & {
+    getInstalledRelatedApps?: () => Promise<unknown[]>;
+  };
+  if (typeof nav.getInstalledRelatedApps === 'function') {
+    try {
+      const apps = await nav.getInstalledRelatedApps();
+      if (Array.isArray(apps) && apps.length > 0) return true;
+    } catch {
+      // Ignore unsupported or rejected related-app lookups.
+    }
+  }
+  return false;
+}
+
+function notifyTwaMode(reg?: ServiceWorkerRegistration | null): void {
+  void detectTwaMode()
+    .then(enabled => {
+      const message = { type: 'headlamp-twa-mode', enabled };
+      if (reg) {
+        if (reg.active) {
+          reg.active.postMessage(message);
+        } else {
+          void whenActive(reg)
+            .then(activeReg => {
+              activeReg.active?.postMessage(message);
+            })
+            .catch(() => undefined);
+        }
+      }
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        const controller = navigator.serviceWorker.controller;
+        if (controller && controller !== reg?.active) {
+          controller.postMessage(message);
+        }
+        void navigator.serviceWorker.ready
+          .then(readyReg => {
+            if (
+              readyReg.active &&
+              readyReg.active !== reg?.active &&
+              readyReg.active !== controller
+            ) {
+              readyReg.active.postMessage(message);
+            }
+          })
+          .catch(() => undefined);
+      }
+    })
+    .catch(() => undefined);
+}
+
 async function registration(): Promise<ServiceWorkerRegistration> {
   const reg = await navigator.serviceWorker.register(WORKER_URL, { scope: WORKER_SCOPE });
-  return whenActive(reg);
+  const active = await whenActive(reg);
+  notifyTwaMode(active);
+  return active;
 }
 
 /** This device's existing subscription, without prompting or registering anything. */
 export async function existingSubscription(): Promise<PushSubscription | null> {
   if (!('serviceWorker' in navigator)) return null;
   const reg = await navigator.serviceWorker.getRegistration(WORKER_SCOPE);
+  if (reg) notifyTwaMode(reg);
   return reg ? reg.pushManager.getSubscription() : null;
 }
 

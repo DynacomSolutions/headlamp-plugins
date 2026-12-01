@@ -16,6 +16,10 @@ val versionProps = Properties().apply {
 // The Play package name comes from the environment. Local and PR builds use the fallback.
 val appId = System.getenv("HEADLAMPS_APPLICATION_ID")?.takeIf { it.isNotBlank() } ?: "app.headlamps"
 
+// The Trusted Web Activity host comes from the environment. Local and PR builds use the placeholder.
+val twaHost = System.getenv("HEADLAMPS_TWA_HOST")?.takeIf { it.isNotBlank() } ?: "example.com"
+val assetStatements = """[{\"relation\":[\"delegate_permission/common.handle_all_urls\"],\"target\":{\"namespace\":\"web\",\"site\":\"https://$twaHost\"}}]"""
+
 // The upload key comes from the environment. Without all four values, release stays unsigned.
 val uploadEnv = listOf(
     "HEADLAMPS_UPLOAD_KEYSTORE_BASE64",
@@ -35,6 +39,9 @@ android {
         targetSdk = 36
         versionCode = versionProps.getProperty("versionCode").toInt()
         versionName = versionProps.getProperty("versionName")
+        manifestPlaceholders["twaHost"] = twaHost
+        resValue("string", "twa_host", twaHost)
+        resValue("string", "asset_statements", assetStatements)
     }
 
     if (hasUploadKey) {
@@ -97,6 +104,8 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.androidx.browser)
+    implementation(libs.androidbrowserhelper)
 
     testImplementation(libs.junit)
 }
