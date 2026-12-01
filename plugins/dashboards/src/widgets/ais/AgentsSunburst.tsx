@@ -9,7 +9,7 @@ import type { PanelModel } from '../panels/model';
 import type { ArcRef } from '../sunburst/NodeRing';
 import { SunburstChart } from '../sunburst/SunburstChart';
 import { agentPaint } from './agentRings';
-import { agentsToSunburst } from './charts';
+import { agentsToSunburst, idleUnassignedCount } from './charts';
 import { labelLogo } from './providerIcon';
 
 /** The agents sunburst of a panel and its swap panel. */
@@ -23,6 +23,7 @@ export function AgentsSunburst({
   kiosk: boolean;
 }): JSX.Element {
   const data = React.useMemo(() => agentsToSunburst(agents, swap), [agents, swap]);
+  const idleCount = React.useMemo(() => idleUnassignedCount(agents), [agents]);
   const total = data.nodes?.reduce((s, n) => s + n.used, 0) ?? 0;
   // Only a provider has a logo. A pool is named by its name, whatever that name is, and so is an
   // identity. On an arc the logo follows the contrast rule for its fill (see `logoTone.ts`).
@@ -54,7 +55,7 @@ export function AgentsSunburst({
     />
   ) : (
     <Typography variant="body2" color="text.secondary">
-      No agents are running.
+      {idleCount > 0 ? `No active agents (${idleCount} idle).` : 'No agents are running.'}
     </Typography>
   );
 }

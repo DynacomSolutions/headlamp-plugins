@@ -18,26 +18,22 @@ import { splitLabel } from './join';
 /** The ring names for what the panel does not report. These are real states, not a catch-all. */
 export const POOL_NOT_REPORTED = 'Pool not reported';
 export const IDENTITY_NOT_REPORTED = 'Identity not reported';
-/** The identity name of a ready pool agent that has no login yet (`identitySource` "pod-idle"). */
-export const IDENTITY_IDLE = 'Idle';
 const canon = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** The inner ring name of an identity that is in no swap pool. */
 export const DIRECT = 'Direct Identity';
 /**
  * The private keys of the built-in arcs. A real pool or identity can have any name, also "Direct
- * Identity" or "Idle", so a built-in arc never uses its label as its key. The prefix is a control
+ * Identity", so a built-in arc never uses its label as its key. The prefix is a control
  * character that is not `\u0000`, because the arc ids use that one as their separator.
  */
 export const DIRECT_KEY = '\u0001direct';
 export const POOL_NOT_REPORTED_KEY = '\u0001pool-not-reported';
 export const IDENTITY_NOT_REPORTED_KEY = '\u0001identity-not-reported';
-export const IDENTITY_IDLE_KEY = '\u0001idle';
 const BUILT_IN_LABELS: Record<string, string> = {
   [DIRECT_KEY]: DIRECT,
   [POOL_NOT_REPORTED_KEY]: POOL_NOT_REPORTED,
   [IDENTITY_NOT_REPORTED_KEY]: IDENTITY_NOT_REPORTED,
-  [IDENTITY_IDLE_KEY]: IDENTITY_IDLE,
 };
 /** The name to show for a pool or identity key. A built-in key gives its label, any other key is the name. */
 export const displayName = (key: string): string => BUILT_IN_LABELS[key] ?? key;
@@ -90,22 +86,29 @@ export function poolMembers(swap: PanelModel | null | undefined): Map<string, st
 }
 
 /**
+ * True when an agent is an idle pool pod with no assigned identity yet. "Idle" is a pod state, not
+ * an identity, so these rows never appear as an identity arc in the sunburst.
+ */
+export const isUnassignedIdle = (a: { identity: string | null; source: string }): boolean =>
+  a.identity === null && a.source === IDLE_SOURCE;
+
+/** Count of idle pool pods with no assigned identity in the panel. */
+export function idleUnassignedCount(agents: PanelModel | null | undefined): number {
+  const table = agentTable(agents);
+  if (!table) return 0;
+  return table.filter(isUnassignedIdle).length;
+}
+
+/**
  * The ring names of an agent that the feed describes with the new fields.
- * - An agent with `identitySource` "pod-idle" and no identity is idle: the feed said so, so it is
- *   "Idle" and never "not reported". The pool ring groups by the `pool` name only, whatever the
- *   name is. An idle agent with no pool is in "Pool not reported".
  * - A null pool is a direct login only for the route `pin` or a feed with no route. The route `pool`
  *   with a null pool is "Pool not reported". Neither pool nor identity: not placed.
  */
 function placeFields(
   pool: string | null,
   identity: string | null,
-  source: string,
   route: string
 ): AgentPlacement {
-  if (identity === null && source === IDLE_SOURCE) {
-    return { pool: pool ?? POOL_NOT_REPORTED_KEY, identity: IDENTITY_IDLE_KEY };
-  }
   // A null pool is a direct login only for the route `pin`, or for a legacy feed with no route. A row
   // with the route `pool` and no pool name is a pool agent whose pool is not known.
   const direct = identity !== null && route !== 'pool';
@@ -130,7 +133,7 @@ export function agentPlacement(row: PanelRow, members: Map<string, string>): Age
   if (fields) {
     // The new fields are the truth: a null pool is a direct login. Neither pool nor identity: not placed.
     const identity = fields.activeIdentity ?? fields.identity;
-    return placeFields(fields.pool, identity, fields.identitySource, fields.route);
+    return placeFields(fields.pool, identity, fields.route);
   }
   const word = row.detail.trim();
   if (word === '' || /^unknown identity$/i.test(word)) {
@@ -145,8 +148,6 @@ interface Placed extends AgentPlacement {
   tool: string;
   /** The `identitySource` of the agent. Empty for an older source. */
   source: string;
-  /** The pool identity that the session runs under. Null for an older source. */
-  sessionIdentity: string | null;
   /** Each account of the session. Empty for an older source. */
   accounts: PanelAgentAccount[];
 }
@@ -158,20 +159,20 @@ export function placeAgents(
 ): Placed[] {
   const table = agentTable(agents);
   if (table) {
-    return table.map(a => ({
-      ...placeFields(a.pool, a.identity, a.source, a.route),
-      tool: a.tool || 'agent',
-      source: a.source,
-      sessionIdentity: a.sessionIdentity,
-      accounts: a.accounts,
-    }));
+    return table
+      .filter(a => !isUnassignedIdle(a))
+      .map(a => ({
+        ...placeFields(a.pool, a.identity, a.route),
+        tool: a.tool || 'agent',
+        source: a.source,
+        accounts: a.accounts,
+      }));
   }
   const members = poolMembers(swap);
   return (agents?.rows ?? []).map(row => ({
     ...agentPlacement(row, members),
     tool: row.label.trim() || 'agent',
     source: '',
-    sessionIdentity: null,
     accounts: [],
   }));
 }
@@ -188,20 +189,6 @@ function sourceNote(sources: Map<string, number>): string | undefined {
           .map(([name, n]) => `${name} ${n}`)
           .join(', ');
   return `identity source ${text}`;
-}
-
-/**
- * "session identity claude-pool" for one idle session identity, "session identities a 2, b 1" for
- * several. Empty for none. Only idle agents add to it: their tooltip then names what they wait on.
- */
-function sessionNote(sessions: Map<string, number>): string | undefined {
-  if (sessions.size === 0) return undefined;
-  if (sessions.size === 1) return `session identity ${Array.from(sessions.keys())[0]}`;
-  const list = Array.from(sessions)
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([name, n]) => `${name} ${n}`)
-    .join(', ');
-  return `session identities ${list}`;
 }
 
 /** All tokens of one account: input, output and both cache kinds. */
@@ -267,7 +254,6 @@ export function agentsToSunburst(
     n: number;
     sources: Map<string, number>;
     tools: Map<string, number>;
-    sessions: Map<string, number>;
     accounts: PanelAgentAccount[][];
   }
   // pool -> identity -> provider -> count, sources and tools, in first-seen order.
@@ -280,23 +266,17 @@ export function agentsToSunburst(
       n: 0,
       sources: new Map<string, number>(),
       tools: new Map<string, number>(),
-      sessions: new Map<string, number>(),
       accounts: [],
     };
     leaf.n += 1;
     leaf.accounts.push(a.accounts);
     bump(leaf.sources, a.source);
     bump(leaf.tools, a.tool);
-    if (a.identity === IDENTITY_IDLE_KEY && a.sessionIdentity)
-      bump(leaf.sessions, a.sessionIdentity);
     providers.set(provider, leaf);
     ids.set(a.identity, providers);
     tree.set(a.pool, ids);
   }
-  const merge = (
-    leaves: Iterable<Leaf>,
-    of: 'sources' | 'tools' | 'sessions'
-  ): Map<string, number> => {
+  const merge = (leaves: Iterable<Leaf>, of: 'sources' | 'tools'): Map<string, number> => {
     const out = new Map<string, number>();
     for (const l of leaves) for (const [k, n] of l[of]) out.set(k, (out.get(k) ?? 0) + n);
     return out;
@@ -323,7 +303,6 @@ export function agentsToSunburst(
       value: sum(providers.values()),
       detail: joinNotes(
         sourceNote(merge(providers.values(), 'sources')),
-        sessionNote(merge(providers.values(), 'sessions')),
         accountsNote(lists(providers.values()))
       ),
       children: Array.from(providers, ([provider, leaf]) => ({
@@ -333,7 +312,6 @@ export function agentsToSunburst(
         detail: joinNotes(
           toolsNote(leaf.tools),
           sourceNote(leaf.sources),
-          sessionNote(leaf.sessions),
           accountsNote(leaf.accounts)
         ),
       })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label)),
