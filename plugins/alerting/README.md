@@ -74,9 +74,13 @@ when a webpush channel exists:
 The service worker (`sw.js`) is shipped beside `main.js`, so it is served at
 `/plugins/alerting/sw.js` with the default scope `/plugins/alerting/`, which is
 enough for push. It shows the notification (urgent ones stay until dismissed)
-and focuses or opens the dashboard on click. Each push is a separate notification:
-the worker gives it a unique tag, so a new push never replaces an earlier one. Notifications set no badge, so Android shows the app icon in the status bar, because a badge showed as a plain square on an installed web app.
-Push needs a secure context. On
+and focuses or opens the dashboard on click. By default, the worker aggregates
+open notifications under one `alert` tag: one alert shows the Headlamp logo
+badge (`badge.png`), and two or more show a stacked badge (`badge-stack.png`)
+with a summary of recent alerts (`aggregate.js`, from `shared/push`). When a
+TWA app enables TWA mode with `{ type: 'headlamp-twa-mode', enabled: true }`,
+the worker posts each push with a unique tag and no badge so Android groups
+them natively. Push needs a secure context. On
 iPhone and iPad it only works from an app added to the Home Screen; the page
 says so. The service account needs get, list, watch, create and delete on
 `pushsubscriptions` in the namespace.
@@ -202,7 +206,7 @@ npm ci && npm run tsc && npm run lint && npm test && npm run build
 
 Download `alerting-<version>.tar.gz` and `SHA256SUMS` from the matching GitHub
 Release, verify the archive, and extract it into Headlamp's plugins directory.
-The archive contains `main.js`, `package.json`, and `sw.js` for web push.
+The archive contains `main.js`, `package.json`, and `sw.js` with its push helper and badge files (`aggregate.js`, `badge.png`, `badge-stack.png`).
 
 ```bash
 sha256sum -c SHA256SUMS --ignore-missing

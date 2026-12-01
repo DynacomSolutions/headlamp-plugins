@@ -179,7 +179,11 @@ layout change. The Incidents pages are unchanged.
 The sidebar entry **Notifications** (`/incidents/notifications`) turns push notifications on for
 this device. It is a subscription of its own, with its own service worker (`sw.js`, served at
 `/plugins/incidents/sw.js`) and its own key from the agent. It does not change the Alerting plugin.
-Notifications set no badge, so Android shows the app icon in the status bar, because a badge showed as a plain square on an installed web app.
+By default, the worker aggregates open notifications under one `incident` tag: one incident shows
+the Headlamp logo badge (`badge.png`), and two or more show a stacked badge (`badge-stack.png`)
+with a summary of recent incidents (`aggregate.js`, from `shared/push`). When a TWA app enables
+TWA mode with `{ type: 'headlamp-twa-mode', enabled: true }`, the worker posts each push with a
+unique tag and no badge so Android groups them natively.
 
 - **Diagnosis ready** sends the alert name, its severity and the likely cause. A tap opens the
   incident. A filter limits it to Critical, Warning and Other (default: Critical and Warning).

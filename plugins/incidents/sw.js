@@ -1,6 +1,8 @@
 /* Service worker for the incident notifications: shows the push the agent sends and opens the
  * incident or the chat when it is tapped. Served next to main.js, so its default scope is the plugin
  * directory, which is all push delivery needs. */
+importScripts('aggregate.js');
+
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 
@@ -24,17 +26,16 @@ function parsePayload(event) {
 
 self.addEventListener('push', event => {
   const data = parsePayload(event);
-  const options = {
-    body: typeof data.body === 'string' ? data.body : '',
-    tag: typeof data.tag === 'string' && data.tag ? data.tag : 'incident',
-    renotify: true,
-    data: { url: typeof data.url === 'string' && data.url ? data.url : '/' },
-  };
   event.waitUntil(
-    self.registration.showNotification(
-      typeof data.title === 'string' && data.title ? data.title : 'Incident agent',
-      options
-    )
+    showPushNotification({
+      fixedTag: 'incident',
+      defaultTitle: 'Incident agent',
+      pluralLabel: 'incidents',
+      title: data.title,
+      body: data.body,
+      url: data.url,
+      tag: data.tag,
+    })
   );
 });
 
