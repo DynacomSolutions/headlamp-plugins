@@ -1,6 +1,8 @@
 /* Service worker for the alerting plugin: shows push notifications and focuses
  * or opens the dashboard when one is clicked. Served next to main.js, so its
  * default scope is the plugin directory, which is all push delivery needs. */
+importScripts('aggregate.js');
+
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 
@@ -16,17 +18,18 @@ function parsePayload(event) {
 
 self.addEventListener('push', event => {
   const data = parsePayload(event);
-  const urgent = data.kind === 'urgent';
-  const payloadTag = typeof data.tag === 'string' && data.tag ? data.tag : 'alert';
-  const options = {
-    body: typeof data.body === 'string' ? data.body : '',
-    // A unique tag per push: a shared tag would replace the earlier notification, so only one
-    // would show at a time. The payload tag stays in data.tag.
-    tag: payloadTag + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
-    requireInteraction: urgent,
-    data: { url: typeof data.url === 'string' && data.url ? data.url : '/', tag: payloadTag },
-  };
-  event.waitUntil(self.registration.showNotification(data.title || 'Alert', options));
+  event.waitUntil(
+    showPushNotification({
+      fixedTag: 'alert',
+      defaultTitle: 'Alert',
+      pluralLabel: 'alerts',
+      title: data.title,
+      body: data.body,
+      url: data.url,
+      tag: data.tag,
+      urgent: data.kind === 'urgent',
+    })
+  );
 });
 
 self.addEventListener('notificationclick', event => {

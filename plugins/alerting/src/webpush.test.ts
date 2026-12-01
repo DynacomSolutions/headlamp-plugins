@@ -136,9 +136,32 @@ describe('device helpers', () => {
 });
 
 describe('service worker', () => {
-  function load() {
+  function createCacheMock() {
+    const stores = new Map<string, Map<string, string>>();
+    return {
+      open: async (name: string) => {
+        let store = stores.get(name);
+        if (!store) {
+          store = new Map<string, string>();
+          stores.set(name, store);
+        }
+        return {
+          put: async (key: string, response: { text: () => Promise<string> }) => {
+            store!.set(key, await response.text());
+          },
+          match: async (key: string) => {
+            const val = store!.get(key);
+            return val === undefined ? undefined : { text: async () => val };
+          },
+        };
+      },
+    };
+  }
+
+  function load(cachesMock?: ReturnType<typeof createCacheMock>) {
     const handlers: Record<string, (e: any) => void> = {};
     const shown: any[] = [];
+    const open = new Map<string, any>();
     const self: any = {
       location: {
         origin: 'https://dash.example.com',
@@ -147,13 +170,36 @@ describe('service worker', () => {
       skipWaiting: vi.fn(),
       addEventListener: (n: string, h: any) => (handlers[n] = h),
       registration: {
-        showNotification: (t: string, o: any) => (shown.push([t, o]), Promise.resolve()),
+        getNotifications: async (filter?: { tag?: string }) => {
+          const list = Array.from(open.values());
+          return filter && filter.tag ? list.filter(n => n.tag === filter.tag) : list;
+        },
+        showNotification: (title: string, options: any) => {
+          shown.push([title, options]);
+          const key = options.tag || `anon-${shown.length}`;
+          open.set(key, {
+            title,
+            body: options.body,
+            tag: options.tag,
+            badge: options.badge,
+            data: options.data,
+            requireInteraction: options.requireInteraction,
+            close: () => open.delete(key),
+          });
+          return Promise.resolve();
+        },
       },
       clients: { claim: vi.fn(), matchAll: vi.fn(), openWindow: vi.fn(() => Promise.resolve()) },
     };
-    new Function('self', readFileSync('sw.js', 'utf8'))(self);
-    return { handlers, shown, self };
+    if (cachesMock) {
+      self.caches = cachesMock;
+    }
+    const helper = readFileSync('../../shared/push/aggregate.js', 'utf8');
+    const worker = readFileSync('sw.js', 'utf8');
+    new Function('self', 'importScripts', `${helper}\n${worker}`)(self, () => undefined);
+    return { handlers, shown, open, self };
   }
+
   const pushEvent = (payload: any) => {
     const waits: Promise<any>[] = [];
     return {
@@ -162,7 +208,17 @@ describe('service worker', () => {
       waits,
     };
   };
-  it('shows urgent notifications that require interaction', async () => {
+
+  const messageEvent = (data: any) => {
+    const waits: Promise<any>[] = [];
+    return {
+      data,
+      waitUntil: (p: Promise<any>) => waits.push(p),
+      waits,
+    };
+  };
+
+  it('shows a single urgent push with fixed tag, badge.png and one item', async () => {
     const { handlers, shown } = load();
     const e = pushEvent({ title: 'Down', body: 'b', kind: 'urgent', url: '/x', tag: 't' });
     handlers.push(e);
@@ -170,40 +226,140 @@ describe('service worker', () => {
     expect(shown[0][0]).toBe('Down');
     expect(shown[0][1]).toMatchObject({
       body: 'b',
+      tag: 'alert',
+      renotify: true,
+      badge: 'https://dash.example.com/plugins/alerting/badge.png',
       requireInteraction: true,
       data: { url: '/x', tag: 't' },
     });
+    expect(shown[0][1].data.items).toHaveLength(1);
+    expect(shown[0][1].data.items[0]).toMatchObject({
+      title: 'Down',
+      body: 'b',
+      url: '/x',
+      tag: 't',
+      urgent: true,
+    });
   });
-  it('gives every push its own notification tag so they do not replace each other', async () => {
+
+  it('aggregates a second push while the first is open and switches to badge-stack.png', async () => {
     const { handlers, shown } = load();
-    for (let i = 0; i < 2; i++) {
-      const e = pushEvent({ title: 'Test', tag: 'watchdog-test' });
+    const e1 = pushEvent({
+      title: 'Disk full',
+      body: 'node-1',
+      kind: 'urgent',
+      url: '/alerting/status',
+      tag: 'disk',
+    });
+    handlers.push(e1);
+    await Promise.all(e1.waits);
+
+    const e2 = pushEvent({
+      title: 'Pod restarted',
+      body: 'api',
+      kind: 'recovery',
+      url: '/alerting/routes',
+      tag: 'pod',
+    });
+    handlers.push(e2);
+    await Promise.all(e2.waits);
+
+    expect(shown).toHaveLength(2);
+    expect(shown[1][0]).toBe('2 alerts');
+    expect(shown[1][1]).toMatchObject({
+      body: 'Pod restarted: api\nDisk full: node-1',
+      tag: 'alert',
+      renotify: true,
+      badge: 'https://dash.example.com/plugins/alerting/badge-stack.png',
+      requireInteraction: true,
+      data: { url: '/alerting/routes', tag: 'pod' },
+    });
+    expect(shown[1][1].data.items).toHaveLength(2);
+  });
+
+  it('summarises up to 5 newest items plus +N more and caps history at 20', async () => {
+    const { handlers, shown } = load();
+    for (let i = 1; i <= 7; i++) {
+      const e = pushEvent({ title: `Alert ${i}`, body: `detail ${i}` });
       handlers.push(e);
       await Promise.all(e.waits);
     }
+    const seventh = shown[6];
+    expect(seventh[0]).toBe('7 alerts');
+    expect(seventh[1].body).toBe(
+      [
+        'Alert 7: detail 7',
+        'Alert 6: detail 6',
+        'Alert 5: detail 5',
+        'Alert 4: detail 4',
+        'Alert 3: detail 3',
+        '+2 more',
+      ].join('\n')
+    );
+
+    for (let i = 8; i <= 22; i++) {
+      const e = pushEvent({ title: `Alert ${i}` });
+      handlers.push(e);
+      await Promise.all(e.waits);
+    }
+    const last = shown[shown.length - 1];
+    expect(last[0]).toBe('20 alerts');
+    expect(last[1].data.items).toHaveLength(20);
+    expect(last[1].body.endsWith('\n+15 more')).toBe(true);
+  });
+
+  it('resets to a single notification with badge.png after the open one closes', async () => {
+    const { handlers, shown, open } = load();
+    for (const title of ['First', 'Second']) {
+      const e = pushEvent({ title });
+      handlers.push(e);
+      await Promise.all(e.waits);
+    }
+    expect(shown[1][0]).toBe('2 alerts');
+    expect(shown[1][1].badge).toBe('https://dash.example.com/plugins/alerting/badge-stack.png');
+
+    open.get('alert').close();
+
+    const e3 = pushEvent({ title: 'Third', body: 'fresh' });
+    handlers.push(e3);
+    await Promise.all(e3.waits);
+    expect(shown[2][0]).toBe('Third');
+    expect(shown[2][1]).toMatchObject({
+      body: 'fresh',
+      tag: 'alert',
+      badge: 'https://dash.example.com/plugins/alerting/badge.png',
+    });
+    expect(shown[2][1].data.items).toHaveLength(1);
+  });
+
+  it('posts separate unique-tag notifications without a badge in TWA mode and persists across reload', async () => {
+    const cacheMock = createCacheMock();
+    const first = load(cacheMock);
+    const msg = messageEvent({ type: 'headlamp-twa-mode', enabled: true });
+    first.handlers.message(msg);
+    await Promise.all(msg.waits);
+
+    // Reload worker against the same Cache Storage to verify persistence.
+    const { handlers, shown } = load(cacheMock);
+    for (let i = 0; i < 2; i++) {
+      const e = pushEvent({ title: `Test ${i}`, body: 'b', tag: 'watchdog-test', kind: 'urgent' });
+      handlers.push(e);
+      await Promise.all(e.waits);
+    }
+    expect(shown[0][0]).toBe('Test 0');
+    expect(shown[1][0]).toBe('Test 1');
     const [a, b] = shown.map(s => s[1]);
     expect(a.tag).not.toBe(b.tag);
     expect(a.tag.startsWith('watchdog-test-')).toBe(true);
     expect(b.tag.startsWith('watchdog-test-')).toBe(true);
     expect(a.data.tag).toBe('watchdog-test');
     expect(b.data.tag).toBe('watchdog-test');
+    expect(a.badge).toBeUndefined();
+    expect(b.badge).toBeUndefined();
     expect(a.renotify).toBeUndefined();
+    expect(a.requireInteraction).toBe(true);
   });
-  it('falls back to the alert tag when the payload has none', async () => {
-    const { handlers, shown } = load();
-    const e = pushEvent({ title: 'Down' });
-    handlers.push(e);
-    await Promise.all(e.waits);
-    expect(shown[0][1].tag.startsWith('alert-')).toBe(true);
-    expect(shown[0][1].data.tag).toBe('alert');
-  });
-  it('sets no badge, so Android shows the app icon', async () => {
-    const { handlers, shown } = load();
-    const e = pushEvent({ title: 'Down' });
-    handlers.push(e);
-    await Promise.all(e.waits);
-    expect(shown[0][1].badge).toBeUndefined();
-  });
+
   it('does not require interaction for recoveries', async () => {
     const { handlers, shown } = load();
     const e = pushEvent({ title: 'Up', kind: 'recovery' });
@@ -211,6 +367,7 @@ describe('service worker', () => {
     await Promise.all(e.waits);
     expect(shown[0][1].requireInteraction).toBe(false);
   });
+
   it('opens a window on click when none exists, never off-origin', async () => {
     const { handlers, self } = load();
     self.clients.matchAll.mockResolvedValue([]);
@@ -222,6 +379,7 @@ describe('service worker', () => {
     await Promise.all(waits);
     expect(self.clients.openWindow).toHaveBeenCalledWith('https://dash.example.com/');
   });
+
   it('focuses an existing window', async () => {
     const { handlers, self } = load();
     const focus = vi.fn(() => Promise.resolve());
