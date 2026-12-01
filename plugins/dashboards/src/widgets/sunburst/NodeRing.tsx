@@ -9,7 +9,7 @@ import { useTheme } from '@mui/material/styles';
 import React from 'react';
 import {
   arcPath,
-  fitCentreText,
+  CENTRE,
   freeKey,
   layoutNodeArcs,
   NodeArcKind,
@@ -19,7 +19,7 @@ import {
   SunburstNode,
 } from './geometry';
 import { childShade, colourAt, Mode } from './palette';
-import { canvasMeasure, fitRingLabel, FittedLabel } from './ringFit';
+import { canvasMeasure, fitHole, fitRingLabel, FittedLabel, HoleItem, HoleLine } from './ringFit';
 import { percent, RADIUS, VIEW } from './shared';
 
 /** Pattern ids must be unique on a page that holds several charts. */
@@ -279,6 +279,15 @@ export function NodeRing({
    */
   const pxPerUnit = size > 0 ? size / VIEW : DEFAULT_PX_PER_UNIT;
   const family = theme.typography.fontFamily ?? 'sans-serif';
+  // A font that loads after the first draw changes the text widths, so the fit runs again.
+  const [fontsLoaded, setFontsLoaded] = React.useState(0);
+  React.useEffect(() => {
+    const fonts = typeof document === 'undefined' ? undefined : document.fonts;
+    if (!fonts?.addEventListener) return undefined;
+    const again = (): void => setFontsLoaded(n => n + 1);
+    fonts.addEventListener('loadingdone', again);
+    return () => fonts.removeEventListener('loadingdone', again);
+  }, []);
   const labels = React.useMemo(() => {
     const measure = canvasMeasure(family);
     const minFont = MIN_TEXT_PX / pxPerUnit;
@@ -303,7 +312,31 @@ export function NodeRing({
       if (fit) out.push({ arc: a, fit });
     }
     return out;
-  }, [arcs, ringLabels, labelIcon, pxPerUnit, family]);
+    // `fontsLoaded` only asks for a new measure when a font arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arcs, ringLabels, labelIcon, pxPerUnit, family, fontsLoaded]);
+
+  // The centre text. It stays inside the hole: it shrinks to the minimum size, breaks into two
+  // lines when it can, and leaves out the lines that do not fit (the tooltip names the arc).
+  const centre = React.useMemo((): HoleLine[] => {
+    const items: HoleItem[] = [
+      { id: 'value', text: centreValue, base: 22, weight: 600, canSplit: false, rank: 0 },
+      { id: 'label', text: centreLabel, base: 9.5, weight: 400, canSplit: true, rank: 1 },
+      { id: 'sub', text: centreSub, base: 8, weight: 400, canSplit: true, rank: 2 },
+    ];
+    // Show the lines in reading order: label, value, sub.
+    const order = ['label', 'value', 'sub'];
+    const lines = fitHole(
+      items.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)),
+      {
+        hole: RADIUS * CENTRE,
+        minFont: MIN_TEXT_PX / pxPerUnit,
+        measure: canvasMeasure(family),
+      }
+    );
+    return lines;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [centreLabel, centreValue, centreSub, pxPerUnit, family, fontsLoaded]);
 
   return (
     <svg
@@ -428,7 +461,8 @@ export function NodeRing({
             data-label-key={a.key}
             data-label-node={a.nodeKey}
             transform={`rotate(${turn.toFixed(2)} ${x.toFixed(3)} ${y.toFixed(3)})`}
-            style={{ pointerEvents: 'none' }}
+            // The label dims with its arc, so a dimmed arc never keeps a full-strength label.
+            style={{ pointerEvents: 'none', opacity: shown !== null && !related(a) ? 0.4 : 1 }}
           >
             {icon && (
               <g data-node-icon={a.key} style={{ color: ink }}>
@@ -462,28 +496,20 @@ export function NodeRing({
         textAnchor="middle"
         fill={theme.palette.text.primary}
       >
-        <text
-          y={-14}
-          fontSize={fitCentreText(centreLabel, 9.5, -17, RADIUS)}
-          fill={theme.palette.text.secondary}
-        >
-          {centreLabel}
-        </text>
-        <text
-          y={8}
-          fontSize={fitCentreText(centreValue, 22, 3, RADIUS, true)}
-          fontWeight={600}
-          style={{ fontVariantNumeric: 'tabular-nums' }}
-        >
-          {centreValue}
-        </text>
-        <text
-          y={22}
-          fontSize={fitCentreText(centreSub, 8, 20, RADIUS)}
-          fill={theme.palette.text.secondary}
-        >
-          {centreSub}
-        </text>
+        {centre.map((line, i) => (
+          <text
+            key={`${line.id}-${i}`}
+            data-centre-line={line.id}
+            y={line.y}
+            dominantBaseline="central"
+            fontSize={line.font}
+            fontWeight={line.id === 'value' ? 600 : undefined}
+            fill={line.id === 'value' ? undefined : theme.palette.text.secondary}
+            style={line.id === 'value' ? { fontVariantNumeric: 'tabular-nums' } : undefined}
+          >
+            {line.text}
+          </text>
+        ))}
       </g>
     </svg>
   );

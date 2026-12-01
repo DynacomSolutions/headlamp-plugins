@@ -151,7 +151,7 @@ describe('agentTable with an idle pool agent', () => {
           pool: 'pool-x',
           identity: null,
           identitySource: 'pod-idle',
-          sessionIdentity: 'claude-pool',
+          sessionIdentity: 'pool-session-a',
         },
       ],
     });
@@ -162,7 +162,7 @@ describe('agentTable with an idle pool agent', () => {
         tool: 'claude',
         accounts: [],
         source: 'pod-idle',
-        sessionIdentity: 'claude-pool',
+        sessionIdentity: 'pool-session-a',
         age: '2h',
       },
     ]);

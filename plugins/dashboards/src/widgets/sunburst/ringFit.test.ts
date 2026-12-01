@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   ArcBox,
   estimateMeasure,
+  fitHole,
   FitOptions,
   fitRingLabel,
   FittedLabel,
+  HoleItem,
   rectFits,
+  sizesFrom,
+  splitText,
   TEXT_HEIGHT,
 } from './ringFit';
 
@@ -95,13 +99,7 @@ describe('fitRingLabel', () => {
   });
   it('never returns a text that differs from the whole label', () => {
     for (let deg = 1; deg <= 180; deg += 3) {
-      for (const text of [
-        'Direct Identity',
-        'dynacom-pool',
-        'Idle',
-        'Pi',
-        'Identity not reported',
-      ]) {
+      for (const text of ['Direct Identity', 'pool-alpha', 'Idle', 'Pi', 'Identity not reported']) {
         const fit = fitRingLabel(arc(deg), options({ text, hasIcon: deg % 2 === 0 }));
         if (fit && fit.text !== '') expect(fit.text).toBe(text);
         if (fit) expect(fit.text).not.toMatch(/…|\.\.\./);
@@ -116,7 +114,7 @@ describe('fitRingLabel', () => {
       { inner: 48, outer: 62 },
     ]) {
       for (let deg = 3; deg <= 360; deg += 7) {
-        for (const text of ['Idle', 'claude-pool', 'Direct Identity', 'OpenAI']) {
+        for (const text of ['Idle', 'pool-alpha', 'Direct Identity', 'OpenAI']) {
           for (const hasIcon of [false, true]) {
             const box = arc(deg, ring);
             const fit = fitRingLabel(box, options({ text, hasIcon, minFont: 3.5 }));
@@ -132,5 +130,102 @@ describe('fitRingLabel', () => {
   it('raises the largest size to the minimum on a small ring, so the text still shows', () => {
     const fit = fitRingLabel(arc(120), options({ maxFont: 3, minFont: 8, text: 'Idle' }));
     expect(fit?.font).toBeCloseTo(8);
+  });
+});
+
+describe('sizesFrom', () => {
+  it('goes down in steps and always ends on the minimum itself', () => {
+    const s = sizesFrom(6.5, 4.1);
+    expect(s[0]).toBeCloseTo(6.5);
+    expect(s[s.length - 1]).toBe(4.1);
+    expect(sizesFrom(3, 8)).toEqual([8]);
+  });
+  it('lets a label fit at exactly the minimum size when no step size fits', () => {
+    // A rectangle that fits at 4.1 but not at the step above it.
+    const box = arc(40);
+    const fit = fitRingLabel(box, options({ text: 'Idle', minFont: 4.1, maxFont: 4.25 }));
+    expect(fit).not.toBeNull();
+    const wide = fitRingLabel(box, options({ text: 'Idle', minFont: 4.1, maxFont: 4.1 }));
+    expect(wide?.font).toBe(4.1);
+  });
+});
+
+describe('fitHole', () => {
+  const HOLE = 48;
+  const item = (
+    id: string,
+    text: string,
+    base: number,
+    rank: number,
+    canSplit = true
+  ): HoleItem => ({
+    id,
+    text,
+    base,
+    weight: id === 'value' ? 600 : 400,
+    canSplit,
+    rank,
+  });
+  const three = (label: string, sub: string): HoleItem[] => [
+    item('label', label, 9.5, 1),
+    item('value', '61', 22, 0, false),
+    item('sub', sub, 8, 2),
+  ];
+  const inside = (lines: ReturnType<typeof fitHole>, minFont: number): void => {
+    for (const l of lines) {
+      const half = (l.text.length * l.font * 0.7) / 2;
+      expect(Math.hypot(half, Math.abs(l.y) + l.font * 0.45)).toBeLessThanOrEqual(HOLE);
+      expect(l.font).toBeGreaterThanOrEqual(minFont - 1e-9);
+      expect(l.text).not.toMatch(/…|\.\.\./);
+    }
+  };
+  it('keeps the base sizes when the text is short', () => {
+    const lines = fitHole(three('Agents', 'agents'), {
+      hole: HOLE,
+      minFont: 4,
+      measure: estimateMeasure,
+    });
+    expect(lines.map(l => l.id)).toEqual(['label', 'value', 'sub']);
+    expect(lines.find(l => l.id === 'value')?.font).toBeCloseTo(22);
+    inside(lines, 4);
+  });
+  it('never leaves the hole for a very long name, for many sizes of the minimum', () => {
+    for (const minFont of [3, 4.2, 6, 9, 12]) {
+      for (const label of [
+        'x'.repeat(60),
+        'an-identity-with-a-very-long-name',
+        'Identity not reported',
+      ]) {
+        const lines = fitHole(three(label, `${label} · 36%`), {
+          hole: HOLE,
+          minFont,
+          measure: estimateMeasure,
+        });
+        inside(lines, minFont);
+      }
+    }
+  });
+  it('breaks a long name into two lines before it drops it', () => {
+    const lines = fitHole(three('an-identity-with-a-very-long-name', 'agents'), {
+      hole: HOLE,
+      minFont: 6,
+      measure: estimateMeasure,
+    });
+    const label = lines.filter(l => l.id === 'label');
+    expect(label.length).toBe(2);
+    expect(label.map(l => l.text).join('')).toBe('an-identity-with-a-very-long-name');
+  });
+  it('leaves out a line that cannot fit, and keeps the value last', () => {
+    const lines = fitHole(three('x'.repeat(80), 'y'.repeat(80)), {
+      hole: HOLE,
+      minFont: 9,
+      measure: estimateMeasure,
+    });
+    expect(lines.map(l => l.id)).toEqual(['value']);
+    expect(fitHole(three('a', 'b'), { hole: 4, minFont: 9, measure: estimateMeasure })).toEqual([]);
+  });
+  it('splits at the space or the dash nearest to the middle', () => {
+    expect(splitText('pool-with-a-long-name')?.join('|')).toBe('pool-with-a-|long-name');
+    expect(splitText('abcdef')).toBeNull();
   });
 });

@@ -1,11 +1,12 @@
 import { createTheme, ThemeProvider } from '@mui/material/styles';
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parsePanel } from '../panels/model';
 import { agentPaint, contrastRatio } from './agentRings';
 import { AgentsSunburst } from './AgentsSunburst';
 import { agentsToSunburst } from './charts';
+import { providerLogoKey } from './providerIcon';
 
 afterEach(cleanup);
 
@@ -27,7 +28,7 @@ const rows = [
     pool: 'pool-a',
     identity: null,
     identitySource: 'pod-idle',
-    sessionIdentity: 'claude-pool',
+    sessionIdentity: 'pool-session',
   }),
   ...many(4, 'codex', {
     pool: 'pool-b',
@@ -109,25 +110,84 @@ describe('the ring labels of the agents sunburst', () => {
     }
   });
 
-  it('draws a provider logo in a colour that has at least 3 to 1 contrast with its arc', () => {
+  it('gives every provider arc its logo, with at least 3 to 1 contrast on every path', () => {
     for (const mode of ['dark', 'light'] as const) {
       const nodes = agentsToSunburst(panel, null).nodes ?? [];
       const paint = agentPaint(nodes, mode);
       const { container, unmount } = draw(mode);
-      for (const g of Array.from(container.querySelectorAll('g[data-label-arc="child"]'))) {
+      const groups = Array.from(container.querySelectorAll('g[data-label-arc="child"]'));
+      expect(groups.length).toBeGreaterThan(0);
+      let checked = 0;
+      for (const g of groups) {
+        const key = g.getAttribute('data-label-key') ?? '';
+        const provider = key.slice(key.lastIndexOf('/') + 1);
         const fill = paint({
           kind: 'child',
           nodeKey: g.getAttribute('data-label-node') ?? '',
-          categoryKey: (g.getAttribute('data-label-key') ?? '').split('/')[0],
-          key: g.getAttribute('data-label-key') ?? '',
+          categoryKey: key.slice(0, key.lastIndexOf('/')),
+          key,
         })?.fill;
+        expect(fill, key).toBeDefined();
         const icon = g.querySelector<SVGElement>('svg[data-provider-icon]');
-        if (!icon || !fill) continue;
-        // A path with its own fill, else the ink of the logo (`currentColor`).
-        const shown = icon.querySelector('path')?.getAttribute('fill') || icon.style.color;
-        expect(contrastRatio(rgbHex(shown), fill)).toBeGreaterThanOrEqual(3);
+        // A provider that has a logo must show it. An arc has a label only when its logo fits.
+        expect(icon !== null, `${mode}: logo of ${provider} on ${key}`).toBe(
+          providerLogoKey(provider) !== undefined
+        );
+        if (!icon) continue;
+        const paths = Array.from(icon.querySelectorAll('path'));
+        expect(paths.length).toBeGreaterThan(0);
+        for (const p of paths) {
+          const shown = p.getAttribute('fill') || icon.style.color;
+          expect(
+            contrastRatio(rgbHex(shown), fill as string),
+            `${provider} on ${fill}`
+          ).toBeGreaterThanOrEqual(3);
+          checked += 1;
+        }
       }
+      expect(checked).toBeGreaterThan(0);
       unmount();
+    }
+  });
+
+  it('keeps the centre text inside the hole, also for a very long pool name that is tapped', () => {
+    const longRows = [
+      ...many(5, 'claude', {
+        pool: 'a-pool-with-a-very-long-name-that-cannot-fit-in-the-hole-of-the-ring',
+        identity: 'an-identity-with-an-equally-long-name-for-the-test',
+        identitySource: 'gateway-ledger',
+      }),
+      ...many(2, 'codex', { pool: 'pool-b', identity: 'red', identitySource: 'gateway-ledger' }),
+    ];
+    const longPanel = parsePanel({
+      version: 1,
+      id: 'agents',
+      title: 'Agents',
+      status: 'ok',
+      summary: '',
+      stats: [],
+      rows: longRows,
+    });
+    const { container } = render(
+      <ThemeProvider theme={createTheme({ palette: { mode: 'dark' } })}>
+        <div style={{ width: 800, height: 600 }}>
+          <AgentsSunburst agents={longPanel} swap={null} kiosk />
+        </div>
+      </ThemeProvider>
+    );
+    for (const key of ['a-pool-with-a-very-long-name-that-cannot-fit-in-the-hole-of-the-ring']) {
+      fireEvent.click(
+        container.querySelector(`path[data-arc="node"][data-key="${key}"]`) as Element
+      );
+      const lines = Array.from(container.querySelectorAll('[data-sunburst-centre] text'));
+      expect(lines.length).toBeGreaterThan(0);
+      for (const l of lines) {
+        const font = Number(l.getAttribute('font-size'));
+        const y = Number(l.getAttribute('y'));
+        const half = ((l.textContent ?? '').length * font * 0.7) / 2;
+        expect(Math.hypot(half, Math.abs(y) + font * 0.45)).toBeLessThanOrEqual(48);
+        expect(l.textContent).not.toMatch(/…|\.\.\./);
+      }
     }
   });
 });

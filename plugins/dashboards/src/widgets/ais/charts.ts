@@ -24,6 +24,24 @@ const canon = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 
 /** The inner ring name of an identity that is in no swap pool. */
 export const DIRECT = 'Direct Identity';
+/**
+ * The private keys of the built-in arcs. A real pool or identity can have any name, also "Direct
+ * Identity" or "Idle", so a built-in arc never uses its label as its key. The prefix is a control
+ * character that is not `\u0000`, because the arc ids use that one as their separator.
+ */
+export const DIRECT_KEY = '\u0001direct';
+export const POOL_NOT_REPORTED_KEY = '\u0001pool-not-reported';
+export const IDENTITY_NOT_REPORTED_KEY = '\u0001identity-not-reported';
+export const IDENTITY_IDLE_KEY = '\u0001idle';
+const BUILT_IN_LABELS: Record<string, string> = {
+  [DIRECT_KEY]: DIRECT,
+  [POOL_NOT_REPORTED_KEY]: POOL_NOT_REPORTED,
+  [IDENTITY_NOT_REPORTED_KEY]: IDENTITY_NOT_REPORTED,
+  [IDENTITY_IDLE_KEY]: IDENTITY_IDLE,
+};
+/** The name to show for a pool or identity key. A built-in key gives its label, any other key is the name. */
+export const displayName = (key: string): string => BUILT_IN_LABELS[key] ?? key;
+
 /** The outer ring name of an agent whose tool the feed does not name. */
 export const PROVIDER_NOT_REPORTED = 'Provider not reported';
 
@@ -80,11 +98,11 @@ export function poolMembers(swap: PanelModel | null | undefined): Map<string, st
  */
 function placeFields(pool: string | null, identity: string | null, source: string): AgentPlacement {
   if (identity === null && source === IDLE_SOURCE) {
-    return { pool: pool ?? POOL_NOT_REPORTED, identity: IDENTITY_IDLE };
+    return { pool: pool ?? POOL_NOT_REPORTED_KEY, identity: IDENTITY_IDLE_KEY };
   }
   return {
-    pool: pool ?? (identity === null ? POOL_NOT_REPORTED : DIRECT),
-    identity: identity ?? IDENTITY_NOT_REPORTED,
+    pool: pool ?? (identity === null ? POOL_NOT_REPORTED_KEY : DIRECT_KEY),
+    identity: identity ?? IDENTITY_NOT_REPORTED_KEY,
   };
 }
 
@@ -107,10 +125,10 @@ export function agentPlacement(row: PanelRow, members: Map<string, string>): Age
   }
   const word = row.detail.trim();
   if (word === '' || /^unknown identity$/i.test(word)) {
-    return { pool: POOL_NOT_REPORTED, identity: IDENTITY_NOT_REPORTED };
+    return { pool: POOL_NOT_REPORTED_KEY, identity: IDENTITY_NOT_REPORTED_KEY };
   }
-  if (/-pool$/i.test(word)) return { pool: word, identity: IDENTITY_NOT_REPORTED };
-  return { pool: members.get(canon(word)) ?? DIRECT, identity: word };
+  if (/-pool$/i.test(word)) return { pool: word, identity: IDENTITY_NOT_REPORTED_KEY };
+  return { pool: members.get(canon(word)) ?? DIRECT_KEY, identity: word };
 }
 
 /** One agent placed in the rings: its pool, its identity, its tool and where the identity came from. */
@@ -260,7 +278,8 @@ export function agentsToSunburst(
     leaf.accounts.push(a.accounts);
     bump(leaf.sources, a.source);
     bump(leaf.tools, a.tool);
-    if (a.identity === IDENTITY_IDLE && a.sessionIdentity) bump(leaf.sessions, a.sessionIdentity);
+    if (a.identity === IDENTITY_IDLE_KEY && a.sessionIdentity)
+      bump(leaf.sessions, a.sessionIdentity);
     providers.set(provider, leaf);
     ids.set(a.identity, providers);
     tree.set(a.pool, ids);
@@ -291,7 +310,7 @@ export function agentsToSunburst(
   const nodes: SunburstNode[] = Array.from(tree, ([pool, ids]) => {
     const categories = Array.from(ids, ([identity, providers]) => ({
       key: identity,
-      label: identity,
+      label: displayName(identity),
       value: sum(providers.values()),
       detail: joinNotes(
         sourceNote(merge(providers.values(), 'sources')),
@@ -311,7 +330,7 @@ export function agentsToSunburst(
       })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label)),
     })).sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
     const used = categories.reduce((s, c) => s + c.value, 0);
-    return { key: pool, label: pool, capacity: used, used, categories };
+    return { key: pool, label: displayName(pool), capacity: used, used, categories };
   }).sort((a, b) => b.used - a.used || a.label.localeCompare(b.label));
   const total = nodes.reduce((s, n) => s + n.used, 0);
   return {

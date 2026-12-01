@@ -13,11 +13,15 @@ import {
   agentsToSunburst,
   compactTokens,
   DIRECT,
+  DIRECT_KEY,
   gatewaySlices,
   IDENTITY_IDLE,
+  IDENTITY_IDLE_KEY,
   IDENTITY_NOT_REPORTED,
+  IDENTITY_NOT_REPORTED_KEY,
   parseTokens,
   POOL_NOT_REPORTED,
+  POOL_NOT_REPORTED_KEY,
   poolMembers,
   PROVIDER_NOT_REPORTED,
   providerIndex,
@@ -104,19 +108,19 @@ describe('agentPlacement', () => {
   const members = poolMembers(swap);
   it('puts an unknown identity in its own named segment, never Other', () => {
     const p = agentPlacement(panel('a', [row('claude', 'unknown identity')]).rows[0], members);
-    expect(p).toEqual({ pool: POOL_NOT_REPORTED, identity: IDENTITY_NOT_REPORTED });
+    expect(p).toEqual({ pool: POOL_NOT_REPORTED_KEY, identity: IDENTITY_NOT_REPORTED_KEY });
   });
   it('maps a pool identity word to its pool, without a member', () => {
     const r = panel('a', [row('claude', 'claude-pool')]).rows[0];
     expect(agentPlacement(r, members)).toEqual({
       pool: 'claude-pool',
-      identity: IDENTITY_NOT_REPORTED,
+      identity: IDENTITY_NOT_REPORTED_KEY,
     });
   });
   it('maps an identity to the swap pool that lists it, else to Direct', () => {
     const a = panel('a', [row('claude', 'red'), row('codex', 'solo')]).rows;
     expect(agentPlacement(a[0], members)).toEqual({ pool: 'pool-one', identity: 'red' });
-    expect(agentPlacement(a[1], members)).toEqual({ pool: DIRECT, identity: 'solo' });
+    expect(agentPlacement(a[1], members)).toEqual({ pool: DIRECT_KEY, identity: 'solo' });
   });
 });
 
@@ -136,7 +140,7 @@ describe('agentPlacement with the agent fields', () => {
   });
   it('places a row with a null pool in Direct', () => {
     expect(place({ pool: null, identity: 'solo', identitySource: 'config-dir' })).toEqual({
-      pool: DIRECT,
+      pool: DIRECT_KEY,
       identity: 'solo',
     });
   });
@@ -153,8 +157,8 @@ describe('agentPlacement with the agent fields', () => {
   });
   it('names an unresolved row with no pool and no identity, never Other', () => {
     expect(place({ pool: null, identity: null, identitySource: 'unresolved' })).toEqual({
-      pool: POOL_NOT_REPORTED,
-      identity: IDENTITY_NOT_REPORTED,
+      pool: POOL_NOT_REPORTED_KEY,
+      identity: IDENTITY_NOT_REPORTED_KEY,
     });
   });
   it('keeps the old guess for a row with no agent fields', () => {
@@ -164,46 +168,76 @@ describe('agentPlacement with the agent fields', () => {
   });
 });
 
+describe('built-in arcs and real names', () => {
+  it('keeps a real pool named "Direct" apart from the built-in Direct Identity arc', () => {
+    const data = agentsToSunburst(
+      fieldPanel([
+        agentRow({ pool: 'Direct', identity: 'red', identitySource: 'gateway-ledger' }),
+        agentRow({ pool: 'Direct Identity', identity: 'blue', identitySource: 'gateway-ledger' }),
+        agentRow({ pool: null, identity: 'solo', identitySource: 'config-dir' }),
+        agentRow({ pool: 'Direct', identity: null, identitySource: 'pod-idle' }),
+        agentRow({ pool: 'Direct', identity: 'Idle', identitySource: 'gateway-ledger' }),
+      ]),
+      null
+    );
+    const keys = data.nodes?.map(n => n.key) ?? [];
+    expect(new Set(keys).size).toBe(3);
+    expect(data.nodes?.map(n => `${n.label}:${n.used}`).sort()).toEqual([
+      'Direct Identity:1',
+      'Direct Identity:1',
+      'Direct:3',
+    ]);
+    const real = data.nodes?.find(n => n.key === 'Direct');
+    // The real identity "Idle" and the built-in idle arc stay two arcs of the pool "Direct".
+    expect(real?.categories.map(c => [c.key === IDENTITY_IDLE_KEY, c.label]).sort()).toEqual([
+      [false, 'Idle'],
+      [false, 'red'],
+      [true, 'Idle'],
+    ]);
+    expect(data.nodes?.find(n => n.key === DIRECT_KEY)?.categories[0].label).toBe('solo');
+  });
+});
+
 describe('idle pool agents', () => {
   const members = poolMembers(swap);
   const idle = (fields: Record<string, unknown> = {}) => ({
     pool: 'pool-x',
     identity: null,
     identitySource: 'pod-idle',
-    sessionIdentity: 'claude-pool',
+    sessionIdentity: 'pool-session-a',
     ...fields,
   });
   const place = (fields: Record<string, unknown>) =>
     agentPlacement(fieldPanel([agentRow(fields)]).rows[0], members);
   it('places an idle agent in "Idle", never in "Identity not reported"', () => {
-    expect(place(idle())).toEqual({ pool: 'pool-x', identity: IDENTITY_IDLE });
+    expect(place(idle())).toEqual({ pool: 'pool-x', identity: IDENTITY_IDLE_KEY });
   });
   it('groups by the pool name only: an idle agent with no pool is in "Pool not reported"', () => {
-    for (const sessionIdentity of ['claude-pool', null]) {
+    for (const sessionIdentity of ['pool-session-a', null]) {
       expect(place(idle({ pool: null, sessionIdentity }))).toEqual({
-        pool: POOL_NOT_REPORTED,
-        identity: IDENTITY_IDLE,
+        pool: POOL_NOT_REPORTED_KEY,
+        identity: IDENTITY_IDLE_KEY,
       });
     }
   });
   it('keeps one pool arc for agents of several tools that share a pool name', () => {
     const data = agentsToSunburst(
       fieldPanel([
-        agentRow({ pool: 'agent-pool', identity: 'red', identitySource: 'gateway-ledger' }),
+        agentRow({ pool: 'pool-shared', identity: 'red', identitySource: 'gateway-ledger' }),
         agentRow(
-          { pool: 'agent-pool', identity: 'blue', identitySource: 'gateway-ledger' },
+          { pool: 'pool-shared', identity: 'blue', identitySource: 'gateway-ledger' },
           'codex'
         ),
-        agentRow({ pool: 'agent-pool', identity: null, identitySource: 'pod-idle' }, 'gemini'),
+        agentRow({ pool: 'pool-shared', identity: null, identitySource: 'pod-idle' }, 'gemini'),
       ]),
       null
     );
-    expect(data.nodes?.map(n => [n.label, n.used])).toEqual([['agent-pool', 3]]);
+    expect(data.nodes?.map(n => [n.label, n.used])).toEqual([['pool-shared', 3]]);
   });
   it('still reports an unresolved agent as not reported', () => {
     expect(place(idle({ identitySource: 'unresolved' }))).toEqual({
       pool: 'pool-x',
-      identity: IDENTITY_NOT_REPORTED,
+      identity: IDENTITY_NOT_REPORTED_KEY,
     });
   });
   it('does not call an idle agent with a login idle', () => {
@@ -213,7 +247,7 @@ describe('idle pool agents', () => {
     const data = agentsToSunburst(
       fieldPanel([
         agentRow(idle()),
-        agentRow(idle({ sessionIdentity: 'codex-pool' }), 'codex'),
+        agentRow(idle({ sessionIdentity: 'pool-session-b' }), 'codex'),
         agentRow({ pool: 'pool-x', identity: 'red', identitySource: 'gateway-ledger' }),
       ]),
       null
@@ -222,7 +256,7 @@ describe('idle pool agents', () => {
     const arc = x?.categories.find(c => c.label === IDENTITY_IDLE);
     expect(arc?.value).toBe(2);
     expect(arc?.detail).toBe(
-      'identity source pod-idle, session identities claude-pool 1, codex-pool 1'
+      'identity source pod-idle, session identities pool-session-a 1, pool-session-b 1'
     );
     expect(JSON.stringify(data)).not.toContain(IDENTITY_NOT_REPORTED);
   });
@@ -234,8 +268,8 @@ describe('idle pool agents', () => {
     const paint = agentPaint(data.nodes ?? [], 'dark');
     const arc = (key: string) =>
       paint({ kind: 'category', nodeKey: 'pool-x', categoryKey: key, key })?.fill;
-    expect(arc(IDENTITY_IDLE)).toBeDefined();
-    expect(arc(IDENTITY_IDLE)).not.toBe(arc(IDENTITY_NOT_REPORTED));
+    expect(arc(IDENTITY_IDLE_KEY)).toBeDefined();
+    expect(arc(IDENTITY_IDLE_KEY)).not.toBe(arc(IDENTITY_NOT_REPORTED_KEY));
   });
 });
 
@@ -556,7 +590,7 @@ describe('agents sunburst chart', () => {
       themed(<SunburstChart data={data} title="Agents" unit="agents" format={v => String(v)} />)
     ).container;
     expect(c.querySelector('[data-sunburst-centre]')?.textContent).toContain('2agents');
-    expect(c.querySelector(`[data-legend-node="${POOL_NOT_REPORTED}"]`)?.textContent).toContain(
+    expect(c.querySelector(`[data-legend-node="${POOL_NOT_REPORTED_KEY}"]`)?.textContent).toContain(
       IDENTITY_NOT_REPORTED
     );
   });
@@ -728,9 +762,9 @@ describe('agent rings: tooltip path', () => {
       'pool-alpha',
       'pool-alpha/red',
       'pool-alpha/red/red/Anthropic',
-      'Direct Identity',
-      'Direct Identity/solo',
-      'Direct Identity/solo/solo/OpenAI',
+      DIRECT_KEY,
+      `${DIRECT_KEY}/solo`,
+      `${DIRECT_KEY}/solo/solo/OpenAI`,
     ]);
     expect(c.querySelector('[data-ring-label="category"]')?.textContent).toBeTruthy();
   });
@@ -790,9 +824,9 @@ describe('agent ring colours', () => {
   }
   it('paints Direct Identity and the not reported names grey', () => {
     const paint = agentPaint(nodes, 'dark');
-    const direct = paint(ref('node', DIRECT, DIRECT))!.fill;
+    const direct = paint(ref('node', DIRECT_KEY, DIRECT_KEY))!.fill;
     expect(direct).toBe('#A7ADB5');
-    expect(paint(ref('node', POOL_NOT_REPORTED, POOL_NOT_REPORTED))!.fill).toBe('#6E747D');
+    expect(paint(ref('node', POOL_NOT_REPORTED_KEY, POOL_NOT_REPORTED_KEY))!.fill).toBe('#6E747D');
   });
   it('mixes colours and picks the ink', () => {
     expect(mixColour('#000000', '#ffffff', 50)).toBe('#808080');

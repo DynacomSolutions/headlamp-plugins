@@ -10,10 +10,10 @@ import type { SunburstNode } from '../sunburst/geometry';
 import type { ArcPaint, ArcRef } from '../sunburst/NodeRing';
 import { colourAt, Mode } from '../sunburst/palette';
 import {
-  DIRECT,
-  IDENTITY_IDLE,
-  IDENTITY_NOT_REPORTED,
-  POOL_NOT_REPORTED,
+  DIRECT_KEY,
+  IDENTITY_IDLE_KEY,
+  IDENTITY_NOT_REPORTED_KEY,
+  POOL_NOT_REPORTED_KEY,
   PROVIDER_NOT_REPORTED,
   providerIndex,
 } from './charts';
@@ -73,11 +73,11 @@ export function agentPaint(
   const grey = GREY[mode];
   const pools = nodes
     .map(n => n.key)
-    .filter(k => k !== DIRECT && k !== POOL_NOT_REPORTED)
+    .filter(k => k !== DIRECT_KEY && k !== POOL_NOT_REPORTED_KEY)
     .sort();
   const poolBase = (key: string): string => {
-    if (key === DIRECT) return grey.direct;
-    if (key === POOL_NOT_REPORTED) return grey.missing;
+    if (key === DIRECT_KEY) return grey.direct;
+    if (key === POOL_NOT_REPORTED_KEY) return grey.missing;
     const i = Math.max(0, pools.indexOf(key));
     return colourAt(i < POOL_SLOTS.length ? POOL_SLOTS[i] : i, mode);
   };
@@ -100,9 +100,9 @@ export function agentPaint(
       // fade towards the background, "Idle" less, so the two stay apart.
       const towards = mode === 'dark' ? '#000000' : '#ffffff';
       fill =
-        arc.categoryKey === IDENTITY_NOT_REPORTED
+        arc.categoryKey === IDENTITY_NOT_REPORTED_KEY
           ? mixColour(base, towards, 55)
-          : arc.categoryKey === IDENTITY_IDLE
+          : arc.categoryKey === IDENTITY_IDLE_KEY
           ? mixColour(base, towards, 35)
           : identityShade(base, identityIndex.get(`${arc.nodeKey}\u0000${arc.key}`) ?? 0, mode);
     } else if (arc.kind === 'child') {
