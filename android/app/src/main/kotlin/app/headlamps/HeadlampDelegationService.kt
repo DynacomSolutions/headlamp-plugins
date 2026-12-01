@@ -9,6 +9,8 @@ import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.net.Uri
+import android.os.Bundle
+import androidx.browser.trusted.TrustedWebActivityService
 import androidx.core.content.ContextCompat
 import com.google.androidbrowserhelper.trusted.DelegationService
 import com.google.androidbrowserhelper.trusted.LauncherActivity
@@ -24,15 +26,17 @@ import java.util.Locale
 class HeadlampDelegationService : DelegationService() {
     override fun onGetSmallIconId(): Int = R.drawable.ic_stat_headlamp
 
-    override fun onGetSmallIconBitmap(): Bitmap? {
-        val drawable = ContextCompat.getDrawable(this, R.drawable.ic_stat_headlamp) ?: return null
+    override fun onGetSmallIconBitmap(): Bundle {
+        val drawable = ContextCompat.getDrawable(this, R.drawable.ic_stat_headlamp) ?: return Bundle()
         val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: SMALL_ICON_FALLBACK_PX
         val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: SMALL_ICON_FALLBACK_PX
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         drawable.setBounds(0, 0, canvas.width, canvas.height)
         drawable.draw(canvas)
-        return bitmap
+        return Bundle().apply {
+            putParcelable(TrustedWebActivityService.KEY_SMALL_ICON_BITMAP, bitmap)
+        }
     }
 
     override fun onNotifyNotificationWithChannel(
