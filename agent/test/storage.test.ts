@@ -375,12 +375,15 @@ async function clickInServiceWorker(payload: Payload) {
   const handlers = new Map<string, (event: WorkerEvent) => void>();
   const showNotification = vi.fn().mockResolvedValue(undefined);
   const openWindow = vi.fn().mockResolvedValue(undefined);
+  // The worker loads the aggregation helper with importScripts in the same global scope.
+  const helper = readFileSync(new URL('../../shared/push/aggregate.js', import.meta.url), 'utf8');
   const worker = readFileSync(new URL('../../plugins/incidents/sw.js', import.meta.url), 'utf8');
-  runInNewContext(worker, {
+  runInNewContext(`${helper}\n${worker}`, {
     URL,
+    importScripts: () => undefined,
     self: {
       addEventListener: (type: string, handler: (event: WorkerEvent) => void) => handlers.set(type, handler),
-      registration: { scope: `${origin}/headlamp/plugins/incidents/`, showNotification },
+      registration: { scope: `${origin}/headlamp/plugins/incidents/`, showNotification, getNotifications: async () => [] },
       location: { origin, href: `${origin}/headlamp/plugins/incidents/sw.js` },
       clients: { matchAll: async () => [], openWindow },
     },

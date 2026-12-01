@@ -66,7 +66,9 @@ jobs:
           grep -qx "${{ matrix.plugin }}/package.json" <<< "$listing"
           case "${{ matrix.plugin }}" in
             alerting|incidents)
-              grep -qx "${{ matrix.plugin }}/sw.js" <<< "$listing"
+              for file in sw.js aggregate.js badge.png badge-stack.png; do
+                grep -qx "${{ matrix.plugin }}/$file" <<< "$listing"
+              done
               ;;
           esac
       - name: Private identifiers in the release archive
