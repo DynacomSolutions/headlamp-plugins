@@ -169,6 +169,8 @@ async function fixture(options: {
     const token = req.headers.authorization;
     const path = req.url ?? '';
     const input = await body(req);
+    // PvWatch lists and watches persistent volumes independently of auth reviews.
+    if (path.startsWith('/api/v1/persistentvolumes')) return reply(res, 404, {});
     reviews.push({ path, token, input });
     if (redirect) {
       res.writeHead(307, { location: `${redirectTarget}/review` });
