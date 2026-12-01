@@ -16,10 +16,9 @@ import {
   DIRECT,
   DIRECT_KEY,
   gatewaySlices,
-  IDENTITY_IDLE,
-  IDENTITY_IDLE_KEY,
   IDENTITY_NOT_REPORTED,
   IDENTITY_NOT_REPORTED_KEY,
+  idleUnassignedCount,
   parseTokens,
   POOL_NOT_REPORTED,
   POOL_NOT_REPORTED_KEY,
@@ -237,15 +236,11 @@ describe('built-in arcs and real names', () => {
     expect(data.nodes?.map(n => `${n.label}:${n.used}`).sort()).toEqual([
       'Direct Identity:1',
       'Direct Identity:1',
-      'Direct:3',
+      'Direct:2',
     ]);
     const real = data.nodes?.find(n => n.key === 'Direct');
-    // The real identity "Idle" and the built-in idle arc stay two arcs of the pool "Direct".
-    expect(real?.categories.map(c => [c.key === IDENTITY_IDLE_KEY, c.label]).sort()).toEqual([
-      [false, 'Idle'],
-      [false, 'red'],
-      [true, 'Idle'],
-    ]);
+    // The unassigned pod-idle row is excluded; only the real identities "Idle" and "red" remain.
+    expect(real?.categories.map(c => c.label).sort()).toEqual(['Idle', 'red']);
     expect(data.nodes?.find(n => n.key === DIRECT_KEY)?.categories[0].label).toBe('solo');
   });
 });
@@ -261,18 +256,21 @@ describe('idle pool agents', () => {
   });
   const place = (fields: Record<string, unknown>) =>
     agentPlacement(fieldPanel([agentRow(fields)]).rows[0], members);
-  it('places an idle agent in "Idle", never in "Identity not reported"', () => {
-    expect(place(idle())).toEqual({ pool: 'pool-x', identity: IDENTITY_IDLE_KEY });
+  it('excludes unassigned pod-idle agents from the sunburst so "Idle" is never an identity', () => {
+    const panel = fieldPanel([
+      agentRow(idle()),
+      agentRow(idle({ sessionIdentity: 'pool-session-b' }), 'codex'),
+      agentRow({ pool: 'pool-x', identity: 'red', identitySource: 'gateway-ledger' }),
+    ]);
+    const data = agentsToSunburst(panel, null);
+    const x = data.nodes?.find(n => n.label === 'pool-x');
+    expect(x?.used).toBe(1);
+    expect(x?.categories.map(c => c.label)).toEqual(['red']);
+    expect(idleUnassignedCount(panel)).toBe(2);
+    expect(JSON.stringify(data)).not.toContain('Idle');
+    expect(JSON.stringify(data)).not.toContain(IDENTITY_NOT_REPORTED);
   });
-  it('groups by the pool name only: an idle agent with no pool is in "Pool not reported"', () => {
-    for (const sessionIdentity of ['pool-session-a', null]) {
-      expect(place(idle({ pool: null, sessionIdentity }))).toEqual({
-        pool: POOL_NOT_REPORTED_KEY,
-        identity: IDENTITY_IDLE_KEY,
-      });
-    }
-  });
-  it('keeps one pool arc for agents of several tools that share a pool name', () => {
+  it('keeps one pool arc for active agents of several tools that share a pool name', () => {
     const data = agentsToSunburst(
       fieldPanel([
         agentRow({ pool: 'pool-shared', identity: 'red', identitySource: 'gateway-ledger' }),
@@ -284,7 +282,7 @@ describe('idle pool agents', () => {
       ]),
       null
     );
-    expect(data.nodes?.map(n => [n.label, n.used])).toEqual([['pool-shared', 3]]);
+    expect(data.nodes?.map(n => [n.label, n.used])).toEqual([['pool-shared', 2]]);
   });
   it('still reports an unresolved agent as not reported', () => {
     expect(place(idle({ identitySource: 'unresolved' }))).toEqual({
@@ -292,36 +290,8 @@ describe('idle pool agents', () => {
       identity: IDENTITY_NOT_REPORTED_KEY,
     });
   });
-  it('does not call an idle agent with a login idle', () => {
+  it('keeps an idle pinned agent that has a real identity', () => {
     expect(place(idle({ identity: 'red' }))).toEqual({ pool: 'pool-x', identity: 'red' });
-  });
-  it('counts idle agents in their own arc and names the session identity in the tooltip', () => {
-    const data = agentsToSunburst(
-      fieldPanel([
-        agentRow(idle()),
-        agentRow(idle({ sessionIdentity: 'pool-session-b' }), 'codex'),
-        agentRow({ pool: 'pool-x', identity: 'red', identitySource: 'gateway-ledger' }),
-      ]),
-      null
-    );
-    const x = data.nodes?.find(n => n.label === 'pool-x');
-    const arc = x?.categories.find(c => c.label === IDENTITY_IDLE);
-    expect(arc?.value).toBe(2);
-    expect(arc?.detail).toBe(
-      'identity source pod-idle, session identities pool-session-a 1, pool-session-b 1'
-    );
-    expect(JSON.stringify(data)).not.toContain(IDENTITY_NOT_REPORTED);
-  });
-  it('gives the idle arc its own fill, apart from "not reported"', () => {
-    const data = agentsToSunburst(
-      fieldPanel([agentRow(idle()), agentRow(idle({ identitySource: 'unresolved' }))]),
-      null
-    );
-    const paint = agentPaint(data.nodes ?? [], 'dark');
-    const arc = (key: string) =>
-      paint({ kind: 'category', nodeKey: 'pool-x', categoryKey: key, key })?.fill;
-    expect(arc(IDENTITY_IDLE_KEY)).toBeDefined();
-    expect(arc(IDENTITY_IDLE_KEY)).not.toBe(arc(IDENTITY_NOT_REPORTED_KEY));
   });
 });
 
