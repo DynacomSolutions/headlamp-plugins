@@ -133,6 +133,8 @@ export interface PanelRing {
   segments: RingSegment[];
   /** The same data split by node first. Absent from an older agent. */
   nodes?: RingNode[];
+  /** Where `used` comes from and over what time, for example `node exporter, 1 min average`. Absent from an older agent. */
+  source?: string;
 }
 
 export interface PanelTableColumn {
@@ -457,6 +459,7 @@ function parseRing(raw: unknown): PanelRing | null {
   const nodes = array(raw.nodes)
     .map(parseNode)
     .filter((n): n is RingNode => n !== null);
+  const source = typeof raw.source === 'string' ? raw.source.trim() : '';
   return {
     id,
     label: str(raw.label, id),
@@ -465,6 +468,7 @@ function parseRing(raw: unknown): PanelRing | null {
     used: Math.max(0, num(raw.used)),
     segments: parseSegments(raw.segments),
     ...(nodes.length > 0 ? { nodes } : {}),
+    ...(source ? { source } : {}),
   };
 }
 

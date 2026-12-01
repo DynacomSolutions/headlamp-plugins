@@ -160,6 +160,10 @@ and memory). It uses the same numbers as the usage nodes dashboard. Each ring is
 - `children` hold every user of one category (for example the namespace
   `k8s/ns:shop`), biggest first. There is one level only. No child is left out,
   however small, and the list has no length cap. There is no "Other" entry.
+- `source` is optional and on the CPU ring only. It says where `used` comes from
+  and over what time, for example `node exporter, 1 min average`. The ring has no
+  `source` when no node has a CPU figure or when the nodes use different sources.
+  An older agent sends none, so a client must treat it as absent.
 
 Panels never cut their output to a top N. Every panel returns every row, and the
 rings return every segment and child, each at its real size. Rows are sorted

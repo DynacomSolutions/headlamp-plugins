@@ -38,6 +38,7 @@ import {
 } from '../sunburst/pairModel';
 import { UsagePair } from '../sunburst/UsagePair';
 import { clearPanelListCache } from './data';
+import { parsePanel } from './model';
 import { usagePairWidget } from './UsagePairWidget';
 
 const wrap = (ui: React.ReactNode, mode: 'light' | 'dark' = 'light') => (
@@ -264,6 +265,25 @@ describe('UsagePair', () => {
     expect(container.querySelectorAll('[data-legend-row]')).toHaveLength(2);
     expect(container.querySelectorAll('[data-legend-bar]')).toHaveLength(4);
     expect(container.querySelectorAll('ul')).toHaveLength(1);
+  });
+
+  it('shows the source under the CPU heading only, with no caption for a ring that has none', () => {
+    const { container } = render(
+      wrap(<UsagePair first={{ ...cpu, caption: 'node exporter, 1 min average' }} second={mem} />)
+    );
+    const caption = container.querySelector('[data-legend-caption="CPU"]')!;
+    expect(caption.textContent).toBe('node exporter, 1 min average');
+    expect(caption.getAttribute('title')).toBe('node exporter, 1 min average');
+    expect(container.querySelector('[data-legend-caption="Memory"]')).toBeNull();
+    // The caption sits in the CPU head cell, under its title.
+    const head = container.querySelector('[data-legend-head]')!;
+    expect(head.children[1].textContent).toBe('CPUnode exporter, 1 min average');
+    expect(head.children[2].textContent).toBe('Memory');
+  });
+
+  it('has no caption when no ring has a source', () => {
+    const { container } = render2();
+    expect(container.querySelector('[data-legend-caption]')).toBeNull();
   });
 
   it('shows the colour key once, at the top, with the same colours as the rings', () => {
@@ -621,6 +641,50 @@ describe('agent usage pair widget', () => {
     const line = container.querySelector('[data-legend-node="node:a"]')!;
     expect(line.textContent).toContain('50.00 / 100 cores');
     expect(line.textContent).toContain('50.0 / 100 GiB');
+  });
+
+  it('reads the ring source from the panel: present, missing and blank', () => {
+    const parse = (source?: unknown) =>
+      parsePanel({
+        version: 1,
+        id: 'usage-dashboard',
+        rings: [{ ...RING('cpu', 'CPU', 'cores', 1), ...(source === undefined ? {} : { source }) }],
+      }).rings[0];
+    expect(parse('node exporter, 1 min average').source).toBe('node exporter, 1 min average');
+    expect(parse(' node agent, 2 min average ').source).toBe('node agent, 2 min average');
+    expect(parse()).not.toHaveProperty('source');
+    expect(parse('   ')).not.toHaveProperty('source');
+    expect(parse(7)).not.toHaveProperty('source');
+  });
+
+  it('shows the CPU source as a caption under the CPU heading, not under memory', async () => {
+    const { container } = render(wrap(<Component {...props()} />));
+    await flush();
+    await act(async () => {
+      resolvePanel({
+        ...RAW(),
+        rings: [
+          { ...RING('cpu', 'CPU', 'cores', 1), source: 'node exporter, 1 min average' },
+          RING('memory', 'Memory', 'bytes', 1024 ** 3),
+        ],
+      });
+    });
+    await flush();
+    expect(container.querySelector('[data-legend-caption="CPU"]')!.textContent).toBe(
+      'node exporter, 1 min average'
+    );
+    expect(container.querySelector('[data-legend-caption="Memory"]')).toBeNull();
+  });
+
+  it('shows no caption for an older agent that sends no source', async () => {
+    const { container } = render(wrap(<Component {...props()} />));
+    await flush();
+    await act(async () => {
+      resolvePanel(RAW());
+    });
+    await flush();
+    expect(container.querySelectorAll('svg[data-ring]')).toHaveLength(2);
+    expect(container.querySelector('[data-legend-caption]')).toBeNull();
   });
 
   it('shows the cached panel at once, then the fresh answer, and writes it back', async () => {

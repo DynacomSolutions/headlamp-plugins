@@ -68,6 +68,8 @@ export interface Ring {
   segments: RingSegment[];
   /** The same data split by node first. Absent from an older agent or when no node has data. */
   nodes?: RingNode[];
+  /** CPU ring only: where `used` comes from and over what time, for example "node exporter, 1 min average". Absent when unknown or mixed. */
+  source?: string;
 }
 
 export interface PanelBody {
@@ -277,6 +279,12 @@ function parseNodes(v: unknown): RingNode[] {
     }));
 }
 
+/** The CPU source label of a ring. Only text counts, and only for the CPU ring. */
+function ringSource(r: Obj): string | undefined {
+  const source = r.id === 'cpu' && typeof r.source === 'string' ? r.source.trim() : '';
+  return source ? source.slice(0, 80) : undefined;
+}
+
 function parseRings(v: unknown): Ring[] {
   return list(v)
     .filter(r => r.id === 'cpu' || r.id === 'memory')
@@ -289,6 +297,7 @@ function parseRings(v: unknown): Ring[] {
       used: positive(r.used),
       segments: parseSegments(r.segments, true),
       ...(list(r.nodes).length ? { nodes: parseNodes(r.nodes) } : {}),
+      ...(ringSource(r) ? { source: ringSource(r) } : {}),
     }));
 }
 

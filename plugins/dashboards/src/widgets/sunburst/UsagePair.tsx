@@ -38,6 +38,8 @@ export interface PairRing {
   format: (value: number) => string;
   /** The title of the ring, for example `CPU`. It heads its bar column. */
   title: string;
+  /** A small line under the title in the legend head, for example where the figure comes from. */
+  caption?: string;
 }
 
 export interface UsagePairProps {
@@ -333,7 +335,25 @@ export function UsagePair({ first, second, kiosk = false }: UsagePairProps): JSX
         >
           <span>Node</span>
           {rings.map(r => (
-            <span key={r.title}>{r.title}</span>
+            <Box key={r.title} component="span" sx={{ minWidth: 0 }}>
+              {r.title}
+              {r.caption && (
+                <Box
+                  component="span"
+                  data-legend-caption={r.title}
+                  title={r.caption}
+                  sx={{
+                    display: 'block',
+                    fontSize: 10,
+                    fontWeight: 400,
+                    lineHeight: '12px',
+                    overflowWrap: 'anywhere',
+                  }}
+                >
+                  {r.caption}
+                </Box>
+              )}
+            </Box>
           ))}
         </Box>
         <Box

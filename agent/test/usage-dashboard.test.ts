@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { provider } from '../../plugins/usage/agent/provider.js';
+import { CPU_BUSY_WINDOW, cpuSourceLabel, NODE_QUERIES } from '../../plugins/usage/src/nodes/nodeMetrics.js';
 import { usageFixture, AGENT_STATE_URL, CORES_PER_NODE, MEMORY_PER_NODE } from './usage-dashboard-fixture.js';
 
 const tool = provider.tools.find(t => t.name === 'usage_dashboard')!;
@@ -15,6 +16,7 @@ type Out = {
     used: number;
     segments: Seg[];
     nodes?: Array<{ key: string; label: string; capacity: number; used: number; segments: Seg[] }>;
+    source?: string;
   }>;
 };
 
@@ -121,6 +123,53 @@ describe('usage_dashboard tool', () => {
     // The node categories add up to the whole ring category, child by child.
     const sum = (key: string) => cpu.nodes!.reduce((s, n) => s + (n.segments.find(x => x.key === key)?.value ?? 0), 0);
     for (const seg of cpu.segments) expect(Math.abs(sum(seg.key) - seg.value)).toBeLessThan(0.01);
+  });
+
+  describe('CPU source', () => {
+    const FALLBACK = 'node exporter, 2 min average';
+    // The fixture has the older idle series only, so the source is the fallback window.
+    it('labels the CPU ring only, with the label of the nodes', async () => {
+      const { data } = await run();
+      expect(data.rings[0].source).toBe(FALLBACK);
+      expect(data.rings[1]).not.toHaveProperty('source');
+    });
+
+    it('uses the busy window when every node has the busy series', async () => {
+      const fx = usageFixture();
+      const real = fx.context().prom;
+      const prom = {
+        query: async (q: string) => {
+          if (q === NODE_QUERIES.cpuBusyRate) return (await real.query(NODE_QUERIES.cpuCount)).map(s => ({ ...s, value: 4 }));
+          return real.query(q);
+        },
+      } as never;
+      const { data } = await run(fx.context({ prom }));
+      expect(data.rings[0].source).toBe(cpuSourceLabel(CPU_BUSY_WINDOW));
+      expect(data.rings[0].source).toBe('node exporter, 1 min average');
+    });
+
+    it('omits the label when the nodes differ', async () => {
+      const fx = usageFixture();
+      const real = fx.context().prom;
+      const prom = {
+        query: async (q: string) => {
+          if (q === NODE_QUERIES.cpuBusyRate) return (await real.query(NODE_QUERIES.cpuCount)).slice(0, 1).map(s => ({ ...s, value: 4 }));
+          return real.query(q);
+        },
+      } as never;
+      const { data } = await run(fx.context({ prom }));
+      expect(data.rings[0]).not.toHaveProperty('source');
+    });
+
+    it('omits the label when no node has a CPU figure', async () => {
+      const fx = usageFixture();
+      const real = fx.context().prom;
+      const prom = {
+        query: async (q: string) => (q === NODE_QUERIES.cpuIdleRate || q === NODE_QUERIES.cpuBusyRate ? [] : real.query(q)),
+      } as never;
+      const { data } = await run(fx.context({ prom }));
+      expect(data.rings[0]).not.toHaveProperty('source');
+    });
   });
 
   it('never makes an Other entry in the node split', async () => {

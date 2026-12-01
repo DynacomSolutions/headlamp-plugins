@@ -389,6 +389,23 @@ describe('panel mappings', () => {
       expect(busy!.stats[1]).toMatchObject({ value: '81.0%', status: 'warn' });
     });
 
+    it('passes the CPU source through, and keeps it off the memory ring and off a bad value', async () => {
+      const data = out(20, 200);
+      Object.assign(data.rings[0], { source: 'node exporter, 1 min average' });
+      Object.assign(data.rings[1], { source: 'node exporter, 1 min average' });
+      const m = await buildPanel('usage-dashboard', deps({ usage_dashboard: data }));
+      expect(m!.rings![0].source).toBe('node exporter, 1 min average');
+      expect(m!.rings![1]).not.toHaveProperty('source');
+      // An older tool has no source. A non-text or blank value is dropped.
+      const old = await buildPanel('usage-dashboard', deps({ usage_dashboard: out(20, 200) }));
+      expect(old!.rings![0]).not.toHaveProperty('source');
+      const bad = out(20, 200);
+      Object.assign(bad.rings[0], { source: 7 });
+      expect((await buildPanel('usage-dashboard', deps({ usage_dashboard: bad })))!.rings![0]).not.toHaveProperty('source');
+      Object.assign(bad.rings[0], { source: '  ' });
+      expect((await buildPanel('usage-dashboard', deps({ usage_dashboard: bad })))!.rings![0]).not.toHaveProperty('source');
+    });
+
     it('passes the nodes of a ring through and drops a node without a key', async () => {
       const nodes = [
         { key: 'node:a', label: 'a', capacity: 60, used: 20, segments: [{ key: 'k8s', label: 'Kubernetes', value: 20, children: [{ key: 'k8s/ns:shop', label: 'Shop', value: 20 }] }] },
