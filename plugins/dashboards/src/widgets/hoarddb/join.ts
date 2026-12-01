@@ -85,6 +85,28 @@ export const ENGINE_WORD: Record<PanelStatus, string> = {
   unknown: 'Unknown',
 };
 
+/** The status word for a node: recovering when warning with a note that starts with "recovering". */
+export function nodeStatusWord(status: PanelStatus, note?: string): string {
+  if (status === 'warn' && note !== undefined && note.trim().toLowerCase().startsWith('recovering'))
+    return 'Recovering';
+  return ENGINE_WORD[status];
+}
+
+/** The status word for an engine: recovering when warning and every non-ok node is recovering. */
+export function engineStatusWord(engine: Pick<HoardEngine, 'status' | 'nodes'>): string {
+  if (engine.status !== 'warn') return ENGINE_WORD[engine.status];
+  const bad = engine.nodes.filter(n => n.status !== 'ok');
+  if (bad.length > 0 && bad.every(n => nodeStatusWord(n.status, n.note) === 'Recovering'))
+    return 'Recovering';
+  return ENGINE_WORD[engine.status];
+}
+
+const extraNote = (word: string, note?: string): string | undefined => {
+  if (!note) return undefined;
+  if (word === 'Recovering' && note.trim().toLowerCase() === 'recovering') return undefined;
+  return note;
+};
+
 /** The short form of a count unit, in the singular and in the plural. */
 const UNIT_WORDS: Record<string, [string, string]> = {
   databases: ['db', 'dbs'],
@@ -227,18 +249,20 @@ export function joinHoard(panels: HoardPanels): HoardModel {
         if (n.status === 'warn' || n.status === 'crit') status = worse(status, n.status);
     }
     const badInstance = nodes.find(n => n.status !== 'ok');
+    const badWord = badInstance ? nodeStatusWord(badInstance.status, badInstance.note) : '';
+    const badNote = badInstance ? extraNote(badWord, badInstance.note) : undefined;
     const issue =
       status === 'ok'
         ? undefined
         : fromInstances && issueText === '' && badInstance
-        ? `${badInstance.instance} on ${badInstance.name} ${ENGINE_WORD[
-            badInstance.status
-          ].toLowerCase()}${badInstance.note ? `: ${badInstance.note}` : ''}`
+        ? `${badInstance.instance} on ${badInstance.name} ${badWord.toLowerCase()}${
+            badNote ? `: ${badNote}` : ''
+          }`
         : issueText !== ''
         ? issueText
         : failing
-        ? `node ${failing.name} ${ENGINE_WORD[failing.status].toLowerCase()}`
-        : `${ENGINE_WORD[status].toLowerCase()}`;
+        ? `node ${failing.name} ${nodeStatusWord(failing.status, failing.note).toLowerCase()}`
+        : `${engineStatusWord({ status, nodes }).toLowerCase()}`;
     return {
       name,
       status,
@@ -278,7 +302,7 @@ export function joinHoard(panels: HoardPanels): HoardModel {
   const base = `${healthy} of ${engines.length} engines healthy, ${databases} ${
     databases === 1 ? 'database' : 'databases'
   }`;
-  const word = worst ? ENGINE_WORD[worst.status].toLowerCase() : '';
+  const word = worst ? engineStatusWord(worst).toLowerCase() : '';
   const summary = worst ? `${base}. Worst: ${worst.name} ${word}` : base;
   // The full reason, for the title of the summary line.
   const summaryTitle =

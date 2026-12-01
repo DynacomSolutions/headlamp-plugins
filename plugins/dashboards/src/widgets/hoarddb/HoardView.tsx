@@ -17,7 +17,7 @@ import type { PanelSource } from '../panels/sources';
 import { StatusMark } from '../panels/StatusMark';
 import { useTokens } from '../panels/tokens';
 import { arcPath, TAU } from '../sunburst/geometry';
-import { ENGINE_WORD, type HoardEngine, type HoardModel } from './join';
+import { engineStatusWord, type HoardEngine, type HoardModel, nodeStatusWord } from './join';
 
 /** The ring, in the units of its 100 by 100 view box. */
 export const RING = { outer: 46, inner: 35, gap: 0.07 } as const;
@@ -29,6 +29,8 @@ export interface Section {
   role?: string;
   status: PanelStatus;
   primary: boolean;
+  /** A short reason for a status that is not ok. */
+  note?: string;
   path: string;
   /** The centre of the section, for the primary dot. */
   mid: [number, number];
@@ -51,35 +53,46 @@ export function sectionsOf(engine: HoardEngine): Section[] {
       role: node.role,
       status: node.status,
       primary: node.primary,
+      note: node.note,
       path: arcPath(RING.inner, RING.outer, start, end),
       mid: [middle * Math.sin(at), -middle * Math.cos(at)],
     };
   });
 }
 
+const extraNote = (word: string, note?: string): string | undefined => {
+  if (!note) return undefined;
+  if (word === 'Recovering' && note.trim().toLowerCase() === 'recovering') return undefined;
+  return note;
+};
+
 /** The tooltip of a section: the instance name, node, role and status, and the reason if there is one. */
-export const sectionTitle = (engine: HoardEngine, s: Section, note?: string): string =>
-  s.instance !== undefined
+export const sectionTitle = (engine: HoardEngine, s: Section, note?: string): string => {
+  const rawNote = note ?? s.note;
+  const word = nodeStatusWord(s.status, rawNote);
+  const reason = extraNote(word, rawNote);
+  return s.instance !== undefined
     ? `${engine.name}, instance ${s.instance}, node ${s.node}, role ${
         s.role ?? 'unknown'
-      }, status ${ENGINE_WORD[s.status].toLowerCase()}${note ? `, reason: ${note}` : ''}`
-    : `${engine.name}, ${s.node}: ${ENGINE_WORD[s.status]}${s.primary ? ', primary' : ''}${
-        note ? `. ${note}` : ''
+      }, status ${word.toLowerCase()}${reason ? `, reason: ${reason}` : ''}`
+    : `${engine.name}, ${s.node}: ${word}${s.primary ? ', primary' : ''}${
+        reason ? `. ${reason}` : ''
       }`;
+};
 
 /** The tooltip of the icon: the engine with its count, and one line for each instance. */
 export const engineTitle = (engine: HoardEngine): string =>
   [
-    `${engine.name}: ${ENGINE_WORD[engine.status]}, ${engine.countText}`,
-    ...engine.nodes.map(n =>
-      n.instance !== undefined
-        ? `${n.instance}, node ${n.name}, role ${n.role ?? 'unknown'}, status ${ENGINE_WORD[
-            n.status
-          ].toLowerCase()}${n.note ? `, reason: ${n.note}` : ''}`
-        : `${n.name}: ${ENGINE_WORD[n.status]}${n.primary ? ', primary' : ''}${
-            n.note ? `. ${n.note}` : ''
-          }`
-    ),
+    `${engine.name}: ${engineStatusWord(engine)}, ${engine.countText}`,
+    ...engine.nodes.map(n => {
+      const word = nodeStatusWord(n.status, n.note);
+      const reason = extraNote(word, n.note);
+      return n.instance !== undefined
+        ? `${n.instance}, node ${n.name}, role ${
+            n.role ?? 'unknown'
+          }, status ${word.toLowerCase()}${reason ? `, reason: ${reason}` : ''}`
+        : `${n.name}: ${word}${n.primary ? ', primary' : ''}${reason ? `. ${reason}` : ''}`;
+    }),
   ].join('\n');
 
 function EngineRing(props: { engine: HoardEngine; source: PanelSource | undefined }): JSX.Element {
@@ -98,12 +111,13 @@ function EngineRing(props: { engine: HoardEngine; source: PanelSource | undefine
         width="100%"
         height="100%"
         role="img"
-        aria-label={`${engine.name}: ${ENGINE_WORD[engine.status]}. ${engine.nodes
+        aria-label={`${engine.name}: ${engineStatusWord(engine)}. ${engine.nodes
           .map(
             n =>
-              `${n.instance !== undefined ? `${n.instance} on ` : ''}${n.name} ${
-                ENGINE_WORD[n.status]
-              }${n.primary ? ' (primary)' : ''}`
+              `${n.instance !== undefined ? `${n.instance} on ` : ''}${n.name} ${nodeStatusWord(
+                n.status,
+                n.note
+              )}${n.primary ? ' (primary)' : ''}`
           )
           .join(', ')}`}
         style={{ display: 'block' }}
@@ -113,7 +127,7 @@ function EngineRing(props: { engine: HoardEngine; source: PanelSource | undefine
           <title>{engineTitle(engine)}</title>
         </circle>
         {sections.length === 0 && <path d={arcPath(RING.inner, RING.outer, 0, TAU)} fill={track} />}
-        {sections.map((s, i) => (
+        {sections.map(s => (
           <path
             key={`${s.instance ?? ''}/${s.node}`}
             data-section={s.node}
@@ -124,7 +138,7 @@ function EngineRing(props: { engine: HoardEngine; source: PanelSource | undefine
             fill={tk.status[s.status]}
             opacity={s.status === 'unknown' ? 0.55 : 1}
           >
-            <title>{sectionTitle(engine, s, engine.nodes[i].note)}</title>
+            <title>{sectionTitle(engine, s)}</title>
           </path>
         ))}
         {sections
@@ -183,7 +197,7 @@ function EngineTile(props: {
     <Box
       data-engine={engine.name}
       data-engine-status={engine.status}
-      title={`${engine.name}: ${ENGINE_WORD[engine.status]}${
+      title={`${engine.name}: ${engineStatusWord(engine)}${
         engine.issue ? `, ${engine.issue}` : ''
       }. ${count}.`}
       sx={{
