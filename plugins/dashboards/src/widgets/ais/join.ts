@@ -410,7 +410,13 @@ export function joinAis(panels: AisPanels): AisModel {
   const textTiles: number[] = [];
   // The same count as the agents sunburst (see `agentCount`): no helper process, one per agent.
   if (panels.agents) {
-    stats.push({ label: 'Sessions', value: String(agentCount(panels.agents)), status: 'ok' });
+    const running = agentCount(panels.agents);
+    // An unreadable gateway gives "unavailable", never 0 and never a count of rows.
+    stats.push(
+      running === null
+        ? { label: 'Sessions', value: 'unavailable', status: 'crit' }
+        : { label: 'Sessions', value: String(running), status: 'ok' }
+    );
   }
   if (panels.identities) {
     for (const label of ['Logged in', 'Expiring', 'Expired', 'Logged out']) {
@@ -450,7 +456,7 @@ export function joinAis(panels: AisPanels): AisModel {
   const status = all.reduce<PanelStatus>((s, d) => worse(s, d.status), 'ok');
   const sessions = stats.find(s => s.label === 'Sessions');
   const bits: string[] = [];
-  if (sessions) bits.push(`${sessions.value} sessions`);
+  if (sessions) bits.push(sessions.status === 'crit' ? 'sessions unavailable' : `${sessions.value} sessions`);
   bits.push(`${all.length} identities`);
   if (poolOrder.length > 0)
     bits.push(`${poolOrder.length} ${poolOrder.length === 1 ? 'pool' : 'pools'}`);
