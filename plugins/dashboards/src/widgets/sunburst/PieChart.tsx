@@ -117,7 +117,15 @@ export function PieChart({
         data-pie-head
         sx={{ flex: 'none', height: head, display: 'flex', flexDirection: 'column', minWidth: 0 }}
       >
-        <Box sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+        <Box
+          sx={{
+            fontSize: 12.5,
+            color: 'text.secondary',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
+        >
           {shown ? `${shown.group}, ${share(shown.value)} of the total` : title}
         </Box>
         <Box
@@ -260,8 +268,10 @@ export function PieChart({
                     component="span"
                     sx={{
                       fontWeight: 700,
+                      flex: 'none',
                       minWidth: 44,
                       textAlign: 'right',
+                      whiteSpace: 'nowrap',
                       fontVariantNumeric: 'tabular-nums',
                     }}
                   >
@@ -271,8 +281,10 @@ export function PieChart({
                     component="span"
                     sx={{
                       color: 'text.secondary',
+                      flex: 'none',
                       minWidth: 36,
                       textAlign: 'right',
+                      whiteSpace: 'nowrap',
                       fontVariantNumeric: 'tabular-nums',
                     }}
                   >

@@ -28,6 +28,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
 import { lastGoodStore, resetLastGoodStore, widgetCache } from '../../cache/lastGood';
 import { getRegistry } from '../../registry';
 import { registerBuiltinWidgets } from '../builtin';
+import { NodeRing } from '../sunburst/NodeRing';
 import {
   FREE_SEGMENT,
   inOrder,
@@ -713,5 +714,40 @@ describe('agent usage pair widget', () => {
     });
     await flush();
     expect(container.textContent).toContain('needs two rings');
+  });
+
+  it('keeps 100+ CPU centre text visible and clipped on a compact NodeRing', () => {
+    const data105 = {
+      capacity: 128,
+      categories: [cat('k8s', 'Kubernetes', 105)],
+      nodes: [
+        {
+          key: 'node:worker-1',
+          label: 'worker-1',
+          capacity: 128,
+          used: 105,
+          categories: [cat('k8s', 'Kubernetes', 105)],
+        },
+      ],
+    };
+    const { container } = render(
+      wrap(
+        <NodeRing
+          data={data105}
+          format={v => `${v} cores`}
+          title="CPU"
+          colours={{ baseColour: () => '#3987e5', nodeTone: () => 0.2, mode: 'light' }}
+          shown={null}
+          onActive={() => {}}
+          onPick={() => {}}
+          size={140}
+        />
+      )
+    );
+    const clip = container.querySelector('clipPath');
+    expect(clip).not.toBeNull();
+    const centre = container.querySelector('[data-sunburst-centre]');
+    expect(centre?.getAttribute('clip-path')).toBe(`url(#${clip?.id})`);
+    expect(container.querySelector('[data-centre-line="value"]')?.textContent).toBe('105 cores');
   });
 });

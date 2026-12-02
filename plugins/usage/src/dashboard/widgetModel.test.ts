@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyValues, UsageRow } from '../model';
+import { CENTRE, fitCentreText } from './geometry';
 import {
   buildSunburst,
   capacityQuery,
@@ -118,5 +119,14 @@ describe('helpers', () => {
     expect(capacityQuery('memory', ['a.b', 'c'])).toBe(
       'sum(kube_node_status_capacity{resource="memory", node=~"a\\.b|c"})'
     );
+  });
+  it('fits 100+ CPU centre text inside the usage dashboard sunburst hole', () => {
+    const R = 96;
+    const hole = R * CENTRE;
+    for (const text of ['105 cores', '128.50 cores', '100%']) {
+      const font = fitCentreText(text, 13, 1, R, true);
+      const halfWidth = (text.length * 0.7 * font) / 2;
+      expect(Math.hypot(halfWidth, 1 + font * 0.5)).toBeLessThanOrEqual(hole - 3 + 1e-6);
+    }
   });
 });

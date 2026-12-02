@@ -172,10 +172,12 @@ describe('fitHole', () => {
     item('sub', sub, 8, 2),
   ];
   const inside = (lines: ReturnType<typeof fitHole>, minFont: number): void => {
+    const baseOf: Record<string, number> = { label: 9.5, value: 22, sub: 8 };
     for (const l of lines) {
-      const half = (l.text.length * l.font * 0.7) / 2;
-      expect(Math.hypot(half, Math.abs(l.y) + l.font * 0.45)).toBeLessThanOrEqual(HOLE);
-      expect(l.font).toBeGreaterThanOrEqual(minFont - 1e-9);
+      const weightFactor = l.id === 'value' ? 1.08 : 1;
+      const half = (l.text.length * l.font * 0.7 * weightFactor) / 2;
+      expect(Math.hypot(half, Math.abs(l.y) + l.font * 0.52)).toBeLessThanOrEqual(HOLE - 3 + 1e-6);
+      expect(l.font).toBeGreaterThanOrEqual(Math.min(baseOf[l.id] ?? minFont, minFont) - 1e-9);
       expect(l.text).not.toMatch(/…|\.\.\./);
     }
   };
@@ -227,5 +229,22 @@ describe('fitHole', () => {
   it('splits at the space or the dash nearest to the middle', () => {
     expect(splitText('pool-with-a-long-name')?.join('|')).toBe('pool-with-a-|long-name');
     expect(splitText('abcdef')).toBeNull();
+  });
+  it('keeps 100+ CPU values inside the hole and never inflates items above base', () => {
+    for (const value of ['105 cores', '128.50 cores', '100%']) {
+      const items: HoleItem[] = [
+        item('label', 'CPU', 9.5, 1),
+        item('value', value, 22, 0, false),
+        item('sub', 'of 160 cores (80%)', 8, 2),
+      ];
+      for (const minFont of [4, 5, 10]) {
+        const lines = fitHole(items, { hole: HOLE, minFont, measure: estimateMeasure });
+        inside(lines, minFont);
+        for (const l of lines) {
+          const orig = items.find(i => i.id === l.id)!;
+          expect(l.font).toBeLessThanOrEqual(orig.base + 1e-9);
+        }
+      }
+    }
   });
 });
