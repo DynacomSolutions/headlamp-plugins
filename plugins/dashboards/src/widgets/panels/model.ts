@@ -94,6 +94,11 @@ export interface PanelRow {
   meta?: Record<string, string>;
   /** The pool, identity and accounts of an agent row. Absent from an older source. */
   agent?: PanelAgentFields;
+  /**
+   * An optional v1 extension: the group a row belongs to. In the `gateway-usage` panel it is the app
+   * that owns the key named in `label`. Absent from an older source.
+   */
+  group?: string;
 }
 
 export interface PanelSeries {
@@ -643,6 +648,7 @@ export function parsePanel(json: unknown): PanelModel {
           instances: parseRowInstances(r.instances),
           meta: parseMeta(r.meta),
           agent: parseAgentFields(r),
+          group: nonEmpty(r.group) ?? undefined,
         };
       }),
     series: array(json.series)
