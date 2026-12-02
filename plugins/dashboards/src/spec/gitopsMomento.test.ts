@@ -63,7 +63,9 @@ function queriesOf(w: WidgetInstance): string[] {
 /** The label lists of `by`, `without`, `on` and `ignoring` clauses in a query. */
 function clauses(query: string): Array<{ kind: string; labels: string[] }> {
   const out: Array<{ kind: string; labels: string[] }> = [];
-  for (const m of query.matchAll(/\b(by|without|on|ignoring|group_left|group_right)\s*\(([^)]*)\)/g)) {
+  for (const m of query.matchAll(
+    /\b(by|without|on|ignoring|group_left|group_right)\s*\(([^)]*)\)/g
+  )) {
     out.push({
       kind: m[1],
       labels: m[2]
@@ -201,6 +203,58 @@ describe('gitops/momento.json', () => {
         expect(q.includes(c.groupBy), `${w.id}: ${c.groupBy}`).toBe(true);
       }
     }
+  });
+
+  it('uses only metric names that Momento exports (ADR 0009)', () => {
+    // A typo in a metric name gives an empty panel with no error, so the names are fixed here.
+    const known = new Set([
+      'momento_ai_cost_micros_total',
+      'momento_ai_tokens_total',
+      'momento_claim_refusals_total',
+      'momento_claims_total',
+      'momento_cycle_time_seconds_bucket',
+      'momento_dead_letters_open',
+      'momento_duplicate_active',
+      'momento_duplicate_starts_total',
+      'momento_event_stream_refusals_total',
+      'momento_event_streams_open',
+      'momento_http_requests_seconds_bucket',
+      'momento_http_requests_seconds_count',
+      'momento_issues',
+      'momento_issues_at_risk',
+      'momento_lead_time_seconds_bucket',
+      'momento_lease_expiries_total',
+      'momento_leases_active',
+      'momento_mcp_tool_calls_total',
+      'momento_memory_bytes',
+      'momento_memory_bytes_limit',
+      'momento_memory_client_last_success_timestamp',
+      'momento_memory_client_runs_total',
+      'momento_memory_conflicts_open',
+      'momento_memory_files',
+      'momento_memory_files_limit',
+      'momento_memory_ops_total',
+      'momento_memory_prune_errors_total',
+      'momento_memory_pruning_enabled',
+      'momento_memory_refusals_total',
+      'momento_memory_revision_bytes',
+      'momento_memory_revisions_pruned_total',
+      'momento_milestone_progress_percent',
+      'momento_milestone_slip_days',
+      'momento_problem_intake_total',
+      'momento_problem_match_method_total',
+      'momento_project_progress_percent',
+      'momento_ready_queue_depth',
+      'momento_transitions_total',
+      'process_resident_memory_bytes',
+    ]);
+    const used = widgets.flatMap(w =>
+      queriesOf(w).flatMap(q =>
+        [...q.matchAll(/\b(momento_[a-z_]+|process_[a-z_]+)\b/g)].map(m => m[1])
+      )
+    );
+    expect(used.length).toBeGreaterThan(0);
+    expect([...new Set(used)].filter(n => !known.has(n))).toEqual([]);
   });
 
   it('holds no domain, address or address-like text', () => {

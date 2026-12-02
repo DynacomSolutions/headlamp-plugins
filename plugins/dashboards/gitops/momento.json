@@ -781,7 +781,7 @@
             {
               "id": "table-39",
               "type": "promql.table",
-              "title": "Cost and tokens by project and epic, in range",
+              "title": "Cost and tokens by project and epic, in range (other includes rolled-over past use)",
               "config": {
                 "queries": "# Cost, USD\nsum by (project, epic) (increase(momento_ai_cost_micros_total{job=\"momento\"}[$range]) and on (instance) topk(1, sum without (project, epic, model_class, direction) (momento_ai_cost_micros_total{job=\"momento\"}))) / 1e6\n---\n# Input tokens\nsum by (project, epic) (increase(momento_ai_tokens_total{job=\"momento\",direction=\"input\"}[$range]) and on (instance) topk(1, sum without (project, epic, model_class, direction) (momento_ai_tokens_total{job=\"momento\"})))\n---\n# Output tokens\nsum by (project, epic) (increase(momento_ai_tokens_total{job=\"momento\",direction=\"output\"}[$range]) and on (instance) topk(1, sum without (project, epic, model_class, direction) (momento_ai_tokens_total{job=\"momento\"})))",
                 "labels": "project, epic",
@@ -806,7 +806,7 @@
               "type": "promql.breakdown",
               "title": "Cost by model class, in range, USD",
               "config": {
-                "query": "sum by (model_class) (max by (project, model_class) (sum without (epic) (increase(momento_ai_cost_micros_total{job=\"momento\"}[$range])))) / 1e6",
+                "query": "sum by (model_class) (increase(max by (project, model_class) (sum without (epic) (momento_ai_cost_micros_total{job=\"momento\"}))[$range:$step])) / 1e6",
                 "groupBy": "model_class",
                 "view": "donut",
                 "unit": "plain"
@@ -821,7 +821,7 @@
               "type": "promql.breakdown",
               "title": "Tokens by direction, in range",
               "config": {
-                "query": "sum by (direction) (max by (project, direction) (sum without (epic, model_class) (increase(momento_ai_tokens_total{job=\"momento\"}[$range]))))",
+                "query": "sum by (direction) (increase(max by (project, direction) (sum without (epic, model_class) (momento_ai_tokens_total{job=\"momento\"}))[$range:$step]))",
                 "groupBy": "direction",
                 "view": "donut",
                 "unit": "plain"
@@ -836,7 +836,7 @@
               "type": "promql.timeseries",
               "title": "Tokens per hour, by model class and direction",
               "config": {
-                "queries": "# {{model_class}} {{direction}}\n3600 * sum by (model_class, direction) (max by (project, model_class, direction) (sum without (epic) (rate(momento_ai_tokens_total{job=\"momento\"}[$rate]))))",
+                "queries": "# {{model_class}} {{direction}}\n3600 * sum by (model_class, direction) (rate(max by (project, model_class, direction) (sum without (epic) (momento_ai_tokens_total{job=\"momento\"}))[$rate:$step]))",
                 "kind": "stacked",
                 "unit": "plain",
                 "yMin": "",
