@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parsePanel } from '../panels/model';
-import { agentCount, agentTable, servingByPool } from './agents';
+import { agentCount, agentsUnavailable, agentTable, servingByPool, statedTotal } from './agents';
 
 const COLUMNS = [
   { key: 'pool', label: 'Pool', align: 'left' },
@@ -189,6 +189,33 @@ describe('agentCount', () => {
       )
     ).toBe(40);
     expect(agentCount(null)).toBe(0);
+  });
+});
+
+const summaryPanel = (summary: string, status = 'ok', rows: unknown[] = []) =>
+  parsePanel({ version: 1, id: 'agents', title: 'Agents', status, summary, stats: [], rows });
+
+describe('agentCount, all cluster nodes', () => {
+  it('uses the total that the console states, not the rows (the console caps and the sunburst drops idle pods)', () => {
+    const p = summaryPanel('31 agents running (sessions with a request in 10 minutes)', 'ok', [
+      { label: 'claude', detail: 'x', value: '1m', status: 'ok', identitySource: 'gateway-session' },
+    ]);
+    expect(statedTotal(p)).toBe(31);
+    expect(agentCount(p)).toBe(31);
+    expect(agentCount(summaryPanel('1 agent running (rule)'))).toBe(1);
+    expect(agentCount(summaryPanel('No agents running (rule)'))).toBe(0);
+  });
+  it('is unavailable, never 0 and never a row count, when the gateway cannot be read', () => {
+    const p = summaryPanel('Agent count unavailable: gateway sessions unreadable', 'crit', [
+      { label: 'Gateway sessions', detail: 'unreadable', value: 'error', status: 'crit' },
+    ]);
+    expect(agentsUnavailable(p)).toBe('gateway sessions unreadable');
+    expect(agentCount(p)).toBeNull();
+    expect(agentTable(p)).toEqual([]);
+  });
+  it('is available for a normal panel', () => {
+    expect(agentsUnavailable(summaryPanel('3 agents running (rule)'))).toBeNull();
+    expect(agentsUnavailable(null)).toBeNull();
   });
 });
 
