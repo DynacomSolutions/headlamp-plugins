@@ -1,7 +1,6 @@
 /*
  * The two charts of the AIS tab. `ais.agents` is the agents sunburst: swap pool (or "Direct Identity"),
- * then the real identity, then the provider of the agent. `ais.gateway` is the gateway usage pie: one slice for each app,
- * at its real size. Both fetch their panels like the AIS widget does, never sooner than the panel's
+ * then the real identity, then the provider of the agent. `ais.gateway` is the gateway usage sunburst: the apps inside, the keys of each app outside. Both fetch their panels like the AIS widget does, never sooner than the panel's
  * own `refreshSeconds`. See `charts.ts` for the data mapping.
  */
 import Alert from '@mui/material/Alert';
@@ -16,13 +15,22 @@ import { useReportStale } from '../../resilience/stale';
 import { usePanel, usePanelList } from '../panels/data';
 import { sourceOf } from '../panels/PanelPicker';
 import { useSourceLookup, useSources } from '../panels/sourcesConfig';
-import { PieChart } from '../sunburst/PieChart';
+import { SunburstChart } from '../sunburst/SunburstChart';
 import { AgentsSunburst } from './AgentsSunburst';
 import { AIS_PANELS, AisConfig } from './AisWidget';
-import { gatewaySlices, providerIndex } from './charts';
+import { gatewayApps, gatewaySunburst } from './charts';
 import { labelLogo } from './providerIcon';
 
 const GATEWAY_PANEL = 'gateway-usage';
+
+/** A token count as short text, for example 3.2B or 431K. */
+function formatTokens(v: number): string {
+  const units: Array<[number, string]> = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
+  for (const [size, unit] of units) {
+    if (v >= size) return `${(v / size).toFixed(v / size >= 100 ? 0 : 1).replace(/\.0$/, '')}${unit}`;
+  }
+  return String(Math.round(v));
+}
 
 function Frame(props: {
   loading: boolean;
@@ -113,10 +121,8 @@ function GatewayWidget({
     sourceId
   );
   useReportStale(state.staleSince);
-  const slices = React.useMemo(() => gatewaySlices(state.panel), [state.panel]);
-  const groups = React.useMemo(() => slices.map(s => s.group), [slices]);
-  const groupIndex = React.useCallback((g: string) => providerIndex(g, groups), [groups]);
-  const tokens = state.panel?.stats.find(s => s.label.toLowerCase() === 'tokens')?.value;
+  const apps = React.useMemo(() => gatewayApps(state.panel), [state.panel]);
+  const data = React.useMemo(() => gatewaySunburst(apps), [apps]);
   return (
     <Frame
       loading={state.loading || pending}
@@ -125,14 +131,13 @@ function GatewayWidget({
       kiosk={kiosk}
       what="the gateway usage"
     >
-      {slices.length > 0 ? (
-        <PieChart
-          slices={slices}
-          groupIndex={groupIndex}
-          title="Gateway tokens in 7 days, by app"
-          totalText={`${tokens ?? ''} tokens, ${slices.length} apps`.trim()}
+      {apps.length > 0 ? (
+        <SunburstChart
+          data={data}
+          title="Gateway tokens in 7 days, by app and key"
+          format={formatTokens}
           kiosk={kiosk}
-          groupIcon={labelLogo}
+          labelIcon={labelLogo}
         />
       ) : (
         <Typography variant="body2" color="text.secondary">
@@ -189,9 +194,9 @@ export const aisAgentsWidget: WidgetDefinition<AisConfig> = {
 
 export const aisGatewayWidget: WidgetDefinition<AisConfig> = {
   type: 'ais.gateway',
-  title: 'AIS gateway usage pie',
+  title: 'AIS gateway usage by app and key',
   description:
-    'A pie of the gateway tokens of the last 7 days: one slice for each app, at its real size.',
+    'A sunburst of the gateway tokens of the last 7 days: the apps inside, the keys of each app outside.',
   icon: 'mdi:chart-pie',
   category: 'Charts',
   defaultSize: { w: 6, h: 10 },

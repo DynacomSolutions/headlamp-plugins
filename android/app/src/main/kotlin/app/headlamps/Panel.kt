@@ -39,6 +39,8 @@ data class PanelRow(
     val fraction: Double? = null,
     val status: PanelStatus = PanelStatus.UNKNOWN,
     val link: String? = null,
+    /** Optional group of the row, for example the app of a gateway key. Absent from an older source. */
+    val group: String? = null,
 )
 
 @Serializable

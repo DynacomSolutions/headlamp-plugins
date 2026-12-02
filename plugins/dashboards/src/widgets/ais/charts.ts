@@ -373,3 +373,63 @@ export function gatewaySlices(panel: PanelModel | null | undefined): GatewaySlic
   }));
   return slices.sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
 }
+
+export interface GatewayApp {
+  key: string;
+  /** The app name. A row with no `group` is its own app and keeps its own name. */
+  label: string;
+  /** The sum of its keys. */
+  value: number;
+  /** The keys of the app, largest first. */
+  keys: GatewaySlice[];
+}
+
+/**
+ * The gateway usage rows in two levels: the app (the optional `group` of a row), then its keys.
+ * A row with no `group` is its own app with one key, so an older console works as before. Both
+ * levels sort by value, then by name, so the order is stable.
+ */
+export function gatewayApps(panel: PanelModel | null | undefined): GatewayApp[] {
+  const byApp = new Map<string, GatewaySlice[]>();
+  for (const row of panel?.rows ?? []) {
+    const app = (row.group ?? '').trim() || row.label;
+    const list = byApp.get(app) ?? [];
+    list.push({
+      key: `${app}\u0000${row.label}\u0000${row.detail}`,
+      label: row.label,
+      group: row.detail.split(',')[0].trim() || 'Provider not reported',
+      value: parseTokens(row.value),
+      valueText: row.value,
+    });
+    byApp.set(app, list);
+  }
+  const order = (a: { value: number; label: string }, b: { value: number; label: string }) =>
+    b.value - a.value || a.label.localeCompare(b.label);
+  return [...byApp.entries()]
+    .map(([label, keys]) => ({
+      key: label,
+      label,
+      value: keys.reduce((sum, k) => sum + k.value, 0),
+      keys: keys.sort(order),
+    }))
+    .sort(order);
+}
+
+/** The gateway apps as a two-ring sunburst: apps inside, keys outside. The circle is the total. */
+export function gatewaySunburst(apps: ReadonlyArray<GatewayApp>): SunburstData {
+  const total = apps.reduce((sum, a) => sum + a.value, 0);
+  return {
+    capacity: total,
+    categories: apps.map(a => ({
+      key: a.key,
+      label: a.label,
+      value: a.value,
+      children: a.keys.map(k => ({
+        key: k.key,
+        label: k.label,
+        value: k.value,
+        detail: `${k.group}, ${k.valueText}`,
+      })),
+    })),
+  };
+}

@@ -15,7 +15,9 @@ import {
   compactTokens,
   DIRECT,
   DIRECT_KEY,
+  gatewayApps,
   gatewaySlices,
+  gatewaySunburst,
   IDENTITY_NOT_REPORTED,
   IDENTITY_NOT_REPORTED_KEY,
   idleUnassignedCount,
@@ -488,6 +490,75 @@ describe('agentsToSunburst with an older source (no table)', () => {
   });
   it('falls back to the named segments for a table with no data', () => {
     expect(agentsToSunburst(newAgents([]), swap).nodes).toEqual([]);
+  });
+});
+
+const grouped = (label: string, detail: string, value: string, group?: string) => ({
+  ...row(label, detail, value),
+  ...(group === undefined ? {} : { group }),
+});
+
+describe('gateway apps', () => {
+  it('groups keys by app, sums them and sorts by value then name', () => {
+    const apps = gatewayApps(
+      panel('gateway-usage', [
+        grouped('agents-codex', 'Codex, 7 days', '1M', 'agents'),
+        grouped('agents-claude', 'Claude, 7 days', '3M', 'agents'),
+        grouped('site-claude', 'Claude, 7 days', '5M', 'site'),
+      ])
+    );
+    expect(apps.map(a => [a.label, a.value])).toEqual([
+      ['site', 5e6],
+      ['agents', 4e6],
+    ]);
+    expect(apps[1].keys.map(k => k.label)).toEqual(['agents-claude', 'agents-codex']);
+    expect(apps[1].keys[0].group).toBe('Claude');
+  });
+  it('treats a row without group as its own app', () => {
+    const apps = gatewayApps(
+      panel('gateway-usage', [row('beta', 'Codex, 7 days', '1M'), row('alpha', 'Claude, 7 days', '2M')])
+    );
+    expect(apps.map(a => a.label)).toEqual(['alpha', 'beta']);
+    expect(apps.every(a => a.keys.length === 1)).toBe(true);
+  });
+  it('mixes rows with and without group', () => {
+    const apps = gatewayApps(
+      panel('gateway-usage', [
+        grouped('agents-claude', 'Claude, 7 days', '1M', 'agents'),
+        row('solo', 'Kimi, 7 days', '5M'),
+        grouped('agents-codex', 'Codex, 7 days', '1M', 'agents'),
+        grouped('blank', 'Codex, 7 days', '1', '  '),
+      ])
+    );
+    expect(apps.map(a => [a.label, a.keys.length])).toEqual([
+      ['solo', 1],
+      ['agents', 2],
+      ['blank', 1],
+    ]);
+  });
+  it('keeps zero-value rows and breaks ties by name', () => {
+    const apps = gatewayApps(
+      panel('gateway-usage', [
+        grouped('b-key', 'Kimi, 7 days', '0', 'b'),
+        grouped('a-key', 'Kimi, 7 days', '0', 'a'),
+      ])
+    );
+    expect(apps.map(a => a.label)).toEqual(['a', 'b']);
+    expect(apps[0].value).toBe(0);
+    expect(gatewayApps(null)).toEqual([]);
+  });
+  it('builds a two-ring sunburst whose circle is the total', () => {
+    const d = gatewaySunburst(
+      gatewayApps(
+        panel('gateway-usage', [
+          grouped('agents-claude', 'Claude, 7 days', '3M', 'agents'),
+          grouped('agents-codex', 'Codex, 7 days', '1M', 'agents'),
+        ])
+      )
+    );
+    expect(d.capacity).toBe(4e6);
+    expect(d.categories).toHaveLength(1);
+    expect(d.categories[0].children?.map(c => c.label)).toEqual(['agents-claude', 'agents-codex']);
   });
 });
 

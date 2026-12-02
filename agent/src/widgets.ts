@@ -33,6 +33,8 @@ export interface Row {
    * `state`, `at`, `resolvedAt`, `id` and `agent`.
    */
   meta?: Record<string, string>;
+  /** Optional. The group of the row, for example the app that owns a gateway key. */
+  group?: string;
 }
 
 export interface Series {

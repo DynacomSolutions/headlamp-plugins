@@ -34,6 +34,17 @@ class PanelTest {
     }
 
     @Test
+    fun rowGroupIsOptional() {
+        val model = AppJson.decodeFromString<PanelModel>(
+            """{"id":"gateway-usage","rows":[
+                {"label":"app-a-one","detail":"Claude","value":"3M","group":"app-a"},
+                {"label":"app-b","detail":"Codex","value":"1M"}]}"""
+        )
+        assertEquals("app-a", model.rows[0].group)
+        assertNull(model.rows[1].group)
+    }
+
+    @Test
     fun unknownStatusReadsAsUnknown() {
         val model = AppJson.decodeFromString<PanelModel>(fixture("panel-uptime.json"))
         assertEquals(PanelStatus.UNKNOWN, model.rows[2].status)

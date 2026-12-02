@@ -559,6 +559,10 @@ needed.
   fetches a logo from another host. A plain logo uses the text colour, so it reads on the dark kiosk and on
   the light theme. A name with no known provider shows no logo. The logos stay in the name column and never
   move the bars, the countdowns or the percentages.
+- **Gateway usage chart** (`ais.gateway`): a two-ring sunburst of the `gateway-usage` panel. The inner ring is
+  the app, the outer ring is the keys of that app. Each row of the panel is one key. The optional row field
+  `group` names its app, for example `agents` for the keys `agents-claude` and `agents-codex`. A row with no
+  `group` (an older console) is its own app with one key. Apps and keys sort by tokens, then by name.
 - **Links** go only to the dashboard tab whose id is the source id (for example `ais-console`). With no such
   tab a row has no link.
 - **Not available from the source**: the sessions are one total. The `agents` panel names a pool, not an
