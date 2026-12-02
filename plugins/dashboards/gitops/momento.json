@@ -1,0 +1,1420 @@
+{
+  "version": 3,
+  "title": "Momento",
+  "description": "Momento, the shared task tracker: queue and flow, leases, collisions, AI use, project memory, streams and health. Every panel reads metrics from the Momento scrape job. A series that the store gives to every replica uses the maximum across replicas. A counter that each process keeps uses the sum of the rates. Panels that need the stats API are not here: the age of the oldest ready issue, the top expiring principals, AI use against budget, open problems by scope and the target date of a milestone.",
+  "tabPosition": "left",
+  "tabRail": "compact",
+  "header": {
+    "sticky": false,
+    "show": "both",
+    "section": {
+      "id": "@header",
+      "title": "Header",
+      "showTitle": false,
+      "mode": "flow",
+      "height": 400,
+      "widgets": []
+    }
+  },
+  "footer": {
+    "sticky": false,
+    "show": "both",
+    "section": {
+      "id": "@footer",
+      "title": "Footer",
+      "showTitle": false,
+      "mode": "flow",
+      "height": 400,
+      "widgets": []
+    }
+  },
+  "refreshSeconds": 60,
+  "kioskShowFilters": false,
+  "fitHeight": false,
+  "filters": {
+    "namespaces": [],
+    "nodes": [],
+    "labelSelector": "",
+    "range": "24h"
+  },
+  "tabs": [
+    {
+      "id": "queue-and-flow",
+      "label": "Queue and flow",
+      "icon": "mdi:view-list-outline",
+      "sections": [
+        {
+          "id": "sec-1",
+          "title": "Queue",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "stat-1",
+              "type": "promql.stat",
+              "title": "Ready issues",
+              "config": {
+                "query": "sum(max by (project) (momento_ready_queue_depth{job=\"momento\"}))",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Ready",
+                "sparkline": true,
+                "thresholds": "",
+                "invert": false
+              },
+              "x": 0,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "stat-2",
+              "type": "promql.stat",
+              "title": "Issues at risk",
+              "config": {
+                "query": "sum(max by (project) (momento_issues_at_risk{job=\"momento\"}))",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "At risk",
+                "sparkline": true,
+                "thresholds": "1:warning",
+                "invert": false
+              },
+              "x": 3,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "stat-3",
+              "type": "promql.stat",
+              "title": "Moves to done",
+              "config": {
+                "query": "sum(increase(max by (project, from) (momento_transitions_total{job=\"momento\",to=\"done\"})[$range:$step]))",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Done in range",
+                "sparkline": false,
+                "thresholds": "",
+                "invert": false
+              },
+              "x": 6,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "breakdown-4",
+              "type": "promql.breakdown",
+              "title": "Issues by status",
+              "config": {
+                "query": "sum by (status) (max by (project, status) (momento_issues{job=\"momento\"}))",
+                "groupBy": "status",
+                "view": "donut",
+                "unit": "plain"
+              },
+              "x": 0,
+              "y": 4,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "breakdown-5",
+              "type": "promql.breakdown",
+              "title": "Ready issues by project",
+              "config": {
+                "query": "max by (project) (momento_ready_queue_depth{job=\"momento\"})",
+                "groupBy": "project",
+                "view": "bar",
+                "unit": "plain"
+              },
+              "x": 6,
+              "y": 4,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "timeseries-6",
+              "type": "promql.timeseries",
+              "title": "Moves to done per hour, by project",
+              "config": {
+                "queries": "# {{project}}\n3600 * sum by (project) (rate(max by (project, from) (momento_transitions_total{job=\"momento\",to=\"done\"})[$rate:$step]))",
+                "kind": "bar",
+                "unit": "plain",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 0,
+              "y": 13,
+              "w": 6,
+              "h": 9
+            }
+          ]
+        },
+        {
+          "id": "sec-2",
+          "title": "Lead and cycle time",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "timeseries-7",
+              "type": "promql.timeseries",
+              "title": "Lead time, rolling day",
+              "config": {
+                "queries": "# p50\nhistogram_quantile(0.5, sum by (le) (max by (project, le) (rate(momento_lead_time_seconds_bucket{job=\"momento\"}[1d]))))\n---\n# p90\nhistogram_quantile(0.9, sum by (le) (max by (project, le) (rate(momento_lead_time_seconds_bucket{job=\"momento\"}[1d]))))",
+                "kind": "line",
+                "unit": "seconds",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 0,
+              "y": 0,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "timeseries-8",
+              "type": "promql.timeseries",
+              "title": "Cycle time, rolling day",
+              "config": {
+                "queries": "# p50\nhistogram_quantile(0.5, sum by (le) (max by (project, le) (rate(momento_cycle_time_seconds_bucket{job=\"momento\"}[1d]))))\n---\n# p90\nhistogram_quantile(0.9, sum by (le) (max by (project, le) (rate(momento_cycle_time_seconds_bucket{job=\"momento\"}[1d]))))",
+                "kind": "line",
+                "unit": "seconds",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 6,
+              "y": 0,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "table-9",
+              "type": "promql.table",
+              "title": "Lead and cycle time by project, in range",
+              "config": {
+                "queries": "# Lead p50 | seconds\nhistogram_quantile(0.5, max by (project, le) (increase(momento_lead_time_seconds_bucket{job=\"momento\"}[$range])))\n---\n# Lead p90 | seconds\nhistogram_quantile(0.9, max by (project, le) (increase(momento_lead_time_seconds_bucket{job=\"momento\"}[$range])))\n---\n# Cycle p50 | seconds\nhistogram_quantile(0.5, max by (project, le) (increase(momento_cycle_time_seconds_bucket{job=\"momento\"}[$range])))\n---\n# Cycle p90 | seconds\nhistogram_quantile(0.9, max by (project, le) (increase(momento_cycle_time_seconds_bucket{job=\"momento\"}[$range])))",
+                "labels": "project",
+                "unit": "plain"
+              },
+              "x": 0,
+              "y": 9,
+              "w": 12,
+              "h": 9
+            }
+          ]
+        },
+        {
+          "id": "sec-3",
+          "title": "Progress and risk",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "table-10",
+              "type": "promql.table",
+              "title": "Projects",
+              "config": {
+                "queries": "# Progress | percent\nmax by (project) (momento_project_progress_percent{job=\"momento\"})\n---\n# Ready\nmax by (project) (momento_ready_queue_depth{job=\"momento\"})\n---\n# At risk\nmax by (project) (momento_issues_at_risk{job=\"momento\"})",
+                "labels": "project",
+                "unit": "plain"
+              },
+              "x": 0,
+              "y": 0,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "breakdown-11",
+              "type": "promql.breakdown",
+              "title": "Issues at risk by project",
+              "config": {
+                "query": "max by (project) (momento_issues_at_risk{job=\"momento\"}) > 0",
+                "groupBy": "project",
+                "view": "bar",
+                "unit": "plain"
+              },
+              "x": 6,
+              "y": 0,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "table-12",
+              "type": "promql.table",
+              "title": "Milestones",
+              "config": {
+                "queries": "# Slip, days\nmax by (milestone) (momento_milestone_slip_days{job=\"momento\"})\n---\n# Progress | percent\nmax by (milestone) (momento_milestone_progress_percent{job=\"momento\"})",
+                "labels": "milestone",
+                "unit": "plain"
+              },
+              "x": 0,
+              "y": 9,
+              "w": 12,
+              "h": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "leases",
+      "label": "Leases",
+      "icon": "mdi:timer-sand",
+      "sections": [
+        {
+          "id": "sec-4",
+          "title": "Leases",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "stat-13",
+              "type": "promql.stat",
+              "title": "Active leases",
+              "config": {
+                "query": "max(momento_leases_active{job=\"momento\"})",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Active",
+                "sparkline": true,
+                "thresholds": "",
+                "invert": false
+              },
+              "x": 0,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "stat-14",
+              "type": "promql.stat",
+              "title": "Lease expiries",
+              "config": {
+                "query": "sum(increase(max by (project) (momento_lease_expiries_total{job=\"momento\"})[$range:$step]))",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Expired in range",
+                "sparkline": false,
+                "thresholds": "",
+                "invert": false
+              },
+              "x": 3,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "stat-15",
+              "type": "promql.stat",
+              "title": "Claimed share",
+              "config": {
+                "query": "sum(increase(momento_claims_total{job=\"momento\",result=\"claimed\"}[$range])) / sum(increase(momento_claims_total{job=\"momento\"}[$range]))",
+                "unit": "ratio",
+                "reduce": "first",
+                "label": "Claimed share",
+                "sparkline": false,
+                "thresholds": "",
+                "invert": false
+              },
+              "x": 6,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "breakdown-16",
+              "type": "promql.breakdown",
+              "title": "Lease expiries by project, in range",
+              "config": {
+                "query": "increase(max by (project) (momento_lease_expiries_total{job=\"momento\"})[$range:$step])",
+                "groupBy": "project",
+                "view": "bar",
+                "unit": "plain"
+              },
+              "x": 9,
+              "y": 0,
+              "w": 3,
+              "h": 9
+            },
+            {
+              "id": "timeseries-17",
+              "type": "promql.timeseries",
+              "title": "Lease expiries per hour, by project",
+              "config": {
+                "queries": "# {{project}}\n3600 * rate(max by (project) (momento_lease_expiries_total{job=\"momento\"})[$rate:$step])",
+                "kind": "bar",
+                "unit": "plain",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 0,
+              "y": 9,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "timeseries-18",
+              "type": "promql.timeseries",
+              "title": "Claim attempts per minute, by result",
+              "config": {
+                "queries": "# {{result}}\n60 * sum by (result) (rate(momento_claims_total{job=\"momento\"}[$rate]))",
+                "kind": "stacked",
+                "unit": "plain",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 6,
+              "y": 9,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "breakdown-19",
+              "type": "promql.breakdown",
+              "title": "Claim attempts by result, in range",
+              "config": {
+                "query": "sum by (result) (increase(momento_claims_total{job=\"momento\"}[$range]))",
+                "groupBy": "result",
+                "view": "donut",
+                "unit": "plain"
+              },
+              "x": 0,
+              "y": 18,
+              "w": 6,
+              "h": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "collisions",
+      "label": "Collisions",
+      "icon": "mdi:source-merge",
+      "sections": [
+        {
+          "id": "sec-5",
+          "title": "Claim refusals",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "stat-20",
+              "type": "promql.stat",
+              "title": "Fence mismatch",
+              "config": {
+                "query": "sum(increase(momento_claim_refusals_total{job=\"momento\",reason=\"fence_mismatch\"}[$range])) or vector(0)",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Fence mismatch in range",
+                "sparkline": false,
+                "thresholds": "1:warning",
+                "invert": false
+              },
+              "x": 0,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "stat-21",
+              "type": "promql.stat",
+              "title": "Lease held",
+              "config": {
+                "query": "sum(increase(momento_claim_refusals_total{job=\"momento\",reason=\"lease_held\"}[$range])) or vector(0)",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Lease held in range",
+                "sparkline": false,
+                "thresholds": "1:warning",
+                "invert": false
+              },
+              "x": 3,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "stat-22",
+              "type": "promql.stat",
+              "title": "Duplicate pairs",
+              "config": {
+                "query": "max(momento_duplicate_active{job=\"momento\"})",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Active pairs",
+                "sparkline": true,
+                "thresholds": "1:serious",
+                "invert": false
+              },
+              "x": 6,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "stat-23",
+              "type": "promql.stat",
+              "title": "Duplicate starts",
+              "config": {
+                "query": "increase(max(momento_duplicate_starts_total{job=\"momento\"})[$range:$step])",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Starts in range",
+                "sparkline": false,
+                "thresholds": "",
+                "invert": false
+              },
+              "x": 9,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "timeseries-24",
+              "type": "promql.timeseries",
+              "title": "Claim refusals per minute, by reason",
+              "config": {
+                "queries": "# {{reason}}\n60 * sum by (reason) (rate(momento_claim_refusals_total{job=\"momento\"}[$rate]))",
+                "kind": "stacked",
+                "unit": "plain",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 0,
+              "y": 4,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "breakdown-25",
+              "type": "promql.breakdown",
+              "title": "Claim refusals by reason, in range",
+              "config": {
+                "query": "sum by (reason) (increase(momento_claim_refusals_total{job=\"momento\"}[$range]))",
+                "groupBy": "reason",
+                "view": "bar",
+                "unit": "plain"
+              },
+              "x": 6,
+              "y": 4,
+              "w": 6,
+              "h": 9
+            }
+          ]
+        },
+        {
+          "id": "sec-6",
+          "title": "Duplicates and problem intake",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "stat-26",
+              "type": "promql.stat",
+              "title": "Duplicate starts, 7 days",
+              "config": {
+                "query": "increase(max(momento_duplicate_starts_total{job=\"momento\"})[7d:1h])",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Starts in 7 days",
+                "sparkline": false,
+                "thresholds": "",
+                "invert": false
+              },
+              "x": 0,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "timeseries-27",
+              "type": "promql.timeseries",
+              "title": "Duplicate starts, rolling day",
+              "config": {
+                "queries": "# starts\nincrease(max(momento_duplicate_starts_total{job=\"momento\"})[1d:$step])",
+                "kind": "area",
+                "unit": "plain",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 3,
+              "y": 0,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "stat-28",
+              "type": "promql.stat",
+              "title": "Matched share",
+              "config": {
+                "query": "sum(increase(momento_problem_intake_total{job=\"momento\",result=\"matched\"}[$range])) / sum(increase(momento_problem_intake_total{job=\"momento\"}[$range]))",
+                "unit": "ratio",
+                "reduce": "first",
+                "label": "Matched share",
+                "sparkline": false,
+                "thresholds": "",
+                "invert": false
+              },
+              "x": 9,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "breakdown-29",
+              "type": "promql.breakdown",
+              "title": "Match method, in range",
+              "config": {
+                "query": "sum by (method) (increase(momento_problem_match_method_total{job=\"momento\"}[$range]))",
+                "groupBy": "method",
+                "view": "bar",
+                "unit": "plain"
+              },
+              "x": 0,
+              "y": 9,
+              "w": 3,
+              "h": 9
+            },
+            {
+              "id": "timeseries-30",
+              "type": "promql.timeseries",
+              "title": "Problem intake per minute, matched against created",
+              "config": {
+                "queries": "# {{result}}\n60 * sum by (result) (rate(momento_problem_intake_total{job=\"momento\"}[$rate]))",
+                "kind": "stacked",
+                "unit": "plain",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 3,
+              "y": 9,
+              "w": 6,
+              "h": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ai",
+      "label": "AI",
+      "icon": "mdi:robot-outline",
+      "sections": [
+        {
+          "id": "sec-7",
+          "title": "Totals",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "stat-31",
+              "type": "promql.stat",
+              "title": "AI cost",
+              "config": {
+                "query": "sum(increase(max by (project) (sum without (epic, model_class) (momento_ai_cost_micros_total{job=\"momento\"}))[$range:$step])) / 1e6",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Cost in range, USD",
+                "sparkline": false,
+                "thresholds": "",
+                "invert": false
+              },
+              "x": 0,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "stat-32",
+              "type": "promql.stat",
+              "title": "AI tokens",
+              "config": {
+                "query": "sum(increase(max by (project) (sum without (epic, model_class, direction) (momento_ai_tokens_total{job=\"momento\"}))[$range:$step]))",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Tokens in range",
+                "sparkline": false,
+                "thresholds": "",
+                "invert": false
+              },
+              "x": 3,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "stat-33",
+              "type": "promql.stat",
+              "title": "AI cost, all time",
+              "config": {
+                "query": "sum(max by (project) (sum without (epic, model_class) (momento_ai_cost_micros_total{job=\"momento\"}))) / 1e6",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Cost, USD",
+                "sparkline": true,
+                "thresholds": "",
+                "invert": false
+              },
+              "x": 6,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "stat-34",
+              "type": "promql.stat",
+              "title": "AI tokens, all time",
+              "config": {
+                "query": "sum(max by (project) (sum without (epic, model_class, direction) (momento_ai_tokens_total{job=\"momento\"})))",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Tokens",
+                "sparkline": true,
+                "thresholds": "",
+                "invert": false
+              },
+              "x": 9,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            }
+          ]
+        },
+        {
+          "id": "sec-8",
+          "title": "By project",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "timeseries-35",
+              "type": "promql.timeseries",
+              "title": "Cost per hour, by project, USD",
+              "config": {
+                "queries": "# {{project}}\n3600 * rate(max by (project) (sum without (epic, model_class) (momento_ai_cost_micros_total{job=\"momento\"}))[$rate:$step]) / 1e6",
+                "kind": "stacked",
+                "unit": "plain",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 0,
+              "y": 0,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "timeseries-36",
+              "type": "promql.timeseries",
+              "title": "Tokens per hour, by project",
+              "config": {
+                "queries": "# {{project}}\n3600 * rate(max by (project) (sum without (epic, model_class, direction) (momento_ai_tokens_total{job=\"momento\"}))[$rate:$step])",
+                "kind": "stacked",
+                "unit": "plain",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 6,
+              "y": 0,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "breakdown-37",
+              "type": "promql.breakdown",
+              "title": "Cost by project, in range, USD",
+              "config": {
+                "query": "increase(max by (project) (sum without (epic, model_class) (momento_ai_cost_micros_total{job=\"momento\"}))[$range:$step]) / 1e6",
+                "groupBy": "project",
+                "view": "bar",
+                "unit": "plain"
+              },
+              "x": 0,
+              "y": 9,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "breakdown-38",
+              "type": "promql.breakdown",
+              "title": "Tokens by project, in range",
+              "config": {
+                "query": "increase(max by (project) (sum without (epic, model_class, direction) (momento_ai_tokens_total{job=\"momento\"}))[$range:$step])",
+                "groupBy": "project",
+                "view": "bar",
+                "unit": "plain"
+              },
+              "x": 6,
+              "y": 9,
+              "w": 6,
+              "h": 9
+            }
+          ]
+        },
+        {
+          "id": "sec-9",
+          "title": "By epic",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "table-39",
+              "type": "promql.table",
+              "title": "Cost and tokens by project and epic, in range (other includes rolled-over past use)",
+              "config": {
+                "queries": "# Cost, USD\nsum by (project, epic) (increase(momento_ai_cost_micros_total{job=\"momento\"}[$range]) and on (instance) topk(1, sum without (project, epic, model_class, direction) (momento_ai_cost_micros_total{job=\"momento\"}))) / 1e6\n---\n# Input tokens\nsum by (project, epic) (increase(momento_ai_tokens_total{job=\"momento\",direction=\"input\"}[$range]) and on (instance) topk(1, sum without (project, epic, model_class, direction) (momento_ai_tokens_total{job=\"momento\"})))\n---\n# Output tokens\nsum by (project, epic) (increase(momento_ai_tokens_total{job=\"momento\",direction=\"output\"}[$range]) and on (instance) topk(1, sum without (project, epic, model_class, direction) (momento_ai_tokens_total{job=\"momento\"})))",
+                "labels": "project, epic",
+                "unit": "plain"
+              },
+              "x": 0,
+              "y": 0,
+              "w": 12,
+              "h": 12
+            }
+          ]
+        },
+        {
+          "id": "sec-10",
+          "title": "By model class and direction",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "breakdown-40",
+              "type": "promql.breakdown",
+              "title": "Cost by model class, in range, USD",
+              "config": {
+                "query": "sum by (model_class) (increase(max by (project, model_class) (sum without (epic) (momento_ai_cost_micros_total{job=\"momento\"}))[$range:$step])) / 1e6",
+                "groupBy": "model_class",
+                "view": "donut",
+                "unit": "plain"
+              },
+              "x": 0,
+              "y": 0,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "breakdown-41",
+              "type": "promql.breakdown",
+              "title": "Tokens by direction, in range",
+              "config": {
+                "query": "sum by (direction) (increase(max by (project, direction) (sum without (epic, model_class) (momento_ai_tokens_total{job=\"momento\"}))[$range:$step]))",
+                "groupBy": "direction",
+                "view": "donut",
+                "unit": "plain"
+              },
+              "x": 6,
+              "y": 0,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "timeseries-42",
+              "type": "promql.timeseries",
+              "title": "Tokens per hour, by model class and direction",
+              "config": {
+                "queries": "# {{model_class}} {{direction}}\n3600 * sum by (model_class, direction) (rate(max by (project, model_class, direction) (sum without (epic) (momento_ai_tokens_total{job=\"momento\"}))[$rate:$step]))",
+                "kind": "stacked",
+                "unit": "plain",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 0,
+              "y": 9,
+              "w": 12,
+              "h": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "memory",
+      "label": "Memory",
+      "icon": "mdi:brain",
+      "sections": [
+        {
+          "id": "sec-11",
+          "title": "Size against the limits",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "gauge-43",
+              "type": "promql.gauge",
+              "title": "Largest project, bytes",
+              "config": {
+                "query": "max(100 * max by (project) (momento_memory_bytes{job=\"momento\"}) / scalar(max(momento_memory_bytes_limit{job=\"momento\"})))",
+                "unit": "percent",
+                "reduce": "first",
+                "label": "Bytes, percent of limit",
+                "min": "0",
+                "max": "100",
+                "thresholds": "80:warning, 100:critical",
+                "invert": false
+              },
+              "x": 0,
+              "y": 0,
+              "w": 3,
+              "h": 6
+            },
+            {
+              "id": "gauge-44",
+              "type": "promql.gauge",
+              "title": "Largest project, files",
+              "config": {
+                "query": "max(100 * max by (project) (momento_memory_files{job=\"momento\"}) / scalar(max(momento_memory_files_limit{job=\"momento\"})))",
+                "unit": "percent",
+                "reduce": "first",
+                "label": "Files, percent of limit",
+                "min": "0",
+                "max": "100",
+                "thresholds": "80:warning, 100:critical",
+                "invert": false
+              },
+              "x": 3,
+              "y": 0,
+              "w": 3,
+              "h": 6
+            },
+            {
+              "id": "stat-45",
+              "type": "promql.stat",
+              "title": "Byte limit",
+              "config": {
+                "query": "max(momento_memory_bytes_limit{job=\"momento\"})",
+                "unit": "bytes",
+                "reduce": "first",
+                "label": "Bytes per project",
+                "sparkline": false,
+                "thresholds": "",
+                "invert": false
+              },
+              "x": 6,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "stat-46",
+              "type": "promql.stat",
+              "title": "File limit",
+              "config": {
+                "query": "max(momento_memory_files_limit{job=\"momento\"})",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Files per project",
+                "sparkline": false,
+                "thresholds": "",
+                "invert": false
+              },
+              "x": 9,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "table-47",
+              "type": "promql.table",
+              "title": "Memory by project",
+              "config": {
+                "queries": "# Files\nmax by (project) (momento_memory_files{job=\"momento\"})\n---\n# Files, percent of limit | percent\n100 * max by (project) (momento_memory_files{job=\"momento\"}) / scalar(max(momento_memory_files_limit{job=\"momento\"}))\n---\n# Bytes | bytes\nmax by (project) (momento_memory_bytes{job=\"momento\"})\n---\n# Bytes, percent of limit | percent\n100 * max by (project) (momento_memory_bytes{job=\"momento\"}) / scalar(max(momento_memory_bytes_limit{job=\"momento\"}))\n---\n# Revision bytes | bytes\nmax by (project) (momento_memory_revision_bytes{job=\"momento\"})",
+                "labels": "project",
+                "unit": "plain"
+              },
+              "x": 0,
+              "y": 6,
+              "w": 12,
+              "h": 9
+            },
+            {
+              "id": "timeseries-48",
+              "type": "promql.timeseries",
+              "title": "Largest project, percent of limit",
+              "config": {
+                "queries": "# bytes\nmax(100 * max by (project) (momento_memory_bytes{job=\"momento\"}) / scalar(max(momento_memory_bytes_limit{job=\"momento\"})))\n---\n# files\nmax(100 * max by (project) (momento_memory_files{job=\"momento\"}) / scalar(max(momento_memory_files_limit{job=\"momento\"})))",
+                "kind": "line",
+                "unit": "percent",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 0,
+              "y": 15,
+              "w": 12,
+              "h": 9
+            }
+          ]
+        },
+        {
+          "id": "sec-12",
+          "title": "Calls",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "timeseries-49",
+              "type": "promql.timeseries",
+              "title": "Calls per minute, by operation and result",
+              "config": {
+                "queries": "# {{op}} {{result}}\n60 * sum by (op, result) (rate(momento_memory_ops_total{job=\"momento\"}[$rate]))",
+                "kind": "stacked",
+                "unit": "plain",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 0,
+              "y": 0,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "breakdown-50",
+              "type": "promql.breakdown",
+              "title": "Calls by result, in range",
+              "config": {
+                "query": "sum by (result) (increase(momento_memory_ops_total{job=\"momento\"}[$range]))",
+                "groupBy": "result",
+                "view": "donut",
+                "unit": "plain"
+              },
+              "x": 6,
+              "y": 0,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "timeseries-51",
+              "type": "promql.timeseries",
+              "title": "Refusals per minute, by reason",
+              "config": {
+                "queries": "# {{reason}}\n60 * sum by (reason) (rate(momento_memory_refusals_total{job=\"momento\"}[$rate]))",
+                "kind": "stacked",
+                "unit": "plain",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 0,
+              "y": 9,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "breakdown-52",
+              "type": "promql.breakdown",
+              "title": "Refusals by reason, in range",
+              "config": {
+                "query": "sum by (reason) (increase(momento_memory_refusals_total{job=\"momento\"}[$range]))",
+                "groupBy": "reason",
+                "view": "bar",
+                "unit": "plain"
+              },
+              "x": 6,
+              "y": 9,
+              "w": 6,
+              "h": 9
+            }
+          ]
+        },
+        {
+          "id": "sec-13",
+          "title": "Conflicts and sync",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "stat-53",
+              "type": "promql.stat",
+              "title": "Open conflicts",
+              "config": {
+                "query": "sum(max by (project) (momento_memory_conflicts_open{job=\"momento\"}))",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Files with a conflict",
+                "sparkline": true,
+                "thresholds": "1:warning",
+                "invert": false
+              },
+              "x": 0,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "table-54",
+              "type": "promql.table",
+              "title": "Projects with an open conflict",
+              "config": {
+                "queries": "# Open conflicts\nmax by (project) (momento_memory_conflicts_open{job=\"momento\"}) > 0",
+                "labels": "project",
+                "unit": "plain"
+              },
+              "x": 3,
+              "y": 0,
+              "w": 3,
+              "h": 9
+            },
+            {
+              "id": "timeseries-55",
+              "type": "promql.timeseries",
+              "title": "Sync runs per minute, by result",
+              "config": {
+                "queries": "# {{result}}\n60 * sum by (result) (rate(momento_memory_client_runs_total{job=\"momento\"}[$rate]))",
+                "kind": "stacked",
+                "unit": "plain",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 6,
+              "y": 0,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "table-56",
+              "type": "promql.table",
+              "title": "Age of the last good sync, by principal",
+              "config": {
+                "queries": "# Age | seconds\ntime() - max by (principal) (momento_memory_client_last_success_timestamp{job=\"momento\"})",
+                "labels": "principal",
+                "unit": "plain"
+              },
+              "x": 0,
+              "y": 9,
+              "w": 6,
+              "h": 9
+            }
+          ]
+        },
+        {
+          "id": "sec-14",
+          "title": "Pruning",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "stat-57",
+              "type": "promql.stat",
+              "title": "Pruning enabled",
+              "config": {
+                "query": "max(momento_memory_pruning_enabled{job=\"momento\"})",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Enabled (1 yes, 0 no)",
+                "sparkline": false,
+                "thresholds": "0:warning",
+                "invert": true
+              },
+              "x": 0,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "stat-58",
+              "type": "promql.stat",
+              "title": "Revision bytes",
+              "config": {
+                "query": "sum(max by (project) (momento_memory_revision_bytes{job=\"momento\"}))",
+                "unit": "bytes",
+                "reduce": "first",
+                "label": "Revision content",
+                "sparkline": true,
+                "thresholds": "",
+                "invert": false
+              },
+              "x": 3,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "stat-59",
+              "type": "promql.stat",
+              "title": "Prune errors",
+              "config": {
+                "query": "sum(increase(momento_memory_prune_errors_total{job=\"momento\"}[$range])) or vector(0)",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Failed passes in range",
+                "sparkline": false,
+                "thresholds": "1:warning",
+                "invert": false
+              },
+              "x": 6,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "timeseries-60",
+              "type": "promql.timeseries",
+              "title": "Revisions pruned per hour, by action",
+              "config": {
+                "queries": "# {{action}}\n3600 * sum by (action) (rate(momento_memory_revisions_pruned_total{job=\"momento\"}[$rate]))",
+                "kind": "bar",
+                "unit": "plain",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 0,
+              "y": 4,
+              "w": 6,
+              "h": 9
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "streams-and-health",
+      "label": "Streams and health",
+      "icon": "mdi:heart-pulse",
+      "sections": [
+        {
+          "id": "sec-15",
+          "title": "Event streams",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "stat-61",
+              "type": "promql.stat",
+              "title": "Open event streams",
+              "config": {
+                "query": "sum(momento_event_streams_open{job=\"momento\"})",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Open",
+                "sparkline": true,
+                "thresholds": "",
+                "invert": false
+              },
+              "x": 0,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "stat-62",
+              "type": "promql.stat",
+              "title": "Refused event streams",
+              "config": {
+                "query": "sum(increase(momento_event_stream_refusals_total{job=\"momento\"}[$range])) or vector(0)",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Refused in range",
+                "sparkline": false,
+                "thresholds": "1:warning",
+                "invert": false
+              },
+              "x": 3,
+              "y": 0,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "timeseries-63",
+              "type": "promql.timeseries",
+              "title": "Refused event streams per minute, by scope",
+              "config": {
+                "queries": "# {{scope}}\n60 * sum by (scope) (rate(momento_event_stream_refusals_total{job=\"momento\"}[$rate]))",
+                "kind": "bar",
+                "unit": "plain",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 6,
+              "y": 0,
+              "w": 6,
+              "h": 9
+            }
+          ]
+        },
+        {
+          "id": "sec-16",
+          "title": "HTTP and MCP",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "timeseries-64",
+              "type": "promql.timeseries",
+              "title": "HTTP p90 latency, by route",
+              "config": {
+                "queries": "# {{route}}\nhistogram_quantile(0.9, sum by (route, le) (rate(momento_http_requests_seconds_bucket{job=\"momento\"}[$rate])))",
+                "kind": "line",
+                "unit": "seconds",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 0,
+              "y": 0,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "table-65",
+              "type": "promql.table",
+              "title": "HTTP by route, in range",
+              "config": {
+                "queries": "# p90 | seconds\nhistogram_quantile(0.9, sum by (route, le) (increase(momento_http_requests_seconds_bucket{job=\"momento\"}[$range])))\n---\n# Requests\nsum by (route) (increase(momento_http_requests_seconds_count{job=\"momento\"}[$range]))\n---\n# Server errors | ratio\n(sum by (route) (increase(momento_http_requests_seconds_count{job=\"momento\",code=~\"5..\"}[$range])) or 0 * sum by (route) (increase(momento_http_requests_seconds_count{job=\"momento\"}[$range]))) / sum by (route) (increase(momento_http_requests_seconds_count{job=\"momento\"}[$range]))",
+                "labels": "route",
+                "unit": "plain"
+              },
+              "x": 6,
+              "y": 0,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "table-66",
+              "type": "promql.table",
+              "title": "MCP calls by tool, in range",
+              "config": {
+                "queries": "# Calls\nsum by (tool) (increase(momento_mcp_tool_calls_total{job=\"momento\"}[$range]))\n---\n# Error share | ratio\n(sum by (tool) (increase(momento_mcp_tool_calls_total{job=\"momento\",result!=\"ok\"}[$range])) or 0 * sum by (tool) (increase(momento_mcp_tool_calls_total{job=\"momento\"}[$range]))) / sum by (tool) (increase(momento_mcp_tool_calls_total{job=\"momento\"}[$range]))",
+                "labels": "tool",
+                "unit": "plain"
+              },
+              "x": 0,
+              "y": 9,
+              "w": 6,
+              "h": 9
+            },
+            {
+              "id": "timeseries-67",
+              "type": "promql.timeseries",
+              "title": "MCP error share",
+              "config": {
+                "queries": "# errors\n(sum(rate(momento_mcp_tool_calls_total{job=\"momento\",result!=\"ok\"}[$rate])) or vector(0)) / sum(rate(momento_mcp_tool_calls_total{job=\"momento\"}[$rate]))",
+                "kind": "line",
+                "unit": "ratio",
+                "yMin": "",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 6,
+              "y": 9,
+              "w": 6,
+              "h": 9
+            }
+          ]
+        },
+        {
+          "id": "sec-17",
+          "title": "Process and queues",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "gauge-68",
+              "type": "promql.gauge",
+              "title": "Process memory",
+              "config": {
+                "query": "max(process_resident_memory_bytes{job=\"momento\"})",
+                "unit": "bytes",
+                "reduce": "first",
+                "label": "Resident memory",
+                "min": "0",
+                "max": "268435456",
+                "thresholds": "214748365:warning, 255013683:critical",
+                "invert": false
+              },
+              "x": 0,
+              "y": 0,
+              "w": 3,
+              "h": 6
+            },
+            {
+              "id": "timeseries-69",
+              "type": "promql.timeseries",
+              "title": "Process memory against the 256 MiB limit",
+              "config": {
+                "queries": "# resident\nmax(process_resident_memory_bytes{job=\"momento\"})\n---\n# limit\n0 * max(process_resident_memory_bytes{job=\"momento\"}) + 268435456",
+                "kind": "line",
+                "unit": "bytes",
+                "yMin": "0",
+                "yMax": "",
+                "legend": true
+              },
+              "x": 3,
+              "y": 0,
+              "w": 9,
+              "h": 9
+            },
+            {
+              "id": "stat-70",
+              "type": "promql.stat",
+              "title": "Open dead letters",
+              "config": {
+                "query": "sum(max by (queue) (momento_dead_letters_open{job=\"momento\"}))",
+                "unit": "plain",
+                "reduce": "first",
+                "label": "Open",
+                "sparkline": true,
+                "thresholds": "1:serious",
+                "invert": false
+              },
+              "x": 0,
+              "y": 9,
+              "w": 3,
+              "h": 4
+            },
+            {
+              "id": "table-71",
+              "type": "promql.table",
+              "title": "Open dead letters by queue",
+              "config": {
+                "queries": "# Open\nmax by (queue) (momento_dead_letters_open{job=\"momento\"})",
+                "labels": "queue",
+                "unit": "plain"
+              },
+              "x": 3,
+              "y": 9,
+              "w": 6,
+              "h": 9
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "views": []
+}
