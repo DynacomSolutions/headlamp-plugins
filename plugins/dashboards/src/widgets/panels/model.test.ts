@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isEmptyPanel,
   mayFetch,
+  parseMeta,
   parsePanel,
   parsePanelList,
   ringToSunburst,
@@ -307,5 +308,24 @@ describe('mayFetch', () => {
     expect(mayFetch(1000, 30_000, 60)).toBe(false);
     expect(mayFetch(1000, 61_000, 60)).toBe(true);
     expect(mayFetch(1000, 1001, 0)).toBe(true);
+  });
+});
+
+describe('parseMeta', () => {
+  it('keeps string and boolean values as strings and drops other types', () => {
+    expect(
+      parseMeta({
+        pool: 'team',
+        active: true,
+        allowed: false,
+        count: 3,
+        extra: null,
+        nested: { a: 1 },
+      })
+    ).toEqual({
+      pool: 'team',
+      active: 'true',
+      allowed: 'false',
+    });
   });
 });

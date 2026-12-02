@@ -211,9 +211,18 @@ const wrap = (ui: React.ReactNode, tabs: string[] = ['overview', 'ais-console'])
     </ThemeProvider>
   </MemoryRouter>
 );
-const view = (editing = false, tabs?: string[]) =>
+const view = (editing = false, tabs?: string[], minimisePools = false) =>
   render(
-    wrap(<AisView model={model()} sourceId="ais-console" kiosk={false} editing={editing} />, tabs)
+    wrap(
+      <AisView
+        model={model()}
+        sourceId="ais-console"
+        kiosk={false}
+        editing={editing}
+        minimisePools={minimisePools}
+      />,
+      tabs
+    )
   ).container;
 
 describe('AisView', () => {
@@ -626,6 +635,7 @@ describe('AisView with the member that the gateway serves', () => {
           kiosk={false}
           editing={false}
           view={mode}
+          minimisePools={false}
         />
       )
     ).container;
@@ -684,8 +694,17 @@ const viewAt = (width: number) =>
   withWidth(
     width,
     () =>
-      render(wrap(<AisView model={model()} sourceId="ais-console" kiosk={false} editing={false} />))
-        .container
+      render(
+        wrap(
+          <AisView
+            model={model()}
+            sourceId="ais-console"
+            kiosk={false}
+            editing={false}
+            minimisePools={false}
+          />
+        )
+      ).container
   );
 
 describe('isStacked', () => {
@@ -712,12 +731,16 @@ describe('AisView stacked (narrow widget)', () => {
     const list = c.querySelector('[data-ais-list]') as HTMLElement;
     expect(list.getAttribute('data-columns')).toBe('1');
     const keys = Array.from(list.children).map(
-      e => e.getAttribute('data-ais-group') ?? e.getAttribute('data-ais-row')
+      e =>
+        e.getAttribute('data-ais-group') ??
+        e.getAttribute('data-pool-provider') ??
+        e.getAttribute('data-ais-row')
     );
     const pool = keys.findIndex(k => k !== null && model().groups[0].key === k);
     expect(pool).toBe(0);
+    expect(keys[1]).toBe('pool:pool-one:anthropic');
     const members = model().groups[0].members;
-    expect(keys.slice(1, 1 + members.length)).toEqual(members.map(m => m.key));
+    expect(keys.slice(2, 2 + members.length)).toEqual(members.map(m => m.key));
   });
 
   it('draws every identity and every group, with no "+N more" line and no Other group', () => {
@@ -1030,5 +1053,275 @@ describe('reset countdown', () => {
     expect(clearSpy).toHaveBeenCalled();
     setSpy.mockRestore();
     clearSpy.mockRestore();
+  });
+});
+
+describe('multi-provider pools and minimised overview', () => {
+  const multiModel = () =>
+    joinAis({
+      limits: parsePanel({
+        version: 1,
+        id: 'limits',
+        title: 'Limits',
+        status: 'ok',
+        summary: '',
+        stats: [],
+        rows: [
+          lim('Anthropic / claude-a', 'Weekly', 0.6),
+          lim('Anthropic / claude-b', 'Weekly', 0.2),
+          lim('OpenAI / codex-a', 'Weekly', 0.85, 'warn'),
+          lim('Google / gem-a', 'Weekly', 0.3),
+          lim('SubQ / sub-a', 'Weekly', 0.1),
+          lim('Kimi / solo', 'Weekly', 0.4),
+        ],
+      }),
+      pools: parsePanel({
+        version: 1,
+        id: 'pools',
+        title: 'Pools',
+        status: 'ok',
+        summary: '',
+        stats: [{ label: 'Pools', value: '1', status: 'ok' }],
+        rows: [
+          {
+            label: 'team / Claude / claude-a',
+            detail: 'Active, weekly',
+            value: '60%',
+            fraction: 0.6,
+            status: 'ok',
+            meta: {
+              pool: 'team',
+              provider: 'claude',
+              tool: 'claude',
+              identity: 'claude-a',
+              active: true,
+              allowed: true,
+            },
+          },
+          {
+            label: 'team / Claude / claude-b',
+            detail: 'Not allowed, weekly',
+            value: '20%',
+            fraction: 0.2,
+            status: 'ok',
+            meta: {
+              pool: 'team',
+              provider: 'claude',
+              tool: 'claude',
+              identity: 'claude-b',
+              active: false,
+              allowed: false,
+            },
+          },
+          {
+            label: 'team / Codex / codex-a',
+            detail: 'Active, weekly',
+            value: '85%',
+            fraction: 0.85,
+            status: 'warn',
+            meta: {
+              pool: 'team',
+              provider: 'codex',
+              tool: 'codex',
+              identity: 'codex-a',
+              active: true,
+              allowed: true,
+            },
+          },
+          {
+            label: 'team / Google One AI / gem-a',
+            detail: 'Active, weekly',
+            value: '30%',
+            fraction: 0.3,
+            status: 'ok',
+            meta: {
+              pool: 'team',
+              provider: 'google-one-ai',
+              tool: 'gemini',
+              identity: 'gem-a',
+              active: true,
+              allowed: true,
+            },
+          },
+          {
+            label: 'team / SubQ / sub-a',
+            detail: 'Active, weekly',
+            value: '10%',
+            fraction: 0.1,
+            status: 'ok',
+            meta: {
+              pool: 'team',
+              provider: 'subq',
+              tool: 'subq',
+              identity: 'sub-a',
+              active: true,
+              allowed: true,
+            },
+          },
+        ],
+      }),
+    });
+
+  it('starts pools open with providers collapsed by default in Overview mode', () => {
+    const c = render(
+      wrap(<AisView model={multiModel()} sourceId="ais-console" kiosk={false} editing={false} />)
+    ).container;
+    const pool = c.querySelector('[data-ais-row="pool:team"]') as HTMLElement;
+    expect(pool).not.toBeNull();
+    expect(pool.querySelector('[data-pool-sub]')?.textContent).toBe('4 providers, 5 members');
+    expect(pool.querySelector('[data-pool-toggle]')?.getAttribute('aria-expanded')).toBe('true');
+
+    // All four provider rows are shown, collapsed, with their icons (none for SubQ) and bars.
+    const providers = Array.from(c.querySelectorAll('[data-pool-provider]'));
+    expect(providers.map(p => p.getAttribute('data-pool-provider'))).toEqual([
+      'pool:team:anthropic',
+      'pool:team:openai',
+      'pool:team:google',
+      'pool:team:subq',
+    ]);
+    for (const p of providers) {
+      expect(p.querySelector('[data-provider-toggle]')?.getAttribute('aria-expanded')).toBe('false');
+      expect(p.querySelectorAll('[data-lane]').length).toBeGreaterThan(0);
+    }
+    expect(
+      c.querySelector('[data-pool-provider="pool:team:anthropic"] [data-provider-icon]')?.getAttribute(
+        'data-provider-icon'
+      )
+    ).toBe('claude');
+    expect(
+      c.querySelector('[data-pool-provider="pool:team:openai"] [data-provider-icon]')?.getAttribute(
+        'data-provider-icon'
+      )
+    ).toBe('openai');
+    expect(
+      c.querySelector('[data-pool-provider="pool:team:google"] [data-provider-icon]')?.getAttribute(
+        'data-provider-icon'
+      )
+    ).toBe('google');
+    expect(c.querySelector('[data-pool-provider="pool:team:subq"] [data-provider-icon]')).toBeNull();
+
+    // Individual pool members are NOT rendered until a provider is clicked.
+    expect(c.querySelector('[data-ais-row="anthropic/claudea"]')).toBeNull();
+    expect(c.querySelector('[data-ais-row="openai/codexa"]')).toBeNull();
+    // Standalone provider group stays visible.
+    expect(c.querySelector('[data-ais-row="kimi/solo"]')).not.toBeNull();
+
+    // Clicking Claude expands only Claude's accounts, including the Not allowed indicator.
+    fireEvent.click(
+      c.querySelector('[data-pool-provider="pool:team:anthropic"] [data-provider-toggle]') as Element
+    );
+    expect(c.querySelector('[data-ais-row="anthropic/claudea"]')).not.toBeNull();
+    const blocked = c.querySelector('[data-ais-row="anthropic/claudeb"]') as HTMLElement;
+    expect(blocked).not.toBeNull();
+    expect(blocked.hasAttribute('data-not-allowed')).toBe(true);
+    expect(blocked.querySelector('[data-not-allowed-mark]')?.getAttribute('aria-label')).toBe(
+      'Not allowed'
+    );
+    expect(c.querySelector('[data-ais-row="openai/codexa"]')).toBeNull();
+  });
+
+  it('starts every provider expanded in Console mode', () => {
+    const c = render(
+      wrap(
+        <AisView
+          model={multiModel()}
+          sourceId="ais-console"
+          kiosk={false}
+          editing={false}
+          view="console"
+        />
+      )
+    ).container;
+    const toggles = Array.from(c.querySelectorAll('[data-provider-toggle]'));
+    expect(toggles).toHaveLength(4);
+    expect(toggles.every(t => t.getAttribute('aria-expanded') === 'true')).toBe(true);
+    expect(c.querySelector('[data-ais-row="anthropic/claudea"]')).not.toBeNull();
+    expect(c.querySelector('[data-ais-row="anthropic/claudeb"]')).not.toBeNull();
+    expect(c.querySelector('[data-ais-row="openai/codexa"]')).not.toBeNull();
+    expect(c.querySelector('[data-ais-row="google/gema"]')).not.toBeNull();
+    expect(c.querySelector('[data-ais-row="subq/suba"]')).not.toBeNull();
+  });
+
+  it('resets provider fold overrides when minimisePools changes', () => {
+    const m = multiModel();
+    const { container, rerender } = render(
+      wrap(
+        <AisView
+          model={m}
+          sourceId="ais-console"
+          kiosk={false}
+          editing={false}
+          minimisePools
+        />
+      )
+    );
+    // Expand Claude while minimised.
+    fireEvent.click(
+      container.querySelector(
+        '[data-pool-provider="pool:team:anthropic"] [data-provider-toggle]'
+      ) as Element
+    );
+    expect(container.querySelector('[data-ais-row="anthropic/claudea"]')).not.toBeNull();
+
+    // Switch to expanded mode: override resets, so Claude stays expanded (default for false).
+    rerender(
+      wrap(
+        <AisView
+          model={m}
+          sourceId="ais-console"
+          kiosk={false}
+          editing={false}
+          minimisePools={false}
+        />
+      )
+    );
+    expect(container.querySelector('[data-ais-row="anthropic/claudea"]')).not.toBeNull();
+
+    // Switch back to minimised: all providers start collapsed again.
+    rerender(
+      wrap(
+        <AisView
+          model={m}
+          sourceId="ais-console"
+          kiosk={false}
+          editing={false}
+          minimisePools
+        />
+      )
+    );
+    expect(container.querySelector('[data-ais-row="anthropic/claudea"]')).toBeNull();
+  });
+
+  it('aligns pool, provider, member and standalone lines on the same grid columns', () => {
+    const m = multiModel();
+    for (const width of [420, 1200]) {
+      cleanup();
+      const c = withWidth(
+        width,
+        () =>
+          render(
+            wrap(
+              <AisView
+                model={m}
+                sourceId="ais-console"
+                kiosk={false}
+                editing={false}
+                minimisePools={false}
+              />
+            )
+          ).container
+      );
+      const lines = Array.from(c.querySelectorAll('[data-line]')) as HTMLElement[];
+      expect(lines.length).toBeGreaterThanOrEqual(11);
+      const firstCol = (el: HTMLElement) => getComputedStyle(el).gridTemplateColumns.split(' ')[0];
+      expect(new Set(lines.map(firstCol)).size).toBe(1);
+      expect(new Set(lines.map(el => getComputedStyle(el).paddingLeft)).size).toBe(1);
+      expect(new Set(lines.map(el => getComputedStyle(el).paddingRight)).size).toBe(1);
+      // Pool and provider rows span all columns in multi-column layouts.
+      const poolRow = c.querySelector('[data-ais-row="pool:team"]') as HTMLElement;
+      const provRow = c.querySelector('[data-pool-provider="pool:team:anthropic"]') as HTMLElement;
+      expect(getComputedStyle(poolRow).gridColumn).toMatch(/^1\s*\/\s*-1$/);
+      expect(getComputedStyle(provRow).gridColumn).toMatch(/^1\s*\/\s*-1$/);
+    }
   });
 });

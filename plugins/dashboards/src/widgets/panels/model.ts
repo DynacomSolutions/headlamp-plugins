@@ -89,7 +89,8 @@ export interface PanelRow {
   instances?: PanelRowInstance[];
   /**
    * An optional v1 extension: named text fields for a widget that joins several panels (the alerts
-   * and incidents widget). Only string values are kept, a bad entry is dropped, never the row.
+   * and incidents widget, or the AIS pools panel). String and boolean values are kept (booleans as
+   * "true" or "false"); a bad entry is dropped, never the row.
    */
   meta?: Record<string, string>;
   /** The pool, identity and accounts of an agent row. Absent from an older source. */
@@ -365,13 +366,15 @@ const META_KEY = /^[a-z][A-Za-z0-9_]{0,23}$/;
 const META_MAX_KEYS = 16;
 const META_MAX_VALUE = 240;
 
-/** The meta fields of a row: string values under safe keys, in a limited number and length. */
+/** The meta fields of a row: string and boolean values under safe keys, in a limited number and length. */
 export function parseMeta(raw: unknown): Record<string, string> | undefined {
   if (!isObject(raw)) return undefined;
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw)) {
     if (Object.keys(out).length >= META_MAX_KEYS) break;
-    if (META_KEY.test(k) && typeof v === 'string') out[k] = v.slice(0, META_MAX_VALUE);
+    if (!META_KEY.test(k)) continue;
+    if (typeof v === 'string') out[k] = v.slice(0, META_MAX_VALUE);
+    else if (typeof v === 'boolean') out[k] = v ? 'true' : 'false';
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }

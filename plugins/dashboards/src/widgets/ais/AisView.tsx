@@ -35,8 +35,8 @@ import { STATUS_WORD, StatusMark } from '../panels/StatusMark';
 import { useTokens } from '../panels/tokens';
 import { useElementSize } from '../promql/useElementSize';
 import { COUNTDOWN_PAST, COUNTDOWN_TICK_MS, formatCountdown } from './countdown';
-import type { AisGroup, AisIdentity, AisJoint, AisModel } from './join';
-import { PROVIDER_ICON_SIZE,ProviderIcon } from './providerIcon';
+import type { AisGroup, AisIdentity, AisJoint, AisModel, AisPoolProvider } from './join';
+import { ProviderIcon } from './providerIcon';
 
 /** A widget at least this wide draws the status key. A row at least WIDE_ROW wide draws wide columns. */
 export const WIDE_WIDTH = 640;
@@ -59,8 +59,9 @@ const TRACK_MIN = 24;
 export const nameColumn = (wideRow: boolean): number => (wideRow ? 250 : 186);
 /** The indent of a pool member inside the name column, with its rail, in px. */
 const MEMBER_INDENT = 12;
-/** The height of an identity line and of the pool line, in px. */
+/** The height of an identity line, a pool provider line and the pool line, in px. */
 export const LINE_HEIGHT = 24;
+export const PROVIDER_LINE_HEIGHT = 36;
 export const POOL_LINE_HEIGHT = 42;
 const GROUP_HEIGHT = 27;
 /** The most px of one bar, and of one lane (the bar and its countdown text) in a line. */
@@ -97,11 +98,12 @@ export function formatReset(raw: string): string {
 export function lineDetails(
   identity: AisIdentity,
   windows: ReadonlyArray<string>,
-  joint?: AisJoint
+  joint?: AisJoint,
+  heading?: string
 ): string[] {
   const out: string[] = [];
   if (joint) {
-    out.push(`${identity.name}: ${poolTotalText(joint.members)}`);
+    out.push(heading ?? `${identity.name}: ${poolTotalText(joint.members)}`);
     if (joint.reporting < joint.members)
       out.push(`${joint.reporting} of ${joint.members} members report`);
     for (const l of joint.limits) {
@@ -119,6 +121,7 @@ export function lineDetails(
   }
   out.push(`${identity.provider} / ${identity.name}`);
   if (identity.login) out.push(`Login: ${identity.login.word}`);
+  if (identity.allowed === false) out.push('Pool role: Not allowed');
   for (const name of windows) {
     const l = identity.limits.find(x => x.name === name && x.fraction !== undefined);
     out.push(
@@ -303,7 +306,8 @@ function laneNames(
 
 /**
  * One thin line: the name (with a login icon and the marks) and the stacked bars, each with its
- * countdown and its percentage. The pool line is the same grid with a second text row under the name.
+ * countdown and its percentage. The pool line and provider line share the same grid with a second
+ * text row under the name.
  */
 function IdentityLine(props: {
   identity: AisIdentity;
@@ -322,25 +326,48 @@ function IdentityLine(props: {
     open: boolean;
     onToggle: () => void;
   };
-  /** A member of a pool: drawn one step in. */
-  indent?: boolean;
+  /** A provider line under a pool: the provider logo, its joint usage and a toggle in front. */
+  poolProvider?: {
+    provider: AisPoolProvider;
+    poolTitle: string;
+    sub: string;
+    open: boolean;
+    onToggle: () => void;
+  };
+  /** Indent steps inside the name column: 0 (top), 1 (provider under pool), 2 (member under provider). */
+  indent?: 0 | 1 | 2;
 }): JSX.Element {
-  const { identity, windows, colours, now, link, editing, wide, pool, indent } = props;
+  const { identity, windows, colours, now, link, editing, wide, pool, poolProvider, indent } =
+    props;
   const tk = useTokens();
-  const height = pool ? POOL_LINE_HEIGHT : LINE_HEIGHT;
+  const isJoint = pool !== undefined || poolProvider !== undefined;
+  const joint = pool?.joint ?? poolProvider?.provider.joint;
+  const height = pool ? POOL_LINE_HEIGHT : poolProvider ? PROVIDER_LINE_HEIGHT : LINE_HEIGHT;
+  const indentLevel = indent ?? (poolProvider ? 1 : 0);
   const laneTrack = tk.mode === 'dark' ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.07)';
   const login = identity.login;
-  const loginProblem = !pool && (login?.status === 'warn' || login?.status === 'crit');
-  const details = lineDetails(identity, windows, pool?.joint);
+  const loginProblem = !isJoint && (login?.status === 'warn' || login?.status === 'crit');
+  const notAllowed = !isJoint && identity.allowed === false;
+  const heading = poolProvider
+    ? `${poolProvider.poolTitle} / ${poolProvider.provider.title}: ${poolProvider.sub}`
+    : undefined;
+  const details = lineDetails(identity, windows, joint, heading);
   const hasData = windows.some(w =>
     identity.limits.some(l => l.name === w && l.fraction !== undefined)
   );
   // The lanes fill the height of the line, so the line never grows. A lane holds one bar, its
   // countdown and its percentage.
   const lane = Math.max(1, Math.min(LANE_MAX, Math.floor(height / Math.max(1, windows.length))));
-  const barHeight = Math.max(1, Math.min(pool ? 5 : BAR_MAX, lane - 2));
+  const barHeight = Math.max(1, Math.min(isJoint ? 5 : BAR_MAX, lane - 2));
   const name = (
-    <Box component="span" sx={{ fontSize: pool ? 14 : 13, fontWeight: pool ? 600 : undefined }}>
+    <Box
+      component="span"
+      sx={{
+        fontSize: pool ? 14 : 13,
+        fontWeight: isJoint ? 600 : undefined,
+        color: notAllowed ? tk.mut : undefined,
+      }}
+    >
       {identity.name}
     </Box>
   );
@@ -357,11 +384,13 @@ function IdentityLine(props: {
       }
     >
       <Box
-        data-ais-row={identity.key}
+        data-ais-row={poolProvider ? undefined : identity.key}
+        data-pool-provider={poolProvider ? poolProvider.provider.key : undefined}
         data-row-status={identity.status}
         data-line
         data-active={identity.active ? '' : undefined}
         data-serving={identity.serving ? '' : undefined}
+        data-not-allowed={notAllowed ? '' : undefined}
         sx={{
           display: 'grid',
           gridTemplateColumns: `${nameColumn(wide)}px minmax(${
@@ -374,7 +403,8 @@ function IdentityLine(props: {
           minWidth: 0,
           pl: 1.5,
           pr: 1.5,
-          ...(pool ? { gridColumn: '1 / -1' } : {}),
+          ...(isJoint ? { gridColumn: '1 / -1' } : {}),
+          opacity: notAllowed ? 0.72 : undefined,
           bgcolor: loginProblem && login ? tk.fill[login.status] : 'transparent',
           boxShadow: pool ? `inset 0 -1px 0 ${tk.line2}` : `inset 0 -1px 0 ${tk.line}`,
         }}
@@ -384,16 +414,16 @@ function IdentityLine(props: {
           sx={{
             minWidth: 0,
             lineHeight: 1.15,
-            // The indent of a member and its rail stay inside the name column, so the bars of
-            // every line start at the same x.
-            ...(indent
+            // The indent of a provider or member and its rail stay inside the name column, so the
+            // bars of every line start at the same x.
+            ...(indentLevel > 0
               ? {
                   alignSelf: 'stretch',
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'center',
-                  ml: `${MEMBER_INDENT}px`,
-                  pl: '10px',
+                  ml: `${MEMBER_INDENT * indentLevel}px`,
+                  pl: indentLevel === 1 ? '8px' : '10px',
                   borderLeft: `2px solid ${tk.line2}`,
                 }
               : {}),
@@ -410,6 +440,22 @@ function IdentityLine(props: {
               >
                 {pool.open ? '▾' : '▸'}
               </ButtonBase>
+            )}
+            {poolProvider && (
+              <>
+                <ButtonBase
+                  data-provider-toggle
+                  aria-expanded={poolProvider.open}
+                  aria-label={`${poolProvider.open ? 'Fold' : 'Expand'} ${
+                    poolProvider.provider.title
+                  } in ${poolProvider.poolTitle}`}
+                  onClick={poolProvider.onToggle}
+                  sx={{ flex: 'none', fontSize: 12, width: 16, height: 16, color: tk.fg2 }}
+                >
+                  {poolProvider.open ? '▾' : '▸'}
+                </ButtonBase>
+                <ProviderIcon name={poolProvider.provider.title} />
+              </>
             )}
             {loginProblem && login && (
               <Box
@@ -437,7 +483,23 @@ function IdentityLine(props: {
                 name
               )}
             </Box>
-            <MemberMarks identity={identity} />
+            {!isJoint && <MemberMarks identity={identity} />}
+            {notAllowed && (
+              <Box
+                component="span"
+                data-not-allowed-mark
+                role="img"
+                aria-label="Not allowed"
+                title="Not allowed in this pool"
+                sx={{
+                  flex: 'none',
+                  width: 7,
+                  height: 2,
+                  borderRadius: '1px',
+                  bgcolor: tk.mut,
+                }}
+              />
+            )}
           </Box>
           {pool && (
             <Box
@@ -445,7 +507,7 @@ function IdentityLine(props: {
               data-pool-sub
               sx={{
                 display: 'block',
-                pl: `${16 + 5 + PROVIDER_ICON_SIZE + 5}px`,
+                pl: '21px',
                 fontSize: 11.5,
                 color: tk.mut,
                 whiteSpace: 'nowrap',
@@ -454,6 +516,23 @@ function IdentityLine(props: {
               }}
             >
               {pool.sub}
+            </Box>
+          )}
+          {poolProvider && (
+            <Box
+              component="span"
+              data-provider-sub
+              sx={{
+                display: 'block',
+                pl: '21px',
+                fontSize: 11,
+                color: tk.mut,
+                whiteSpace: 'nowrap',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+              }}
+            >
+              {poolProvider.sub}
             </Box>
           )}
         </Box>
@@ -555,7 +634,7 @@ function IdentityLine(props: {
           </Box>
         ) : (
           <Box data-no-limits sx={{ fontSize: 11.5, color: tk.mut }}>
-            {pool ? 'No member reports' : 'No limit data'}
+            {isJoint ? 'No member reports' : 'No limit data'}
           </Box>
         )}
       </Box>
@@ -576,11 +655,36 @@ function poolIdentity(group: AisGroup, joint: AisJoint): AisIdentity {
   };
 }
 
-/** The line under a pool name: what the bars are, and how many members report. */
-export function poolSub(joint: AisJoint): string {
+/** One provider inside a pool as an identity: the joint limits of its members. */
+function providerIdentity(poolTitle: string, provider: AisPoolProvider): AisIdentity {
+  return {
+    key: provider.key,
+    name: provider.title,
+    provider: poolTitle,
+    limits: provider.joint.limits,
+    active: false,
+    status: provider.joint.status,
+    link: provider.link,
+  };
+}
+
+/** The line under a pool name: provider and member counts, and how many members report. */
+export function poolSub(joint: AisJoint, providerCount?: number): string {
+  if (providerCount !== undefined && providerCount > 1) {
+    return joint.reporting < joint.members
+      ? `${providerCount} providers, ${joint.reporting} of ${joint.members} report`
+      : `${providerCount} providers, ${joint.members} ${joint.members === 1 ? 'member' : 'members'}`;
+  }
   return joint.reporting < joint.members
     ? `Pool total, ${joint.reporting} of ${joint.members} members report`
     : poolTotalText(joint.members);
+}
+
+/** The line under a pool provider name: member count and how many members report. */
+export function providerSub(joint: AisJoint): string {
+  return joint.reporting < joint.members
+    ? `${joint.reporting} of ${joint.members} report`
+    : `${joint.members} ${joint.members === 1 ? 'member' : 'members'}`;
 }
 
 export type AisViewMode = 'overview' | 'console';
@@ -592,21 +696,37 @@ export function AisView(props: {
   editing: boolean;
   /** `console` is the AIS tab: one list, no stat tiles. */
   view?: AisViewMode;
+  /** Collapse pool providers by default. Defaults to true in Overview and false in Console tab. */
+  minimisePools?: boolean;
 }): JSX.Element {
   const { model, sourceId, editing } = props;
   const consoleView = props.view === 'console';
+  const minimisePools = props.minimisePools ?? !consoleView;
   const tk = useTokens();
   const now = useNow();
   const resolveLink = useResolveLink();
   const root = useElementSize<HTMLDivElement>();
-  // A pool is open until the user folds it. The state belongs to the widget, not to the data.
+  // A pool starts open until the user folds it. The state belongs to the widget, not to the data.
   const [folded, setFolded] = React.useState<ReadonlySet<string>>(new Set());
-  const toggle = (key: string): void =>
+  const togglePool = (key: string): void =>
     setFolded(prev => {
       const next = new Set(prev);
       if (!next.delete(key)) next.add(key);
       return next;
     });
+  // Provider overrides relative to `minimisePools`. Reset when `minimisePools` changes.
+  const [providerOverrides, setProviderOverrides] = React.useState<ReadonlySet<string>>(new Set());
+  React.useEffect(() => {
+    setProviderOverrides(new Set());
+  }, [minimisePools]);
+  const toggleProvider = (key: string): void =>
+    setProviderOverrides(prev => {
+      const next = new Set(prev);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  const isProviderOpen = (key: string): boolean =>
+    minimisePools ? providerOverrides.has(key) : !providerOverrides.has(key);
   const columns = !consoleView && root.size.width >= TWO_COLUMNS ? 2 : 1;
   const wide = root.size.width >= WIDE_WIDTH;
   const wideRow = root.size.width / columns >= WIDE_ROW;
@@ -656,6 +776,7 @@ export function AisView(props: {
             const pool = group.kind === 'pool' && group.joint ? group : undefined;
             const open = !folded.has(group.key);
             const poolWindows = pool?.joint?.limits.map(l => l.name) ?? [];
+            const providers = pool?.providers ?? [];
             return (
               <React.Fragment key={group.key}>
                 {pool && pool.joint ? (
@@ -669,9 +790,9 @@ export function AisView(props: {
                     wide={wideRow}
                     pool={{
                       joint: pool.joint,
-                      sub: poolSub(pool.joint),
+                      sub: poolSub(pool.joint, providers.length),
                       open,
-                      onToggle: () => toggle(group.key),
+                      onToggle: () => togglePool(group.key),
                     }}
                   />
                 ) : (
@@ -682,20 +803,60 @@ export function AisView(props: {
                     stacked={stacked}
                   />
                 )}
-                {(!pool || open) &&
-                  group.members.map(identity => (
-                    <IdentityLine
-                      key={identity.key}
-                      identity={identity}
-                      windows={laneNames(identity, model.limits, poolWindows)}
-                      colours={colours}
-                      now={now}
-                      link={linkOf(identity.link)}
-                      editing={editing}
-                      wide={wideRow}
-                      indent={pool !== undefined}
-                    />
-                  ))}
+                {pool && open && providers.length > 0
+                  ? providers.map(provider => {
+                      const provOpen = isProviderOpen(provider.key);
+                      const providerWindows = provider.joint.limits.map(l => l.name);
+                      return (
+                        <React.Fragment key={provider.key}>
+                          <IdentityLine
+                            identity={providerIdentity(pool.title, provider)}
+                            windows={model.limits.filter(n => providerWindows.includes(n))}
+                            colours={colours}
+                            now={now}
+                            link={linkOf(provider.link ?? pool.link)}
+                            editing={editing}
+                            wide={wideRow}
+                            poolProvider={{
+                              provider,
+                              poolTitle: pool.title,
+                              sub: providerSub(provider.joint),
+                              open: provOpen,
+                              onToggle: () => toggleProvider(provider.key),
+                            }}
+                            indent={1}
+                          />
+                          {provOpen &&
+                            provider.members.map(identity => (
+                              <IdentityLine
+                                key={`${provider.key}:${identity.key}`}
+                                identity={identity}
+                                windows={laneNames(identity, model.limits, providerWindows)}
+                                colours={colours}
+                                now={now}
+                                link={linkOf(identity.link)}
+                                editing={editing}
+                                wide={wideRow}
+                                indent={2}
+                              />
+                            ))}
+                        </React.Fragment>
+                      );
+                    })
+                  : (!pool || open) &&
+                    group.members.map(identity => (
+                      <IdentityLine
+                        key={identity.key}
+                        identity={identity}
+                        windows={laneNames(identity, model.limits, poolWindows)}
+                        colours={colours}
+                        now={now}
+                        link={linkOf(identity.link)}
+                        editing={editing}
+                        wide={wideRow}
+                        indent={pool !== undefined ? 1 : 0}
+                      />
+                    ))}
               </React.Fragment>
             );
           })}

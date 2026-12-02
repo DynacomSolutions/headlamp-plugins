@@ -1,16 +1,17 @@
 /*
  * The join behind the AIS widget. Four panels of the AIS source say different things about the
  * same identities: `limits` (one row for each identity and limit window), `identities` (the login
- * state), `claude-swap` (the pool members and the active one) and `agents` (the sessions that run).
- * The join runs in the browser. It needs no server change.
+ * state), `pools` (or legacy `claude-swap`, the pool members and their providers) and `agents`
+ * (the sessions that run). The join runs in the browser. It needs no server change.
  *
- * The result is a list of groups. A pool is a group with its member identities. Every identity that
- * is in no pool goes into a group named by its real provider. There is no "Other" group, no top-N
- * cut and no "+N more": every identity of every panel appears once.
+ * The result is a list of groups. A pool is a group with its provider sections and member
+ * identities. Every identity that is in no pool goes into a group named by its real provider.
+ * There is no "Other" group, no top-N cut and no "+N more": every identity of every panel appears
+ * once in its pool or provider group.
  */
 import type { PanelModel, PanelRow, PanelStatus, Stat } from '../panels/model';
 import { orderLimits } from '../panels/rowGroups';
-import { agentCount, servingByPool } from './agents';
+import { agentCount, agentTable, GATEWAY_SOURCES } from './agents';
 
 export interface AisLimit {
   /** The window name, for example "5-hour" or "Weekly". */
@@ -63,6 +64,8 @@ export interface AisIdentity {
   pool?: string;
   /** The registry marks the identity as the active member of its pool. */
   active: boolean;
+  /** False when the identity is marked as not allowed in its pool. */
+  allowed?: boolean;
   /**
    * The gateway really serves the identity now: the agents data names it for its gateway-routed
    * pool. Absent when the agents data says nothing about the pool.
@@ -74,11 +77,25 @@ export interface AisIdentity {
   link?: string;
 }
 
+/** One provider inside a pool, with its members and its own joint usage. */
+export interface AisPoolProvider {
+  key: string;
+  providerId: string;
+  title: string;
+  members: AisIdentity[];
+  active?: string;
+  serving?: string[];
+  joint: AisJoint;
+  link?: string;
+}
+
 export interface AisGroup {
   key: string;
   kind: 'pool' | 'provider';
   title: string;
   members: AisIdentity[];
+  /** The providers inside a pool, in first-seen order. */
+  providers?: AisPoolProvider[];
   /** The name of the registry active member of a pool. */
   active?: string;
   /**
@@ -119,6 +136,7 @@ export interface AisModel {
 export interface AisPanels {
   limits?: PanelModel | null;
   identities?: PanelModel | null;
+  pools?: PanelModel | null;
   swap?: PanelModel | null;
   agents?: PanelModel | null;
 }
@@ -131,6 +149,11 @@ export const LIMIT_PROVIDER: Record<string, string> = {
   kimi: 'kimi',
   zai: 'zai',
   opencode: 'opencodego',
+  gemini: 'google',
+  google: 'google',
+  googleone: 'google',
+  googleoneai: 'google',
+  subq: 'subq',
 };
 
 /** The real provider name for each key of the login panel. */
@@ -142,6 +165,11 @@ export const PROVIDER_NAME: Record<string, string> = {
   zai: 'Z.ai',
   opencode: 'OpenCode Go',
   pi: 'Pi',
+  gemini: 'Google',
+  google: 'Google',
+  googleone: 'Google One AI',
+  googleoneai: 'Google One AI',
+  subq: 'SubQ',
 };
 
 const RANK: Record<PanelStatus, number> = { ok: 0, unknown: 1, warn: 2, crit: 3 };
@@ -231,9 +259,21 @@ export function splitLabel(label: string): { provider: string; name: string } {
     : { provider: label.slice(0, at).trim(), name: label.slice(at + 3).trim() };
 }
 
+/** "Pool / Provider / name" as three parts, or "Pool / name" when the label has two parts. */
+function splitPoolLabel(label: string): { pool: string; provider: string; name: string } {
+  const parts = label.split(' / ').map(s => s.trim());
+  if (parts.length >= 3) {
+    return { pool: parts[0], provider: parts[1], name: parts.slice(2).join(' / ') };
+  }
+  if (parts.length === 2) {
+    return { pool: parts[0], provider: '', name: parts[1] };
+  }
+  return { pool: '', provider: '', name: label.trim() };
+}
+
 const keyOf = (provider: string, name: string): string => `${providerId(provider)}/${canon(name)}`;
 
-/** The name of a limit from a swap detail such as "Active, weekly". */
+/** The name of a limit from a swap or pool detail such as "Active, weekly". */
 function swapLimitName(detail: string): string {
   const part = detail.split(',')[1]?.trim() ?? '';
   return part === '' ? 'Weekly' : capital(part);
@@ -241,6 +281,34 @@ function swapLimitName(detail: string): string {
 
 interface Draft extends AisIdentity {
   order: number;
+}
+
+interface PoolMemberEntry {
+  draft: Draft;
+  active: boolean;
+  allowed: boolean;
+  order: number;
+  link?: string;
+}
+
+interface PoolProviderBucket {
+  providerId: string;
+  title: string;
+  link?: string;
+  active?: string;
+  members: PoolMemberEntry[];
+}
+
+interface PoolBucket {
+  name: string;
+  link?: string;
+  providers: PoolProviderBucket[];
+}
+
+interface ServingRecord {
+  pool: string;
+  identity: string;
+  providerId?: string;
 }
 
 /** The number in a stat value such as "98", or 0. */
@@ -302,26 +370,103 @@ export function joinAis(panels: AisPanels): AisModel {
     d.login = { status: row.status, word: row.value || row.detail, detail: row.detail };
   }
 
-  // The pool members. A pool member belongs to the provider of the swap panel (Anthropic).
-  const poolOrder: string[] = [];
-  const poolLink = new Map<string, string | undefined>();
-  const poolActive = new Map<string, string>();
-  for (const row of panels.swap?.rows ?? []) {
-    const { provider: pool, name } = splitLabel(row.label);
-    if (!poolOrder.includes(pool)) {
-      poolOrder.push(pool);
-      poolLink.set(pool, row.link);
+  // The pool members. Prefer the multi-provider `pools` panel when present, else fall back to `claude-swap`.
+  const poolPanel = panels.pools !== undefined && panels.pools !== null ? panels.pools : panels.swap;
+  const fromPools = panels.pools !== undefined && panels.pools !== null;
+  const poolBuckets: PoolBucket[] = [];
+  const poolByName = new Map<string, PoolBucket>();
+  const inAnyPool = new Set<string>();
+  let memberSeq = 0;
+
+  const addPoolMember = (args: {
+    pool: string;
+    providerKey: string;
+    providerTitle: string;
+    name: string;
+    active: boolean;
+    allowed: boolean;
+    row: PanelRow;
+  }): void => {
+    const { pool, providerKey, providerTitle, name, active, allowed, row } = args;
+    if (pool === '' || name === '') return;
+    let bucket = poolByName.get(pool);
+    if (!bucket) {
+      bucket = { name: pool, link: row.link, providers: [] };
+      poolByName.set(pool, bucket);
+      poolBuckets.push(bucket);
     }
-    const d = ensure('Anthropic', name, row.link);
-    d.pool = pool;
-    d.active = /^active\b/i.test(row.detail);
-    if (d.active) poolActive.set(pool, name);
+    const pid = providerId(providerKey);
+    let prov = bucket.providers.find(p => p.providerId === pid);
+    if (!prov) {
+      prov = { providerId: pid, title: providerTitle, link: row.link, members: [] };
+      bucket.providers.push(prov);
+    }
+    const existing = drafts.get(keyOf(providerKey, name));
+    const d = existing ?? ensure(providerKey, name, row.link);
+    if (!existing) d.provider = PROVIDER_NAME[canon(providerKey)] ?? providerTitle;
     if (d.limits.length === 0 && row.fraction !== undefined) {
       d.limits.push({
         name: swapLimitName(row.detail),
         value: row.value,
         fraction: row.fraction,
         status: row.status,
+      });
+    }
+    inAnyPool.add(d.key);
+    if (active && !prov.active) prov.active = d.name;
+    if (!prov.members.some(m => m.draft.key === d.key)) {
+      prov.members.push({
+        draft: d,
+        active,
+        allowed,
+        order: memberSeq++,
+        link: row.link,
+      });
+    }
+  };
+
+  if (fromPools) {
+    for (const row of panels.pools?.rows ?? []) {
+      const split = splitPoolLabel(row.label);
+      const pool = row.meta?.pool?.trim() || split.pool;
+      const metaProv = row.meta?.provider?.trim() || '';
+      const tool = row.meta?.tool?.trim() || '';
+      const effectiveProv = metaProv || split.provider || tool || 'Anthropic';
+      const pid = providerId(effectiveProv);
+      const providerTitle =
+        (split.provider && providerId(split.provider) === pid ? split.provider : '') ||
+        PROVIDER_NAME[canon(effectiveProv)] ||
+        capital(effectiveProv);
+      const name = row.meta?.identity?.trim() || split.name;
+      const active =
+        row.meta?.active !== undefined ? row.meta.active === 'true' : /^active\b/i.test(row.detail);
+      const allowed =
+        row.meta?.allowed !== undefined
+          ? row.meta.allowed !== 'false'
+          : !/^not allowed\b/i.test(row.detail);
+      addPoolMember({
+        pool,
+        providerKey: effectiveProv,
+        providerTitle,
+        name,
+        active,
+        allowed,
+        row,
+      });
+    }
+  } else {
+    for (const row of panels.swap?.rows ?? []) {
+      const { provider: pool, name } = splitLabel(row.label);
+      const active = /^active\b/i.test(row.detail);
+      const allowed = !/^not allowed\b/i.test(row.detail);
+      addPoolMember({
+        pool,
+        providerKey: 'Anthropic',
+        providerTitle: 'Claude',
+        name,
+        active,
+        allowed,
+        row,
       });
     }
   }
@@ -337,33 +482,94 @@ export function joinAis(panels: AisPanels): AisModel {
   const bySeverity = (a: Draft, b: Draft): number =>
     RANK[b.status] - RANK[a.status] || a.order - b.order;
 
-  // The members that the gateway really serves, by pool (names as the swap panel writes them).
-  const servingRaw = servingByPool(panels.agents);
-  const servingOf = (pool: string): string[] | undefined => {
-    for (const [name, who] of servingRaw) if (canon(name) === canon(pool)) return who;
-    return undefined;
-  };
+  // The members that the gateway really serves, with provider when `tool` is present.
+  const servingRecords: ServingRecord[] = [];
+  for (const a of agentTable(panels.agents) ?? []) {
+    if (!GATEWAY_SOURCES.includes(a.source) || a.pool === null || a.identity === null) continue;
+    const tool = a.tool.trim();
+    servingRecords.push({
+      pool: a.pool,
+      identity: a.identity,
+      providerId: tool !== '' ? providerId(tool) : undefined,
+    });
+  }
 
-  const groups: AisGroup[] = poolOrder.map(pool => {
-    const names = servingOf(pool);
-    const inPool = all.filter(d => d.pool === pool);
-    // Use the name that the swap panel gives, so the row and the pool line say the same word.
-    const serving = names?.map(n => inPool.find(m => canon(m.name) === canon(n))?.name ?? n);
-    if (serving) {
-      for (const m of inPool) m.serving = serving.some(n => canon(n) === canon(m.name));
-    }
-    const members = inPool.sort(
-      (a, b) =>
-        Number(b.serving ?? false) - Number(a.serving ?? false) ||
-        Number(b.active) - Number(a.active) ||
-        a.order - b.order
-    );
+  const groups: AisGroup[] = poolBuckets.map(bucket => {
+    const pool = bucket.name;
+    const poolServing = servingRecords.filter(r => canon(r.pool) === canon(pool));
+    const providers: AisPoolProvider[] = bucket.providers.map(prov => {
+      const matched = poolServing.filter(r =>
+        r.providerId !== undefined
+          ? r.providerId === prov.providerId
+          : prov.members.some(e => canon(e.draft.name) === canon(r.identity))
+      );
+      const provServing: string[] | undefined =
+        matched.length > 0
+          ? matched.reduce<string[]>((acc, r) => {
+              const resolved =
+                prov.members.find(e => canon(e.draft.name) === canon(r.identity))?.draft.name ??
+                r.identity;
+              if (!acc.some(n => canon(n) === canon(resolved))) acc.push(resolved);
+              return acc;
+            }, [])
+          : undefined;
+
+      const decorated = prov.members.map(entry => {
+        const identity: AisIdentity = {
+          ...entry.draft,
+          pool,
+          active: entry.active,
+          allowed: entry.allowed,
+          ...(entry.link && !entry.draft.link ? { link: entry.link } : {}),
+        };
+        if (provServing) {
+          identity.serving = provServing.some(n => canon(n) === canon(identity.name));
+        }
+        return { identity, order: entry.order };
+      });
+
+      decorated.sort(
+        (a, b) =>
+          Number(b.identity.serving ?? false) - Number(a.identity.serving ?? false) ||
+          Number(b.identity.active) - Number(a.identity.active) ||
+          Number(b.identity.allowed !== false) - Number(a.identity.allowed !== false) ||
+          a.order - b.order
+      );
+      const members = decorated.map(x => x.identity);
+      return {
+        key: `pool:${pool}:${prov.providerId}`,
+        providerId: prov.providerId,
+        title: prov.title,
+        members,
+        active: prov.active,
+        serving: provServing,
+        joint: jointLimits(members),
+        link: prov.link,
+      };
+    });
+
+    const members = providers.flatMap(p => p.members);
+    const serving: string[] | undefined =
+      poolServing.length > 0
+        ? poolServing.reduce<string[]>((acc, r) => {
+            const prov =
+              r.providerId !== undefined
+                ? providers.find(p => p.providerId === r.providerId)
+                : undefined;
+            const resolved =
+              (prov?.members ?? members).find(m => canon(m.name) === canon(r.identity))?.name ??
+              r.identity;
+            if (!acc.some(n => canon(n) === canon(resolved))) acc.push(resolved);
+            return acc;
+          }, [])
+        : undefined;
+
     const registry = members.find(m => m.active);
     // The pool windows are those of the member that it serves now. With several, the one in the
     // worst state decides what the pool can do. With none, the registry active member decides.
     const serves = members.filter(m => m.serving && m.limits.length > 0);
     const limitsOf =
-      serves.reduce<Draft | undefined>(
+      serves.reduce<AisIdentity | undefined>(
         (best, m) => (best === undefined || RANK[m.status] > RANK[best.status] ? m : best),
         undefined
       ) ?? registry;
@@ -372,7 +578,8 @@ export function joinAis(panels: AisPanels): AisModel {
       kind: 'pool',
       title: pool,
       members,
-      active: poolActive.get(pool),
+      providers,
+      active: providers.find(p => p.active)?.active,
       serving,
       poolLimits: limitsOf?.limits,
       poolLimitsOf: limitsOf?.name,
@@ -380,18 +587,18 @@ export function joinAis(panels: AisPanels): AisModel {
         ? overallLimits(limitsOf.limits).reduce<PanelStatus>((s, l) => worse(s, l.status), 'ok')
         : undefined,
       joint: jointLimits(members),
-      link: poolLink.get(pool),
+      link: bucket.link,
     };
   });
 
   const providerOrder: string[] = [];
   for (const d of all) {
-    if (d.pool !== undefined) continue;
+    if (inAnyPool.has(d.key)) continue;
     const id = providerId(d.provider);
     if (!providerOrder.includes(id)) providerOrder.push(id);
   }
   for (const id of providerOrder) {
-    const members = all.filter(d => d.pool === undefined && providerId(d.provider) === id);
+    const members = all.filter(d => !inAnyPool.has(d.key) && providerId(d.provider) === id);
     groups.push({
       key: `provider:${id}`,
       kind: 'provider',
@@ -427,9 +634,13 @@ export function joinAis(panels: AisPanels): AisModel {
       stats.push({ label, value: s.value, status: s.status });
     }
   }
-  if (poolOrder.length > 0) {
-    const pools = statValue(panels.swap, 'Pools');
-    stats.push({ label: 'Pools', value: pools?.value ?? String(poolOrder.length), status: 'ok' });
+  if (poolBuckets.length > 0) {
+    const poolsStat = statValue(poolPanel, 'Pools');
+    stats.push({
+      label: 'Pools',
+      value: poolsStat?.value ?? String(poolBuckets.length),
+      status: 'ok',
+    });
     for (const group of groups.filter(g => g.kind === 'pool')) {
       const pool = group.title;
       if (group.serving) {
@@ -437,7 +648,7 @@ export function joinAis(panels: AisPanels): AisModel {
         // is a number, like the other tiles, so it is never cut. The names are on the pool line and
         // on the member rows.
         stats.push({
-          label: poolOrder.length === 1 ? 'Serving' : `Serving in ${pool}`,
+          label: poolBuckets.length === 1 ? 'Serving' : `Serving in ${pool}`,
           value: String(group.serving.length),
           status: group.serving.length > 0 ? 'ok' : 'warn',
         });
@@ -446,7 +657,7 @@ export function joinAis(panels: AisPanels): AisModel {
       // No serving data: the tile names the registry active member.
       textTiles.push(stats.length);
       stats.push({
-        label: poolOrder.length === 1 ? 'Active member' : `Active in ${pool}`,
+        label: poolBuckets.length === 1 ? 'Active member' : `Active in ${pool}`,
         value: group.active ?? 'None',
         status: group.active ? 'ok' : 'warn',
       });
@@ -456,10 +667,11 @@ export function joinAis(panels: AisPanels): AisModel {
   const status = all.reduce<PanelStatus>((s, d) => worse(s, d.status), 'ok');
   const sessions = stats.find(s => s.label === 'Sessions');
   const bits: string[] = [];
-  if (sessions) bits.push(sessions.status === 'crit' ? 'sessions unavailable' : `${sessions.value} sessions`);
+  if (sessions)
+    bits.push(sessions.status === 'crit' ? 'sessions unavailable' : `${sessions.value} sessions`);
   bits.push(`${all.length} identities`);
-  if (poolOrder.length > 0)
-    bits.push(`${poolOrder.length} ${poolOrder.length === 1 ? 'pool' : 'pools'}`);
+  if (poolBuckets.length > 0)
+    bits.push(`${poolBuckets.length} ${poolBuckets.length === 1 ? 'pool' : 'pools'}`);
   const loginBits = ['Logged in', 'Expiring', 'Expired', 'Logged out']
     .map(label => ({ label, s: statValue(panels.identities, label) }))
     .filter(x => x.s && (x.label !== 'Logged out' || count(x.s.value) > 0))

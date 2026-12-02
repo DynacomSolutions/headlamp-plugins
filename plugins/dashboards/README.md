@@ -509,55 +509,67 @@ Shows one panel of a source. The widget settings pick a **source**, then a **pan
 ### AIS widget (`ais.limits`)
 
 One widget for the limits, the pools, the identities and the sessions of an AIS source (default
-source id `ais-console`). It fetches four panels of the source (`limits`, `identities`, `claude-swap`
-and `agents`) and joins them in the browser by identity name and provider. No server change is
-needed.
+source id `ais-console`). It fetches four panels of the source (`limits`, `identities`, `pools` or
+legacy `claude-swap`, and `agents`) and joins them in the browser by identity name and provider.
+When the source serves `pools`, the widget reads `pools` and skips `claude-swap`. On an older
+source without `pools`, it falls back to `claude-swap` cleanly with no error.
 
 - **Fixed on top**: stat tiles for the sessions (the total of the `agents` panel), the login states
   (logged in, expiring, expired, and logged out when it is not zero), the pools and the served member of each
   pool, then the legend. The legend gives one colour to each limit window (5-hour, weekly, weekly for a model,
   monthly, and any other). Nothing in it scrolls. All number tiles have one numeral size.
-- **One scroll area** under them. Each pool is a line with its members under it, the served or active one
-  first. An identity that is in no pool goes under the real name of its provider. There is no "Other" group,
-  no top N and no "+N more" row.
+- **One scroll area** under them. Each pool renders in three levels: the pool row, its provider
+  rows (indented one step, each with its provider logo and aggregated provider bars), and the
+  individual accounts under each provider (indented two steps, ordered served, active, allowed,
+  then first-seen). An account marked as not allowed in the pool shows muted styling and a subtle
+  not-allowed mark. An identity that is in no pool goes under the real name of its provider. There
+  is no "Other" group, no top N and no "+N more" row.
+- **Overview vs Console tab**: pools start open. In Overview (`minimisePools` defaults to true),
+  every provider under a pool starts collapsed so only the pool total and each provider's
+  aggregated bars show until you click a provider to expand its accounts. In the Console tab
+  (`minimisePools` defaults to false), every provider starts expanded so all accounts show at once.
+  The widget settings include a `Minimise pools` option to keep the view default or force
+  minimised or expanded mode.
 - **One thin line for each identity**: its name on the left and its limit windows as thin bars one above the
   other. Each bar has its own lane: the bar, its countdown (the time to its reset: "3d 4h", "5h 12m", "12m", "<1m"),
   then its percentage in the status colour of that window. A model window, such as "Weekly (Fable)", shows its own
   percentage, but it never sets the status of an identity, a pool or the widget. A line with only model windows has
   no status. The colour of a bar is the colour of its window in the legend, so no window name is written on a line.
-  Every line (pool, member, provider identity) has the same columns: one name column of one width, then the bars,
-  the countdowns and the percentages at the same x on every line. The indent of a pool member stays inside the name
+  Every line (pool, pool provider, member, provider identity) has the same columns: one name column of one width, then the bars,
+  the countdowns and the percentages at the same x on every line. The indent of a pool provider and its members stays inside the name
   column. A past reset shows "now" (muted). A window with no data or no `resetsAt` shows no countdown. A narrow widget
   makes the bar tracks shorter and never drops a countdown or a percentage. A login that needs
   attention (expiring, expired) shows a small status icon before the name and tints the line. A login that is
   fine shows nothing. A small dot after the name marks the served member of a pool, and a small ring marks
   the registry active member. One timer redraws the countdowns every 30 s, with no extra fetch. The tooltip of a line lists every window with its percentage
-  and full reset time, and the login state. A widget at least 1000 px wide draws the identities of a group in two columns.
-- **Pool line, joint usage**: the pool line has two text rows, the pool name and "Pool total, N members".
-  Its bars are the joint usage of all members, in the same colours as the member bars. For each window,
-  only the members that report that window count. The joint value is the mean of the member shares (each
-  member is one equal unit of capacity). A row of the `limits` panel can give the numbers in its `meta`
-  (`used`, `limit`): when every reporting member does, the joint value is sum(used) / sum(limit) instead. A
-  `resetsAt` in `meta` gives the reset time; the pool shows the earliest one, as that window frees capacity
-  first. The status follows the member thresholds: a warning from 80 % and critical from 95 %, and the pool
-  takes the worst window. When not all members report, the line says "Pool total, N of M members report", and
-  the tooltip gives the count for each window. A member that has no data for a window of its pool shows an
-  empty dashed bar for it. The source gives no used, limit or reset values today, so the joint value is the
-  mean of the shares and no reset time shows until it does.
+  and full reset time, and the login state. A widget at least 1000 px wide draws the identities of a group in two columns, while pool and provider rows span the full width.
+- **Pool and provider joint usage**: the pool line shows the pool name and either "N providers, M
+  members" (when the pool spans multiple providers) or "Pool total, M members". Each provider line
+  under the pool shows the provider logo, its name, the member or reporting count, and the joint
+  usage of its accounts. For each window, only the members that report that window count. The joint
+  value is the mean of the member shares (each member is one equal unit of capacity). A row of the
+  `limits` panel can give the numbers in its `meta` (`used`, `limit`): when every reporting member
+  does, the joint value is sum(used) / sum(limit) instead. A `resetsAt` in `meta` gives the reset
+  time; the pool and provider rows show the earliest one, as that window frees capacity first. The
+  status follows the member thresholds: a warning from 80 % and critical from 95 %, and the joint
+  row takes the worst window. When not all members report, the subtitle gives the reporting count,
+  and the tooltip gives the count for each window. A member that has no data for a window of its
+  provider shows an empty dashed bar for it.
 - **Narrow widget**: a widget under 560 px wide (its own width, not the window width) draws the stat tiles
   in a grid of 3 in each row. The lines are the same. A size of 3 columns by 23 rows shows every identity
   without a scroll on a 1920 px wall display.
 - **Joins**: the login panel names an identity as `tool / name` and the limits panel as `Provider / name`.
-  The tool names `claude`, `codex`, `grok`, `kimi`, `zai` and `opencode` map to their providers. A tool with
-  no limits (for example `pi`) is its own group. The members of the `claude-swap` panel belong to the
-  Anthropic provider. A member with no limit row of its own shows the weekly value of the pool panel.
+  The tool names `claude`, `codex`, `grok`, `kimi`, `zai`, `opencode`, `gemini`, `google`,
+  `google-one-ai` and `subq` map to their providers. A tool with no limits (for example `pi`) is
+  its own group. A legacy `claude-swap` pool maps its members under a single `Claude` provider row.
+  A member with no limit row of its own shows the limit value from the pool panel.
 - **Provider logos**: every place that names an AI provider shows the real logo of that provider before the
-  name: the group headers, the Claude logo on the pool line, the gateway usage legend, the node rows and the
+  name: the group headers, the provider rows inside a pool, the gateway usage legend, the node rows and the
   ring labels of the agents chart, and the rows of an AIS panel that name a provider (for example the spend
   guard). The logos are bundled as path data in `src/widgets/ais/providerIcons.generated.ts` (made by
   `scripts/gen-provider-icons.mjs` from simple-icons and `@lobehub/icons-static-svg`), so the plugin never
   fetches a logo from another host. A plain logo uses the text colour, so it reads on the dark kiosk and on
-  the light theme. A name with no known provider shows no logo. The logos stay in the name column and never
+  the light theme. A name with no known provider (such as `SubQ`) shows no logo. The logos stay in the name column and never
   move the bars, the countdowns or the percentages.
 - **Gateway usage chart** (`ais.gateway`): a two-ring sunburst of the `gateway-usage` panel. The inner ring is
   the app, the outer ring is the keys of that app. Each row of the panel is one key. The optional row field
