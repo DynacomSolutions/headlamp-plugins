@@ -104,7 +104,7 @@ export function lineDetails(
   const out: string[] = [];
   if (joint) {
     out.push(heading ?? `${identity.name}: ${poolTotalText(joint.members)}`);
-    if (joint.reporting < joint.members)
+    if (!heading && joint.reporting < joint.members)
       out.push(`${joint.reporting} of ${joint.members} members report`);
     for (const l of joint.limits) {
       out.push(

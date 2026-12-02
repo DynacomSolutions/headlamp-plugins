@@ -144,11 +144,15 @@ export interface AisPanels {
 /** The identity provider keys that the login panel uses, and the provider names that the limits panel uses. */
 export const LIMIT_PROVIDER: Record<string, string> = {
   claude: 'anthropic',
+  claudecode: 'anthropic',
   codex: 'openai',
+  chatgpt: 'openai',
   grok: 'xai',
   kimi: 'kimi',
   zai: 'zai',
   opencode: 'opencodego',
+  ali: 'alibaba',
+  qwen: 'alibaba',
   gemini: 'google',
   google: 'google',
   googleone: 'google',
@@ -498,11 +502,12 @@ export function joinAis(panels: AisPanels): AisModel {
     const pool = bucket.name;
     const poolServing = servingRecords.filter(r => canon(r.pool) === canon(pool));
     const providers: AisPoolProvider[] = bucket.providers.map(prov => {
-      const matched = poolServing.filter(r =>
-        r.providerId !== undefined
-          ? r.providerId === prov.providerId
-          : prov.members.some(e => canon(e.draft.name) === canon(r.identity))
-      );
+      const matched = poolServing.filter(r => {
+        if (r.providerId !== undefined && bucket.providers.some(p => p.providerId === r.providerId)) {
+          return r.providerId === prov.providerId;
+        }
+        return prov.members.some(e => canon(e.draft.name) === canon(r.identity));
+      });
       const provServing: string[] | undefined =
         matched.length > 0
           ? matched.reduce<string[]>((acc, r) => {
@@ -549,6 +554,7 @@ export function joinAis(panels: AisPanels): AisModel {
     });
 
     const members = providers.flatMap(p => p.members);
+    const seenServing = new Set<string>();
     const serving: string[] | undefined =
       poolServing.length > 0
         ? poolServing.reduce<string[]>((acc, r) => {
@@ -559,7 +565,11 @@ export function joinAis(panels: AisPanels): AisModel {
             const resolved =
               (prov?.members ?? members).find(m => canon(m.name) === canon(r.identity))?.name ??
               r.identity;
-            if (!acc.some(n => canon(n) === canon(resolved))) acc.push(resolved);
+            const dedupeKey = `${prov?.providerId ?? r.providerId ?? ''}/${canon(resolved)}`;
+            if (!seenServing.has(dedupeKey)) {
+              seenServing.add(dedupeKey);
+              acc.push(resolved);
+            }
             return acc;
           }, [])
         : undefined;
