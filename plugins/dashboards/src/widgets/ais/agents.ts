@@ -53,6 +53,8 @@ const text = (v: string | number | undefined): string => (v === undefined ? '' :
  * agent runs.
  */
 export function agentTable(panel: PanelModel | null | undefined): AgentRecord[] | null {
+  // An unavailable count has one error row. It is not an agent.
+  if (agentsUnavailable(panel) !== null) return [];
   const withFields = (panel?.rows ?? []).filter(r => r.agent !== undefined);
   if (withFields.length > 0) {
     return withFields.map(r => {
@@ -90,13 +92,45 @@ const count = (v: string): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
+/** The words of the summary that the console writes when the gateway session ledger cannot be read. */
+const UNAVAILABLE_SUMMARY = /^agent count unavailable/i;
+
 /**
- * The number of running agents. The table is the truth when the panel has one. Else the rows are
- * the agents (the sunburst of an older source counts them). A panel with stats only uses the sum of
- * its stats.
+ * Why the agent count is unavailable, or null when the panel carries a count. The console answers a
+ * `crit` panel with one error row when the gateway session ledger cannot be read. That row is not an
+ * agent, and the count is never 0 and never a count of rows.
  */
-export function agentCount(panel: PanelModel | null | undefined): number {
+export function agentsUnavailable(panel: PanelModel | null | undefined): string | null {
+  if (!panel) return null;
+  if (!UNAVAILABLE_SUMMARY.test(panel.summary.trim()) && panel.status !== 'crit') return null;
+  const reason = panel.summary.trim().replace(UNAVAILABLE_SUMMARY, '').replace(/^:\s*/, '');
+  return reason === '' ? 'the gateway sessions cannot be read' : reason;
+}
+
+/**
+ * The total that the console states in its summary: "31 agents running (...)" or "No agents running".
+ * It counts every running agent of every cluster node (gateway sessions and idle agent pods). It is
+ * the source of the count. The rows can be fewer (the console caps them), and the sunburst leaves out
+ * idle pods. Null when the summary states no total.
+ */
+export function statedTotal(panel: PanelModel | null | undefined): number | null {
+  const summary = panel?.summary.trim() ?? '';
+  const m = /^(\d+)\s+agents?\s+running\b/i.exec(summary);
+  if (m) return Number(m[1]);
+  return /^no agents running\b/i.test(summary) ? 0 : null;
+}
+
+/**
+ * The number of running agents across all cluster nodes, or null when the console says that the count
+ * is unavailable. The total of the gateway wins. Without a stated total (an older source) the table is
+ * the truth, else the rows are the agents, and a panel with stats only uses the sum of its stats. This
+ * never counts the processes of the console node.
+ */
+export function agentCount(panel: PanelModel | null | undefined): number | null {
   if (!panel) return 0;
+  if (agentsUnavailable(panel) !== null) return null;
+  const stated = statedTotal(panel);
+  if (stated !== null) return stated;
   const table = agentTable(panel);
   if (table) return table.length;
   if (panel.rows.length > 0) return panel.rows.length;

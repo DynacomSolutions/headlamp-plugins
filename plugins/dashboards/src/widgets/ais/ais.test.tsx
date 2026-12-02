@@ -587,6 +587,33 @@ describe('joinAis with the member that the gateway serves', () => {
     expect(m.textTiles).toEqual([]);
     expect(m.summary).toBe('2 sessions, 7 identities, 1 pool');
   });
+  it('shows the total of all cluster nodes that the console states, not the rows', () => {
+    const base = servedPanels([agentRow('pool-one', 'blue', 'gateway-ledger')]);
+    const m = joinAis({
+      ...base,
+      agents: parsePanel({ ...base.agents, version: 1, summary: '31 agents running (rule)' }),
+    });
+    expect(m.stats.map(s => [s.label, s.value])).toContainEqual(['Sessions', '31']);
+  });
+  it('shows the sessions as unavailable when the gateway cannot be read, never 0', () => {
+    const base = servedPanels([]);
+    const m = joinAis({
+      ...base,
+      agents: parsePanel({
+        version: 1,
+        id: 'agents',
+        status: 'crit',
+        summary: 'Agent count unavailable: gateway sessions unreadable',
+        stats: [],
+        rows: [{ label: 'Gateway sessions', detail: 'unreadable', value: 'error', status: 'crit' }],
+      }),
+    });
+    expect(m.stats.find(s => s.label === 'Sessions')).toMatchObject({
+      value: 'unavailable',
+      status: 'crit',
+    });
+    expect(m.summary).toContain('sessions unavailable');
+  });
 });
 
 describe('AisView with the member that the gateway serves', () => {
