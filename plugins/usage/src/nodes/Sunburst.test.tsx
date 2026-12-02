@@ -493,4 +493,17 @@ describe('Sunburst', () => {
     expect(arc.getAttribute('stroke-width')).toBe('1');
     expect(container.querySelector('style')?.textContent).not.toContain('focus-visible');
   });
+
+  it('clips the centre group and scales compact 100% text to fit', () => {
+    const fullTree: NodeTree = { ...tree, used: 16, root: { ...tree.root, value: 16 } };
+    const half = render(<Sunburst tree={tree} resource="cpu" focus={[]} size={120} compact />);
+    const full = render(<Sunburst tree={fullTree} resource="cpu" focus={[]} size={120} compact />);
+    const clip = full.container.querySelector('clipPath');
+    expect(clip).not.toBeNull();
+    expect(full.container.querySelector(`g[clip-path="url(#${clip?.id})"]`)).not.toBeNull();
+    const halfSize = Number(half.container.querySelector('text')?.getAttribute('font-size'));
+    const fullSize = Number(full.container.querySelector('text')?.getAttribute('font-size'));
+    expect(full.container.querySelector('text')?.textContent).toBe('100%');
+    expect(fullSize).toBeLessThan(halfSize);
+  });
 });

@@ -51,6 +51,11 @@ export const COMPACT_SCALE = 0.8;
  * (it does not shrink them) and cuts a name that is too long with an ellipsis. The full name is in
  * its tooltip.
  */
+/** Approximate glyph width (em) for tabular numerals when scaling to fit a tile width. */
+const STAT_GLYPH = 0.65;
+/** Smallest numeral size in px when scaling down to fit a narrow tile. */
+const MIN_STAT_SIZE = 12;
+
 export function StatTiles(props: {
   stats: Stat[];
   width: number;
@@ -74,10 +79,23 @@ export function StatTiles(props: {
   const weights = stats.reduce((n, _s, i) => n + weight(i), 0);
   const narrow = columns === undefined && width > 0 && width / Math.max(1, weights) < NARROW;
   const worst = worstStat(stats);
-  const size = Math.round(
-    tileSize(sizeFrom ?? stats.filter((_s, i) => !textTiles.includes(i)), narrow) *
-      (compact ? COMPACT_SCALE : 1)
-  );
+  const sizedStats = sizeFrom ?? stats.filter((_s, i) => !textTiles.includes(i));
+  const baseSize = Math.round(tileSize(sizedStats, narrow) * (compact ? COMPACT_SCALE : 1));
+  const nonTextIndexes = stats.map((_, i) => i).filter(i => !textTiles.includes(i));
+  let size = baseSize;
+  if (width > 0 && nonTextIndexes.length > 0 && sizedStats.length > 0) {
+    const gapPx = columns === undefined ? (narrow ? 6 : 10) : 10;
+    const tileWidthFor = (i: number): number =>
+      columns !== undefined
+        ? (width - gapPx * Math.max(0, columns - 1)) / Math.max(1, columns)
+        : ((width - gapPx * Math.max(0, stats.length - 1)) * weight(i)) / Math.max(1, weights);
+    const minTileWidth = Math.min(...nonTextIndexes.map(tileWidthFor));
+    const longest = Math.max(1, ...sizedStats.map(s => s.value.length));
+    if (minTileWidth > 0) {
+      const maxFit = Math.floor(minTileWidth / (longest * STAT_GLYPH));
+      size = Math.min(baseSize, Math.max(MIN_STAT_SIZE, maxFit));
+    }
+  }
   return (
     <Box
       data-stats
@@ -118,10 +136,11 @@ export function StatTiles(props: {
           >
             <Box
               component="div"
-              title={textTiles.includes(i) ? s.value : undefined}
+              title={s.value}
               sx={{
                 fontSize: size,
-                ...(textTiles.includes(i) ? { overflow: 'hidden', textOverflow: 'ellipsis' } : {}),
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
                 lineHeight: 1.05,
                 letterSpacing: '-0.01em',
                 whiteSpace: 'nowrap',

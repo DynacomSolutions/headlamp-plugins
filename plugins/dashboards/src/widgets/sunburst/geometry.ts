@@ -174,14 +174,16 @@ export function usedShare(data: SunburstData): number {
 }
 
 /** Average glyph width as a share of the font size, for the sans fonts of Headlamp. */
-const GLYPH = 0.56;
+const GLYPH = 0.62;
 /** Bold digits with tabular figures are wider. */
-const GLYPH_BOLD = 0.62;
+const GLYPH_BOLD = 0.7;
+/** Padding kept inside the centre hole edge, in viewBox units. */
+const HOLE_PAD = 3;
 
 /**
  * The font size that makes `text` fit the centre hole. `base` is the size for short text, `lineY` is the
  * distance of the line centre from the middle of the hole and `radius` is the radius of the whole chart.
- * The width is the chord of the hole at that height, with a small margin. It never goes above `base`.
+ * Solves the circle chord including vertical half-height so corners stay inside `hole - pad`.
  */
 export function fitCentreText(
   text: string,
@@ -190,12 +192,17 @@ export function fitCentreText(
   radius: number,
   bold = false
 ): number {
-  const hole = radius * CENTRE;
-  const half = Math.sqrt(Math.max(0, hole * hole - lineY * lineY));
-  const width = half * 2 * 0.9;
+  const limit = Math.max(0, radius * CENTRE - HOLE_PAD);
+  const y = Math.abs(lineY);
+  if (limit <= y) return Math.min(base, 3);
   const glyph = bold ? GLYPH_BOLD : GLYPH;
   const chars = Math.max(1, text.length);
-  return Math.min(base, Math.max(3, width / (chars * glyph)));
+  const a = (chars * glyph) / 2;
+  const b = 0.5;
+  const denom = a * a + b * b;
+  const disc = denom * limit * limit - a * a * y * y;
+  const maxFont = (Math.sqrt(Math.max(0, disc)) - b * y) / denom;
+  return Math.min(base, Math.max(3, maxFont));
 }
 
 /** The rings of a node-first sunburst: the node ring, the category ring and the child ring. */

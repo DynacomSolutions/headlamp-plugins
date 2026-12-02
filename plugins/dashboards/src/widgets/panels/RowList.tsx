@@ -205,8 +205,12 @@ export function RowList(props: {
             )}
             <Box
               data-row-value
+              title={r.value}
               sx={{
                 flex: 'none',
+                maxWidth: '50%',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
                 textAlign: 'right',
                 whiteSpace: 'nowrap',
                 fontVariantNumeric: 'tabular-nums',

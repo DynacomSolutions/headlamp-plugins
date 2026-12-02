@@ -6,6 +6,9 @@
 
 /** Average glyph width as a share of the font size. */
 export const CHAR_WIDTH = 0.6;
+/** Centre text glyph widths: bold values are wider than body lines. */
+const CENTRE_CHAR_WIDTH = 0.62;
+const CENTRE_VALUE_WIDTH = 0.68;
 /** Room kept at each end of a label and between the label and the arc edges. */
 const PAD = 4;
 /** A clipped label keeps at least this many characters, else it is not drawn. */
@@ -177,7 +180,8 @@ export function centreLines(
         if (room < ARC_ICON && !force) return null;
         out.push({ kind: 'icon', text: '', y: top + 2, fontSize: l.font });
       } else {
-        const max = chars(room, l.font);
+        const cw = l.kind === 'value' ? CENTRE_VALUE_WIDTH : CENTRE_CHAR_WIDTH;
+        const max = Math.max(0, Math.floor(room / (l.font * cw)));
         let text = l.text;
         if (l.kind === 'node' && lines.nodeShort && max < text.length) text = lines.nodeShort;
         // Only the name may be clipped: a clipped number would mislead.
@@ -202,8 +206,22 @@ export function centreLines(
       if (out) return out;
     }
   }
-  // Nothing fits: still show the value and the share, at the smallest font.
-  return attempt(14, ['parent', 'icon', 'title'], true) ?? [];
+  for (let font = 13; font >= 8; font -= 1) {
+    const out = attempt(font, ['parent', 'icon', 'title'], false);
+    if (out) return out;
+  }
+  // Exact chord-fitting fallback so the value and share never overflow a small disc.
+  const limit = Math.max(0, r - PAD);
+  const nodeText = lines.nodeShort ?? lines.node;
+  const b = nodeText ? (1.2 + 1.25) / 2 : 1.2 / 2;
+  const fitFontFor = (text: string, cw: number): number => {
+    const a = (Math.max(1, text.length) * cw) / 2;
+    return limit / Math.hypot(a, b);
+  };
+  let fallback = fitFontFor(lines.value, CENTRE_VALUE_WIDTH);
+  if (nodeText) fallback = Math.min(fallback, fitFontFor(nodeText, CENTRE_CHAR_WIDTH));
+  const finalFont = Math.min(8, Math.max(3, fallback));
+  return attempt(finalFont, ['parent', 'icon', 'title'], true) ?? [];
 }
 
 /**

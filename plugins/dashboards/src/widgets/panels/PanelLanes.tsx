@@ -201,6 +201,8 @@ export function PanelLanes(props: {
                     lineHeight: 1.15,
                     whiteSpace: 'nowrap',
                     minWidth: 0,
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
                   }}
                 >
                   <Box
@@ -209,6 +211,9 @@ export function PanelLanes(props: {
                       fontSize: one ? 15 : 17,
                       fontVariantNumeric: 'tabular-nums',
                       order: one ? 1 : 0,
+                      maxWidth: '100%',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
                     }}
                   >
                     {worst.row.value}
@@ -246,7 +251,7 @@ export function PanelLanes(props: {
                     display: 'grid',
                     gridTemplateColumns: `${
                       withIcon ? 'auto ' : ''
-                    }${labelWidth}px minmax(40px, 1fr) ${noteWidth}px 14px`,
+                    }minmax(0, ${labelWidth}px) minmax(40px, 1fr) minmax(0, ${noteWidth}px) 14px`,
                     columnGap: wide ? '16px' : '12px',
                     alignItems: 'center',
                     height: rowHeight,

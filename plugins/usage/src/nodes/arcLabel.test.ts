@@ -120,4 +120,22 @@ describe('centreLines', () => {
     expect(title.text.endsWith('…')).toBe(true);
     expect(title.text.length * 14 * 0.6).toBeLessThanOrEqual(160);
   });
+
+  it('shrinks 100+ CPU values smoothly and fits inside small discs', () => {
+    for (const value of ['105 cores', '128.50 cores']) {
+      for (const r of [48, 35, 28]) {
+        const out = centreLines(r, 14, {
+          title: 'worker-1',
+          value,
+          node: '100% of node',
+          nodeShort: '100%',
+          icon: false,
+        });
+        const val = out.find(l => l.kind === 'value');
+        expect(val).toBeDefined();
+        expect(val!.fontSize).toBeLessThanOrEqual(14);
+        expect(val!.text.length * val!.fontSize * 0.68).toBeLessThanOrEqual(2 * (r - 4) + 1e-6);
+      }
+    }
+  });
 });

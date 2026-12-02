@@ -15,6 +15,7 @@ import { colourAt } from '../palette';
 import {
   arcPath,
   ArcShape,
+  CENTRE,
   fitCentreText,
   layoutArcs,
   SunburstData,
@@ -59,6 +60,7 @@ export function SunburstChart({
 }: SunburstChartProps): JSX.Element {
   const theme = useTheme();
   const mode = theme.palette.mode === 'dark' ? 'dark' : 'light';
+  const centreClipId = `usage-sb-centre-${React.useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [active, setActive] = React.useState<string | null>(null);
   const [picked, setPicked] = React.useState<string | null>(null);
 
@@ -149,6 +151,11 @@ export function SunburstChart({
             touchAction: 'manipulation',
           }}
         >
+          <defs>
+            <clipPath id={centreClipId}>
+              <circle r={RADIUS * CENTRE - 1.5} />
+            </clipPath>
+          </defs>
           <path d={trackPath(RADIUS)} fill={track} fillRule="evenodd" data-sunburst-track />
           {arcs.map(a => {
             const id = arcId(a);
@@ -197,6 +204,7 @@ export function SunburstChart({
           })}
           <g
             data-sunburst-centre
+            clipPath={`url(#${centreClipId})`}
             style={{ pointerEvents: 'none' }}
             textAnchor="middle"
             fill={theme.palette.text.primary}

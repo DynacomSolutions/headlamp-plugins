@@ -13,6 +13,7 @@ import { useElementSize } from '../promql/useElementSize';
 import {
   arcPath,
   ArcShape,
+  CENTRE,
   fitCentreText,
   layoutArcs,
   SunburstData,
@@ -89,6 +90,7 @@ function CategorySunburstChart({
 }: SunburstChartProps): JSX.Element {
   const theme = useTheme();
   const mode = theme.palette.mode === 'dark' ? 'dark' : 'light';
+  const centreClipId = `sb-cat-centre-${React.useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [active, setActive] = React.useState<string | null>(null);
   const [picked, setPicked] = React.useState<string | null>(null);
 
@@ -187,6 +189,11 @@ function CategorySunburstChart({
           touchAction: 'manipulation',
         }}
       >
+        <defs>
+          <clipPath id={centreClipId}>
+            <circle r={RADIUS * CENTRE - 1.5} />
+          </clipPath>
+        </defs>
         <path d={trackPath(RADIUS)} fill={track} fillRule="evenodd" data-sunburst-track />
         {arcs.map(a => {
           const id = arcId(a);
@@ -233,6 +240,7 @@ function CategorySunburstChart({
         })}
         <g
           data-sunburst-centre
+          clipPath={`url(#${centreClipId})`}
           style={{ pointerEvents: 'none' }}
           textAnchor="middle"
           fill={theme.palette.text.primary}
@@ -347,6 +355,7 @@ function CategorySunburstChart({
                     component="span"
                     sx={{
                       fontWeight: 700,
+                      flex: 'none',
                       whiteSpace: 'nowrap',
                       fontVariantNumeric: 'tabular-nums',
                     }}
@@ -357,8 +366,10 @@ function CategorySunburstChart({
                     component="span"
                     sx={{
                       color: 'text.secondary',
+                      flex: 'none',
                       minWidth: 34,
                       textAlign: 'right',
+                      whiteSpace: 'nowrap',
                       fontVariantNumeric: 'tabular-nums',
                     }}
                   >
