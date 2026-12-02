@@ -992,3 +992,36 @@ the multi network series exist. A network with no series shows grey lines and a 
 
 Each widget settings dialog has a multiline query editor and a **Run** button. The preview is an
 instant query with no filters, so it shows every namespace and node.
+
+### Momento dashboard (GitOps)
+
+The file [`gitops/momento.json`](gitops/momento.json) is a ready dashboard for Momento, the shared task tracker.
+It uses only the PromQL widgets above, so it needs no widget code and no Momento API. Every query reads the metrics of
+the scrape job `momento`.
+
+It ships from the cluster repository, not from this plugin. The cluster repository holds a ConfigMap in the namespace
+`headlamp-dashboards` with the label `headlamp.dev/dashboard: 'true'`. Its `dashboard.json` key is a copy of this file.
+When the file changes here, copy it again. Argo CD owns the ConfigMap, so edits in the UI do not stay (see Storage).
+
+| Tab               | What it shows                                                                                                  |
+| ----------------- | -------------------------------------------------------------------------------------------------------------- |
+| Queue and flow    | Ready queue, issues by status, moves to done, lead and cycle time (p50, p90), progress, issues at risk, slip.  |
+| Leases            | Active leases, lease expiries by project, claim attempts by result.                                            |
+| Collisions        | Claim refusals by reason (`fence_mismatch` and `lease_held` stand out), duplicates, problem intake.            |
+| AI                | Cost (USD) and tokens by project, by epic, by model class and by direction.                                    |
+| Memory            | Files and bytes against the limits, calls, refusals, conflicts, sync runs and their age, pruning.              |
+| Streams and health | Event streams, HTTP p90 latency by route, MCP calls by tool, process memory against 256 MiB, dead letters.     |
+
+- **Replicas.** A series that the store gives to every replica (queue, leases, expiries, progress, memory size) uses the
+  maximum across replicas. A counter that each process keeps (claims, refusals, HTTP, MCP, memory calls) uses the sum
+  of the rates. AI project totals follow ADR 0004 of Momento: the largest replica total, never the sum of the largest
+  buckets. The AI epic table reads the one replica with the largest total.
+- **Labels.** Only bounded labels show: project, epic, status, model class and the like. No panel shows an instance or a
+  pod.
+- **Not here.** Panels that need the Momento stats API are left out, because Headlamp cannot call it with the
+  rights of the viewer: the age of the oldest ready issue, the top expiring principals, AI use against budget, open
+  problems by scope and the target date of a milestone.
+- **Access.** Per-project data (project keys, epic numbers, principal names in the memory sync table) is visible to
+  every Headlamp user who can open the dashboard (owner decision, 2 December 2026).
+- **Guard.** `src/spec/gitopsMomento.test.ts` checks that the file is a valid spec, uses built-in PromQL widgets,
+  filters every metric on the job and uses no instance or pod label.
