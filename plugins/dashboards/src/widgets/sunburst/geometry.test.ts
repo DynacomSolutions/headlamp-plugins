@@ -174,6 +174,13 @@ describe('fitCentreText', () => {
     );
     expect(fitCentreText('x'.repeat(200), 9, 0, R)).toBe(3);
   });
+  it('keeps 100+ CPU values inside the hole chord with padding', () => {
+    for (const text of ['105 cores', '128.50 cores', '100%']) {
+      const font = fitCentreText(text, 22, 3, R, true);
+      const halfWidth = (text.length * 0.7 * font) / 2;
+      expect(Math.hypot(halfWidth, 3 + font * 0.5)).toBeLessThanOrEqual(hole - 3 + 1e-6);
+    }
+  });
 });
 
 describe('layoutNodeArcs', () => {

@@ -44,6 +44,20 @@ const CX = 100;
 const CY = 100;
 const R = 78;
 const W = 16;
+const GAUGE_GLYPH = 0.62;
+const GAUGE_GLYPH_BOLD = 0.7;
+
+/** The largest font size (up to `base`) that keeps `text` inside `maxWidth` viewBox units. */
+export function fitGaugeText(
+  text: string,
+  base: number,
+  maxWidth: number,
+  bold = false
+): number {
+  const chars = Math.max(1, text.length);
+  const glyph = bold ? GAUGE_GLYPH_BOLD : GAUGE_GLYPH;
+  return Math.min(base, Math.max(5, maxWidth / (chars * glyph)));
+}
 
 /** A point on the half circle: fraction 0 is the left end, 1 the right end. */
 export function arcPoint(fraction: number, r = R): [number, number] {
@@ -105,6 +119,9 @@ function GaugeWidget({
   else if (value === null) body = <Notice kind="empty">The query returned no value.</Notice>;
   else {
     const frac = gaugeFraction(value, min, max);
+    const minText = formatValue(min, unit, { compact: true });
+    const maxText = formatValue(max, unit, { compact: true });
+    const valueText = formatValue(value, unit);
     body = (
       <Box
         sx={{
@@ -145,21 +162,33 @@ function GaugeWidget({
               />
             );
           })}
-          <text x={CX - R} y={CY + 14} textAnchor="middle" fontSize={9} fill={ink.muted}>
-            {formatValue(min, unit, { compact: true })}
+          <text
+            x={CX - R}
+            y={CY + 14}
+            textAnchor="middle"
+            fontSize={fitGaugeText(minText, 9, 40)}
+            fill={ink.muted}
+          >
+            {minText}
           </text>
-          <text x={CX + R} y={CY + 14} textAnchor="middle" fontSize={9} fill={ink.muted}>
-            {formatValue(max, unit, { compact: true })}
+          <text
+            x={CX + R}
+            y={CY + 14}
+            textAnchor="middle"
+            fontSize={fitGaugeText(maxText, 9, 40)}
+            fill={ink.muted}
+          >
+            {maxText}
           </text>
           <text
             x={CX}
             y={CY - 6}
             textAnchor="middle"
-            fontSize={26}
+            fontSize={fitGaugeText(valueText, 26, 124, true)}
             fontWeight={600}
             fill={ink.primary}
           >
-            {formatValue(value, unit)}
+            {valueText}
           </text>
         </svg>
         <Box
@@ -168,11 +197,23 @@ function GaugeWidget({
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
+            maxWidth: '100%',
+            minWidth: 0,
             pb: 0.5,
           }}
         >
           {config.label && (
-            <Box sx={{ color: ink.secondary, fontSize: 'clamp(0.75rem, 5cqmin, 1.1rem)' }}>
+            <Box
+              title={config.label}
+              sx={{
+                color: ink.secondary,
+                fontSize: 'clamp(0.75rem, 5cqmin, 1.1rem)',
+                maxWidth: '100%',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
               {config.label}
             </Box>
           )}

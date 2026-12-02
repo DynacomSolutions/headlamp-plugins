@@ -242,7 +242,7 @@ export interface HoleLine {
 }
 
 const HOLE_LINE_HEIGHT = 1.15;
-const HOLE_PAD = 2;
+const HOLE_PAD = 3;
 const SCALE_STEP = 0.05;
 
 /** `text` in two parts at the space or dash nearest to its middle, or null when it has none. */
@@ -272,8 +272,8 @@ export function fitHole(
   o: { hole: number; minFont: number; measure: TextMeasure }
 ): HoleLine[] {
   const fitsLine = (text: string, font: number, weight: number, y: number): boolean => {
-    const halfWidth = o.measure.width(text, font, weight) / 2;
-    return Math.hypot(halfWidth, Math.abs(y) + font * 0.45) <= o.hole - HOLE_PAD;
+    const halfWidth = (o.measure.width(text, font, weight) * (weight >= 600 ? 1.08 : 1)) / 2;
+    return Math.hypot(halfWidth, Math.abs(y) + font * 0.52) <= o.hole - HOLE_PAD;
   };
   const stack = (
     parts: Array<{ id: string; text: string; font: number; weight: number }>
@@ -297,7 +297,8 @@ export function fitHole(
       const s = Math.max(scale, 0);
       for (const split of [false, true]) {
         const parts = kept.flatMap(i => {
-          const font = Math.max(i.base * s, o.minFont);
+          const floor = Math.min(i.base, o.minFont);
+          const font = Math.max(i.base * s, floor);
           const two = split && i.canSplit ? splitText(i.text) : null;
           return (two ?? [i.text]).map(text => ({ id: i.id, text, font, weight: i.weight }));
         });

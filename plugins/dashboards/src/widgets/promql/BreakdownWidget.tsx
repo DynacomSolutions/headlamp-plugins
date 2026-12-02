@@ -56,6 +56,29 @@ export function sliceAngles(groups: Group[]): Slice[] {
   return out;
 }
 
+const DONUT_GLYPH = 0.62;
+const DONUT_GLYPH_BOLD = 0.7;
+const DONUT_PAD = 3;
+
+/** The largest font size (up to `base`) that keeps a centred line inside a donut hole of radius `r`. */
+export function fitDonutText(
+  text: string,
+  base: number,
+  offsetY: number,
+  r: number,
+  bold = false
+): number {
+  const limit = Math.max(0, r - DONUT_PAD);
+  const y = Math.abs(offsetY);
+  if (limit <= y) return Math.min(base, 4);
+  const a = (Math.max(1, text.length) * (bold ? DONUT_GLYPH_BOLD : DONUT_GLYPH)) / 2;
+  const b = 0.5;
+  const denom = a * a + b * b;
+  const disc = denom * limit * limit - a * a * y * y;
+  const maxFont = (Math.sqrt(Math.max(0, disc)) - b * y) / denom;
+  return Math.min(base, Math.max(4, maxFont));
+}
+
 function Donut(props: {
   groups: Group[];
   unit: Unit;
@@ -65,12 +88,19 @@ function Donut(props: {
   kiosk: boolean;
 }): JSX.Element {
   const { groups, unit, colourFor, ink, size, kiosk } = props;
+  const clipId = `donut-centre-${React.useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   const [active, setActive] = React.useState<string | null>(null);
   const slices = React.useMemo(() => sliceAngles(groups), [groups]);
   const total = groups.reduce((a, g) => a + Math.max(0, g.value), 0);
   const shown = groups.find(g => g.key === active);
   const R = 90;
   const r = 58;
+  const labelText = shown
+    ? shown.name.length > 18
+      ? `${shown.name.slice(0, 17)}...`
+      : shown.name
+    : 'Total';
+  const valueText = formatValue(shown ? shown.value : total, unit);
   return (
     <Box
       sx={{
@@ -98,6 +128,11 @@ function Donut(props: {
           style={{ height: '100%', maxWidth: '100%', aspectRatio: '1' }}
           onPointerLeave={() => setActive(null)}
         >
+          <defs>
+            <clipPath id={clipId}>
+              <circle cx={100} cy={100} r={r - 2} />
+            </clipPath>
+          </defs>
           {slices.map(s => (
             <path
               key={s.group.key}
@@ -116,29 +151,29 @@ function Donut(props: {
               )})`}</title>
             </path>
           ))}
-          <text
-            x={100}
-            y={shown ? 92 : 104}
-            textAnchor="middle"
-            fontSize={shown ? 11 : 13}
-            fill={ink.secondary}
-          >
-            {shown
-              ? shown.name.length > 18
-                ? `${shown.name.slice(0, 17)}...`
-                : shown.name
-              : 'Total'}
-          </text>
-          <text
-            x={100}
-            y={shown ? 112 : 124}
-            textAnchor="middle"
-            fontSize={17}
-            fontWeight={600}
-            fill={ink.primary}
-          >
-            {formatValue(shown ? shown.value : total, unit)}
-          </text>
+          <g clipPath={`url(#${clipId})`} style={{ pointerEvents: 'none' }}>
+            <text
+              x={100}
+              y={90}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fontSize={fitDonutText(labelText, shown ? 11 : 13, -10, r, false)}
+              fill={ink.secondary}
+            >
+              {labelText}
+            </text>
+            <text
+              x={100}
+              y={110}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fontSize={fitDonutText(valueText, 17, 10, r, true)}
+              fontWeight={600}
+              fill={ink.primary}
+            >
+              {valueText}
+            </text>
+          </g>
         </svg>
       </Box>
       <Box
@@ -202,7 +237,13 @@ function Donut(props: {
             </Box>
             <Box
               component="span"
-              sx={{ fontVariantNumeric: 'tabular-nums', color: ink.primary, fontWeight: 600 }}
+              sx={{
+                fontVariantNumeric: 'tabular-nums',
+                color: ink.primary,
+                fontWeight: 600,
+                whiteSpace: 'nowrap',
+                flex: 'none',
+              }}
             >
               {formatValue(g.value, unit)}
             </Box>
@@ -213,6 +254,8 @@ function Donut(props: {
                 textAlign: 'right',
                 fontVariantNumeric: 'tabular-nums',
                 color: ink.secondary,
+                whiteSpace: 'nowrap',
+                flex: 'none',
               }}
             >
               {formatShare(g.value, total)}
@@ -234,7 +277,11 @@ function Bars(props: {
   const total = groups.reduce((a, g) => a + Math.max(0, g.value), 0);
   const max = Math.max(0, ...groups.map(g => g.value));
   return (
-    <Box role="list" aria-label="Groups" sx={{ height: '100%', overflow: 'auto', fontSize: 12 }}>
+    <Box
+      role="list"
+      aria-label="Groups"
+      sx={{ height: '100%', overflowY: 'auto', overflowX: 'hidden', fontSize: 12 }}
+    >
       {groups.map(g => (
         <Box
           role="listitem"
@@ -275,12 +322,18 @@ function Bars(props: {
               color: ink.primary,
               fontWeight: 600,
               textAlign: 'right',
+              whiteSpace: 'nowrap',
             }}
           >
             {formatValue(g.value, unit)}
           </Box>
           <Box
-            sx={{ fontVariantNumeric: 'tabular-nums', color: ink.secondary, textAlign: 'right' }}
+            sx={{
+              fontVariantNumeric: 'tabular-nums',
+              color: ink.secondary,
+              textAlign: 'right',
+              whiteSpace: 'nowrap',
+            }}
           >
             {formatShare(g.value, total)}
           </Box>

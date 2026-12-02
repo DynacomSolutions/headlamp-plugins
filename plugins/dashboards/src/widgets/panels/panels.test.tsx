@@ -30,6 +30,7 @@ import { PanelTables } from './PanelTables';
 import { PanelView } from './PanelView';
 import { panelWidget } from './PanelWidget';
 import { sparklinePoints } from './Sparkline';
+import { StatTiles } from './StatTiles';
 
 const wrap = (ui: React.ReactNode, mode: 'light' | 'dark' = 'light') => (
   <MemoryRouter>
@@ -278,7 +279,10 @@ describe('SunburstChart by node', () => {
 
   it('keeps the centre total, and shows node and category on hover', () => {
     const { container } = render(wrap(<SunburstChart data={data} title="CPU" format={fmt} />));
-    const centre = () => container.querySelector('[data-sunburst-centre]')!.textContent;
+    const centre = () =>
+      Array.from(container.querySelectorAll('[data-sunburst-centre] text'))
+        .map(t => t.textContent)
+        .join(' ');
     expect(centre()).toContain('50 u');
     expect(centre()).toContain('of 100 u (50%)');
     const sys = container.querySelector('[data-arc="category"][data-key="system"]')!;
@@ -613,5 +617,20 @@ describe('PanelTables', () => {
       )
     );
     expect(container.querySelectorAll('[data-table]')).toHaveLength(1);
+  });
+
+  it('scales StatTiles numerals down in narrow containers and sets title for ellipsis', () => {
+    const stats = [
+      { label: 'CPU', value: '128.50 cores', status: 'warn' as const },
+      { label: 'Load', value: '100%', status: 'ok' as const },
+    ];
+    const wide = render(wrap(<StatTiles stats={stats} width={500} />));
+    const narrow = render(wrap(<StatTiles stats={stats} width={160} />));
+    const wideVal = wide.container.querySelector('[data-stat] > div') as HTMLElement;
+    const narrowVal = narrow.container.querySelector('[data-stat] > div') as HTMLElement;
+    expect(narrowVal.getAttribute('title')).toBe('128.50 cores');
+    expect(parseFloat(getComputedStyle(narrowVal).fontSize)).toBeLessThan(
+      parseFloat(getComputedStyle(wideVal).fontSize)
+    );
   });
 });

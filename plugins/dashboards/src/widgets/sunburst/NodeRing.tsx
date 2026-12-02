@@ -208,7 +208,9 @@ export function NodeRing({
   customTooltip = false,
 }: NodeRingProps): JSX.Element {
   const theme = useTheme();
-  const hatchId = React.useRef(`sb-hatch-${++patternCounter}`).current;
+  const instanceId = React.useRef(++patternCounter).current;
+  const hatchId = `sb-hatch-${instanceId}`;
+  const centreClipId = `sb-centre-${instanceId}`;
   const { baseColour, mode } = colours;
 
   const nodes = React.useMemo(() => data.nodes ?? [], [data.nodes]);
@@ -326,15 +328,13 @@ export function NodeRing({
     ];
     // Show the lines in reading order: label, value, sub.
     const order = ['label', 'value', 'sub'];
-    const lines = fitHole(
-      items.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)),
-      {
-        hole: RADIUS * CENTRE,
-        minFont: MIN_TEXT_PX / pxPerUnit,
-        measure: canvasMeasure(family),
-      }
-    );
-    return lines;
+    const sorted = items.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+    const hole = RADIUS * CENTRE;
+    const minFont = MIN_TEXT_PX / pxPerUnit;
+    const measure = canvasMeasure(family);
+    const lines = fitHole(sorted, { hole, minFont, measure });
+    if (lines.length > 0 || minFont <= 5) return lines;
+    return fitHole(sorted, { hole, minFont: Math.min(minFont, 5), measure });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [centreLabel, centreValue, centreSub, pxPerUnit, family, fontsLoaded]);
 
@@ -368,6 +368,9 @@ export function NodeRing({
             fill="none"
           />
         </pattern>
+        <clipPath id={centreClipId}>
+          <circle r={RADIUS * CENTRE - 1.5} />
+        </clipPath>
       </defs>
       {arcs.map(a => {
         const d = arcPath(a.inner, a.outer, a.start, a.end);
@@ -492,6 +495,7 @@ export function NodeRing({
       })}
       <g
         data-sunburst-centre
+        clipPath={`url(#${centreClipId})`}
         style={{ pointerEvents: 'none' }}
         textAnchor="middle"
         fill={theme.palette.text.primary}

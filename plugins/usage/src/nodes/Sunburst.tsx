@@ -155,8 +155,10 @@ export function Sunburst(props: {
     subject,
   } = props;
   const theme = useTheme();
-  // One pattern per chart instance, so two charts on a page never share an id.
-  const hatchId = `sb-hatch-${React.useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  // One pattern and clip path per chart instance, so two charts on a page never share an id.
+  const uid = React.useId().replace(/[^a-zA-Z0-9_-]/g, '');
+  const hatchId = `sb-hatch-${uid}`;
+  const centreClipId = `sb-centre-${uid}`;
   // The chart keeps room for a selected arc to grow past the outer ring.
   const pad = compact ? 0 : SELECT_PAD;
   const radius = size / 2 - pad;
@@ -322,6 +324,7 @@ export function Sunburst(props: {
     .filter(l => l.kind !== 'icon')
     .map(l => l.text)
     .join(', ');
+  const pctText = `${Math.round(centre.share * 100)}%`;
 
   return (
     <svg
@@ -359,6 +362,9 @@ export function Sunburst(props: {
             fill="none"
           />
         </pattern>
+        <clipPath id={centreClipId}>
+          <circle r={Math.max(0, centreR - 1)} />
+        </clipPath>
       </defs>
       <circle
         data-rim
@@ -504,17 +510,25 @@ export function Sunburst(props: {
           true
         )}
       />
-      <g style={{ pointerEvents: 'none' }} textAnchor="middle" fill={theme.palette.text.primary}>
+      <g
+        clipPath={`url(#${centreClipId})`}
+        style={{ pointerEvents: 'none' }}
+        textAnchor="middle"
+        fill={theme.palette.text.primary}
+      >
         {compact
           ? // Zoomed in, 100% of the focus says nothing, so the compact centre stays empty.
             !zoomed && (
               <text
                 y={0}
                 dominantBaseline="central"
-                fontSize={Math.min(fontSize * 1.8, (centreR * 1.6) / 3 / CHAR_WIDTH)}
+                fontSize={Math.min(
+                  fontSize * 1.8,
+                  (centreR * 1.6) / Math.max(3, pctText.length) / CHAR_WIDTH
+                )}
                 fontWeight={600}
               >
-                {Math.round(centre.share * 100)}%
+                {pctText}
               </text>
             )
           : lines.map(l =>

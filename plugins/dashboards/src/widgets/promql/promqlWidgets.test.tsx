@@ -20,10 +20,11 @@ import {
   BreakdownConfig,
   breakdownWidget,
   DEFAULT_BREAKDOWN,
+  fitDonutText,
   formatShare,
   sliceAngles,
 } from './BreakdownWidget';
-import { DEFAULT_GAUGE, gaugeFraction, gaugeWidget } from './GaugeWidget';
+import { DEFAULT_GAUGE, fitGaugeText, gaugeFraction, gaugeWidget } from './GaugeWidget';
 import { PROMQL_WIDGETS } from './index';
 import { parseMatrix } from './mapping';
 import { DEFAULT_STAT, reduceSeries, statValue, statWidget } from './StatWidget';
@@ -391,6 +392,30 @@ describe('breakdown', () => {
     expect(formatShare(1, 3000)).toBe('<0.1%');
     expect(formatShare(5, 0)).toBe('0%');
     expect(formatShare(7, 100)).toBe('7.0%');
+  });
+  it('scales donut centre text to stay inside the inner circle and clips the centre group', async () => {
+    for (const text of ['105 cores', '128.50 cores', '100%']) {
+      const font = fitDonutText(text, 17, 10, 58, true);
+      expect(font).toBeLessThanOrEqual(17);
+      const halfWidth = (text.length * 0.7 * font) / 2;
+      expect(Math.hypot(halfWidth, 10 + font * 0.5)).toBeLessThanOrEqual(55 + 1e-6);
+    }
+    request.mockResolvedValue(reply('vector', many(3)));
+    const C = breakdownWidget.Component;
+    const { container } = render(<C {...props(cfg())} />);
+    await waitFor(() => expect(container.querySelectorAll('[data-slice]')).toHaveLength(3));
+    const clip = container.querySelector('clipPath');
+    expect(clip).not.toBeNull();
+    expect(container.querySelector(`g[clip-path="url(#${clip?.id})"]`)).not.toBeNull();
+  });
+  it('scales gauge value and scale labels to fit inside the viewBox', () => {
+    for (const text of ['105 cores', '128.50 cores', '100%']) {
+      const font = fitGaugeText(text, 26, 124, true);
+      expect(font).toBeLessThanOrEqual(26);
+      expect(text.length * 0.7 * font).toBeLessThanOrEqual(124 + 1e-6);
+    }
+    const scaleFont = fitGaugeText('10000 cores', 9, 40);
+    expect(scaleFont).toBeLessThan(9);
   });
 });
 
