@@ -31,6 +31,8 @@ const ALIASES: Record<string, string> = {
   qwen: 'alibaba',
   google: 'google',
   gemini: 'google',
+  googleone: 'google',
+  googleoneai: 'google',
 };
 
 const canon = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]/g, '');

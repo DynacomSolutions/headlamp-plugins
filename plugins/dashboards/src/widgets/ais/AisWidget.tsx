@@ -1,8 +1,9 @@
 /*
  * The AIS widget (`ais.limits`): one widget for the limits, the pools, the identities and the
  * sessions of an AIS source. It reads four panels of the source (`limits`, `identities`,
- * `claude-swap` and `agents`) and joins them in the browser (see `join.ts`). Each panel is fetched
- * like the panel widget does, never sooner than the panel's own `refreshSeconds`.
+ * `pools` or legacy `claude-swap`, and `agents`) and joins them in the browser (see `join.ts`).
+ * Each panel is fetched like the panel widget does, never sooner than the panel's own
+ * `refreshSeconds`.
  */
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -23,15 +24,21 @@ export interface AisConfig {
   source: string;
   /**
    * `overview` (default) is the compact widget with stat tiles. `console` is the AIS tab: every
-   * pool open with its members, the pool limits on the pool row, no stat tiles.
+   * pool open with its providers and members, no stat tiles.
    */
   view?: 'overview' | 'console';
+  /**
+   * Collapse pool providers by default so only the pool and its provider totals show until clicked.
+   * When omitted, Overview starts minimised and Console tab starts expanded.
+   */
+  minimisePools?: boolean;
 }
 
 /** The panel ids that the AIS source serves. */
 export const AIS_PANELS = {
   limits: 'limits',
   identities: 'identities',
+  pools: 'pools',
   swap: 'claude-swap',
   agents: 'agents',
 } as const;
@@ -47,6 +54,10 @@ export function AisWidget({
   const { source, pending } = useSourceLookup(sourceId);
   const list = usePanelList(source, sourceId);
   const min = (id: string): number => list.panels.find(p => p.id === id)?.refreshSeconds ?? 0;
+  const hasPoolsPanel =
+    !list.loading && !list.error && list.panels.some(p => p.id === AIS_PANELS.pools);
+  const poolsId = hasPoolsPanel ? AIS_PANELS.pools : '';
+  const swapId = !list.loading && !hasPoolsPanel ? AIS_PANELS.swap : '';
   const args = [refreshSignal, reportRefreshed] as const;
   const limits = usePanel(
     source,
@@ -64,7 +75,8 @@ export function AisWidget({
     args[1],
     sourceId
   );
-  const swap = usePanel(source, AIS_PANELS.swap, args[0], min(AIS_PANELS.swap), args[1], sourceId);
+  const pools = usePanel(source, poolsId, args[0], min(AIS_PANELS.pools), args[1], sourceId);
+  const swap = usePanel(source, swapId, args[0], min(AIS_PANELS.swap), args[1], sourceId);
   const agents = usePanel(
     source,
     AIS_PANELS.agents,
@@ -73,7 +85,7 @@ export function AisWidget({
     args[1],
     sourceId
   );
-  const states = [limits, identities, swap, agents];
+  const states = [limits, identities, pools, swap, agents];
   useReportStale(
     states.reduce<number | undefined>(
       (a, s) =>
@@ -86,12 +98,13 @@ export function AisWidget({
       joinAis({
         limits: limits.panel,
         identities: identities.panel,
+        pools: pools.panel,
         swap: swap.panel,
         agents: agents.panel,
       }),
-    [limits.panel, identities.panel, swap.panel, agents.panel]
+    [limits.panel, identities.panel, pools.panel, swap.panel, agents.panel]
   );
-  if (states.some(s => s.loading) || pending) {
+  if (states.some(s => s.loading) || list.loading || pending) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', p: 2 }}>
         <CircularProgress size={24} aria-label="Loading the AIS data" />
@@ -117,6 +130,7 @@ export function AisWidget({
             kiosk={kiosk}
             editing={editing}
             view={config.view}
+            minimisePools={config.minimisePools ?? config.view !== 'console'}
           />
         </Box>
       )}
@@ -125,11 +139,17 @@ export function AisWidget({
 }
 
 function AisSettings(props: WidgetSettingsProps<AisConfig>): JSX.Element {
-  // The source and the view are the settings. The four panels are fixed, so there is no panel choice.
+  // The source, view and pool folding are the settings. The panels are fixed, so there is no panel choice.
   const { config, onChange } = props;
   const sources = useSources();
   const sourceId = sourceOf(config);
   const { source, pending } = useSourceLookup(sourceId);
+  const minimiseValue =
+    config.minimisePools === undefined
+      ? 'default'
+      : config.minimisePools
+      ? 'minimised'
+      : 'expanded';
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, pt: 1 }}>
       <TextField
@@ -137,7 +157,7 @@ function AisSettings(props: WidgetSettingsProps<AisConfig>): JSX.Element {
         size="small"
         label="Source"
         value={sourceId}
-        helperText="The panel source that serves the limits, identities, claude-swap and agents panels."
+        helperText="The panel source that serves the limits, identities, pools (or claude-swap) and agents panels."
         onChange={e => onChange({ ...config, source: e.target.value })}
       >
         {!source && (
@@ -156,11 +176,29 @@ function AisSettings(props: WidgetSettingsProps<AisConfig>): JSX.Element {
         size="small"
         label="View"
         value={config.view ?? 'overview'}
-        helperText="The console view opens every pool with its members and shows the pool limits on the pool row."
+        helperText="The console view opens every pool with its providers and identities and shows no stat tiles."
         onChange={e => onChange({ ...config, view: e.target.value as AisConfig['view'] })}
       >
         <MenuItem value="overview">Overview</MenuItem>
         <MenuItem value="console">Console tab</MenuItem>
+      </TextField>
+      <TextField
+        select
+        size="small"
+        label="Minimise pools"
+        value={minimiseValue}
+        helperText="Show only provider totals under each pool until clicked."
+        onChange={e => {
+          const v = e.target.value;
+          const next = { ...config };
+          if (v === 'default') delete next.minimisePools;
+          else next.minimisePools = v === 'minimised';
+          onChange(next);
+        }}
+      >
+        <MenuItem value="default">Default (by view)</MenuItem>
+        <MenuItem value="minimised">Minimised (providers only)</MenuItem>
+        <MenuItem value="expanded">Expanded (all identities)</MenuItem>
       </TextField>
     </Box>
   );

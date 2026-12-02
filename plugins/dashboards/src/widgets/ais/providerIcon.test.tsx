@@ -71,12 +71,21 @@ describe('provider logos', () => {
   });
 
   it('has a logo for every provider of the login panel, the limits panel and the gateway order', () => {
-    for (const name of Object.values(PROVIDER_NAME))
+    const noLogo = new Set(['subq', 'SubQ']);
+    for (const name of Object.values(PROVIDER_NAME)) {
+      if (noLogo.has(name)) continue;
       expect(providerLogoKey(name), name).toBeDefined();
-    for (const key of Object.keys(PROVIDER_NAME)) expect(providerLogoKey(key), key).toBeDefined();
-    for (const key of Object.values(LIMIT_PROVIDER))
+    }
+    for (const key of Object.keys(PROVIDER_NAME)) {
+      if (noLogo.has(key)) continue;
       expect(providerLogoKey(key), key).toBeDefined();
+    }
+    for (const key of Object.values(LIMIT_PROVIDER)) {
+      if (noLogo.has(key)) continue;
+      expect(providerLogoKey(key), key).toBeDefined();
+    }
     for (const key of PROVIDER_ORDER) expect(providerLogoKey(key), key).toBeDefined();
+    expect(providerLogoKey('SubQ')).toBeUndefined();
   });
 
   it('gives each logo real path data, a brand name and a 24 unit view', () => {
@@ -94,6 +103,9 @@ describe('provider logos', () => {
     expect(providerLogoKey('grok')).toBe('xai');
     expect(providerLogoKey('OpenCode Go')).toBe('opencode');
     expect(providerLogoKey('Google')).toBe('google');
+    expect(providerLogoKey('Google One AI')).toBe('google');
+    expect(providerLogoKey('googleone')).toBe('google');
+    expect(providerLogoKey('googleoneai')).toBe('google');
     expect(providerLogoIn('claude-acme')).toBe('claude');
     expect(providerLogoIn('Anthropic / acme')).toBe('anthropic');
     expect(providerLogoIn('t3-codex-acme')).toBe('openai');
@@ -225,12 +237,17 @@ describe('logos in the AIS widget', () => {
     expect(keys).toEqual(['anthropic', 'kimi', 'openai', 'opencode', 'pi', 'xai', 'zai'].sort());
   });
 
-  it('shows no logo on a pool line, only on a provider group', () => {
+  it('shows no logo on a pool line, and shows the provider logo on pool provider rows and provider groups', () => {
     const c = draw();
     const pool = c.querySelector('[data-ais-row^="pool:"], [data-ais-row="pool-one"]');
     expect(pool).not.toBeNull();
     expect((pool as Element).querySelector('[data-provider-icon]')).toBeNull();
     expect(c.querySelectorAll('[data-group-kind="pool"] [data-provider-icon]')).toHaveLength(0);
+    expect(
+      c.querySelector('[data-pool-provider="pool:pool-one:anthropic"] [data-provider-icon]')?.getAttribute(
+        'data-provider-icon'
+      )
+    ).toBe('claude');
     expect(
       c.querySelectorAll('[data-group-kind="provider"] [data-provider-icon]').length
     ).toBeGreaterThan(0);
