@@ -158,7 +158,7 @@ describe('chat navigation width', () => {
   it('keeps the title on one line with its full text in a tooltip label, and the time visible', async () => {
     renderChat();
     const nav = await screen.findByRole('navigation', { name: 'Chats' });
-    const title = within(nav).getAllByText('Why is api failing')[0];
+    const [title] = await within(nav).findAllByText('Why is api failing');
     expect(title.className).toMatch(/noWrap/);
     expect(within(nav).getAllByText(/ago|just now/).length).toBeGreaterThan(0);
   });
@@ -173,7 +173,7 @@ describe('chat navigation width', () => {
       return el;
     });
     expect(drawer.getAttribute('aria-label')).toBe('Chats');
-    fireEvent.click(within(drawer).getByRole('link', { name: /Why is api failing/ }));
+    fireEvent.click(await within(drawer).findByRole('link', { name: /Why is api failing/ }));
     await waitFor(() => expect(document.querySelector('.MuiDrawer-root')).toBeNull());
   });
 });
