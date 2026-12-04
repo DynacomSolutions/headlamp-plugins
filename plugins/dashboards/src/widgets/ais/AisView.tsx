@@ -31,6 +31,7 @@ import { ScrollArea } from '../../components/ScrollArea';
 import { InternalLink, useResolveLink } from '../../links';
 import { WidgetFooter } from '../footer';
 import { limitColours } from '../panels/limitColours';
+import type { Stat } from '../panels/model';
 import { StatTiles } from '../panels/StatTiles';
 import { STATUS_WORD, StatusMark } from '../panels/StatusMark';
 import { useTokens } from '../panels/tokens';
@@ -145,7 +146,31 @@ export function lineDetails(
 const poolTotalText = (members: number): string =>
   `Pool total, ${members} ${members === 1 ? 'member' : 'members'}`;
 
-function Legend(props: { limits: string[]; wide: boolean }): JSX.Element {
+/** The narrowest compact count tile of the focus view, in px (the chip label must stay readable). */
+const FOCUS_TILE_MIN = 64;
+/** The count tiles that stay when the focus view is too narrow for all of them, in order. */
+const FOCUS_TILE_KEEP = ['Sessions', 'Logged in', 'Expired', 'Pools'];
+
+/**
+ * The count tiles of the focus view: one row of compact tiles. When the width cannot hold every
+ * tile, only Sessions, Logged in, Expired and Pools stay (the tiles that tell most).
+ */
+export function focusTiles(stats: ReadonlyArray<Stat>, width: number): Stat[] {
+  if (width <= 0) return [...stats];
+  const room = Math.max(1, Math.floor((width + 6) / (FOCUS_TILE_MIN + 6)));
+  if (stats.length <= room) return [...stats];
+  // First drop the zero tiles that tell least (Expiring, Serving, Logged out).
+  const isZero = (s: Stat): boolean => s.value.trim() === '0';
+  const noZero = stats.filter(s => !(isZero(s) && !FOCUS_TILE_KEEP.includes(s.label)));
+  if (noZero.length <= room) return noZero;
+  return stats.filter(s => FOCUS_TILE_KEEP.includes(s.label)).slice(0, room);
+}
+
+/** Estimated width of a one-line key (swatch, name and gap for each window), in px. */
+export const legendWidth = (names: ReadonlyArray<string>): number =>
+  names.reduce((n, name) => n + 23 + Math.ceil(name.length * 6.6) + 12, 0);
+
+function Legend(props: { limits: string[]; wide: boolean; oneLine?: boolean }): JSX.Element {
   const tk = useTokens();
   const colours = React.useMemo(() => limitColours(props.limits, tk.mode), [props.limits, tk.mode]);
   return (
@@ -155,10 +180,11 @@ function Legend(props: { limits: string[]; wide: boolean }): JSX.Element {
       aria-label="Limits"
       sx={{
         display: 'flex',
-        flexWrap: 'wrap',
-        gap: '2px 20px',
+        flexWrap: props.oneLine ? 'nowrap' : 'wrap',
+        overflow: props.oneLine ? 'hidden' : undefined,
+        gap: props.oneLine ? '0 12px' : '2px 20px',
         alignItems: 'center',
-        fontSize: 12.5,
+        fontSize: props.oneLine ? 12 : 12.5,
         color: tk.fg2,
         flex: 'none',
       }}
@@ -765,6 +791,7 @@ export function AisView(props: {
   const wideRow = root.size.width / columns >= WIDE_ROW;
   const stacked = !consoleView && isStacked(root.size.width);
   const colours = React.useMemo(() => limitColours(model.limits, tk.mode), [model.limits, tk.mode]);
+  const [shown, setShown] = React.useState(Number.MAX_SAFE_INTEGER);
   // Every link goes to the AIS tab of the dashboard, or is dropped.
   const linkOf = (raw: string | undefined): string | undefined =>
     resolveLink(raw, { panelId: 'ais', sourceId });
@@ -867,6 +894,30 @@ export function AisView(props: {
     }
     return out;
   });
+  // The focus view draws the key only for the windows of the lines that show, and only on one line.
+  const rowWindows = (r: JSX.Element): string[] =>
+    (r.props as { windows?: string[] }).windows ?? [];
+  const windowsOf = (count: number): string[] =>
+    model.limits.filter(n => rows.slice(0, count).some(r => rowWindows(r).includes(n)));
+  // Whether the key shows depends on the first two lines only, which always show, so the key never
+  // flips on and off as the lines are counted. The names are those of the lines that show.
+  const guaranteed = windowsOf(2);
+  const fromShown = windowsOf(Math.min(shown, rows.length));
+  // A latch: when fewer than two lines show with the key, the key stays off until the box changes.
+  const [keyOff, setKeyOff] = React.useState(false);
+  const boxKey = `${root.size.width}x${root.size.height}`;
+  React.useLayoutEffect(() => setKeyOff(false), [boxKey]);
+  React.useLayoutEffect(() => {
+    if (focused && !keyOff && shown < Math.min(2, rows.length) && rows.length > 0) setKeyOff(true);
+  }, [focused, keyOff, shown, rows.length]);
+  const focusKey =
+    !focused || keyOff
+      ? []
+      : legendWidth(fromShown) <= root.size.width
+      ? fromShown
+      : legendWidth(guaranteed) <= root.size.width
+      ? guaranteed
+      : [];
   return (
     <Box
       ref={root.ref}
@@ -876,7 +927,7 @@ export function AisView(props: {
       sx={{
         display: 'flex',
         flexDirection: 'column',
-        gap: 1,
+        gap: focused ? 0.5 : 1,
         minWidth: 0,
         height: '100%',
         minHeight: 0,
@@ -887,17 +938,23 @@ export function AisView(props: {
         <StatTiles
           // The focus view keeps the count tiles only, in small tiles, so more lines fit.
           stats={
-            focused ? model.stats.filter((_s, i) => !model.textTiles.includes(i)) : model.stats
+            focused
+              ? focusTiles(
+                  model.stats.filter((_s, i) => !model.textTiles.includes(i)),
+                  root.size.width
+                )
+              : model.stats
           }
           width={root.size.width}
           textTiles={focused ? [] : model.textTiles}
-          columns={stacked ? STACK_TILE_COLUMNS : undefined}
+          columns={stacked && !focused ? STACK_TILE_COLUMNS : undefined}
           compact={focused}
         />
       )}
-      {model.limits.length > 0 && <Legend limits={model.limits} wide={wide} />}
+      {!focused && model.limits.length > 0 && <Legend limits={model.limits} wide={wide} />}
+      {focusKey.length > 0 && <Legend limits={focusKey} wide={false} oneLine />}
       {focused ? (
-        <FitRows label="Limits by pool and identity" rows={rows} />
+        <FitRows label="Limits by pool and identity" rows={rows} onShown={setShown} />
       ) : (
         <ScrollArea label="Limits by pool and identity">
           <Box
