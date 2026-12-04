@@ -11,6 +11,7 @@ import React from 'react';
 import { lastGoodStore, widgetCache } from '../cache/lastGood';
 import { useDashboardContext } from '../context';
 import { useWidgetDefinition } from '../hooks';
+import { enterBrowserFullscreen } from '../kiosk/Kiosk';
 import { StaleContext, StaleMarker } from '../resilience/stale';
 import { FooterContext } from '../widgets/footer';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -19,6 +20,8 @@ import { PlaceholderWidget } from './PlaceholderWidget';
 export interface FrameActions {
   menu(anchor: HTMLElement, sectionId: string, widgetId: string): void;
   settings(sectionId: string, widgetId: string): void;
+  /** Open the focus view of one widget: a query change on this dashboard. View mode only. */
+  focusView?(widgetId: string): void;
 }
 
 export interface WidgetFrameProps {
@@ -31,10 +34,15 @@ export interface WidgetFrameProps {
   actions: FrameActions;
   /** Draw in the one row header of the title bar: no card, no title, and the widget gets `compact`. */
   inline?: boolean;
+  /**
+   * The focus view: this widget alone fills the screen. The box has no border, and the title row
+   * shows only when `showTitle` is true.
+   */
+  focusView?: { showTitle: boolean };
 }
 
 function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
-  const { sectionId, id, type, title, config, selfScroll, actions, inline } = props;
+  const { sectionId, id, type, title, config, selfScroll, actions, inline, focusView } = props;
   const {
     filters,
     refreshSignal,
@@ -153,6 +161,55 @@ function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
     </Box>
   );
 
+  // The focus button: view mode only, and not in the focus view itself. It is a query change.
+  const focusButton = !editing && !kiosk && !focusView && actions.focusView && (
+    <IconButton
+      size="small"
+      aria-label={`Focus view of ${shownTitle}`}
+      data-focus-view-button
+      onClick={() => {
+        actions.focusView?.(id);
+        enterBrowserFullscreen();
+      }}
+    >
+      <Icon icon="mdi:fullscreen" width={18} height={18} />
+    </IconButton>
+  );
+
+  if (focusView) {
+    return (
+      <Box
+        data-widget={id}
+        data-focus-widget
+        sx={{ height: '100%', display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}
+      >
+        {focusView.showTitle && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flex: 'none', pb: 0.5 }}>
+            <Typography component="h3" noWrap sx={{ fontSize: 15, minWidth: 0, flex: 1 }}>
+              {shownTitle}
+            </Typography>
+            {staleSince !== undefined && <StaleMarker since={staleSince} cached={stale?.cached} />}
+          </Box>
+        )}
+        <Box
+          data-focus-body
+          sx={{
+            flex: '1 1 0',
+            minHeight: 0,
+            minWidth: 0,
+            // A widget that fills its box reads this height. A table or a list scrolls inside it.
+            overflow: scroll ? 'auto' : 'hidden',
+            display: 'flex',
+            flexDirection: 'column',
+            '& > *': { flex: '1 1 auto', minHeight: 0 },
+          }}
+        >
+          <FooterContext.Provider value={null}>{body}</FooterContext.Provider>
+        </Box>
+      </Box>
+    );
+  }
+
   if (inline) {
     return (
       <Box
@@ -194,8 +251,11 @@ function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
             {menu}
           </Box>
         )}
+        {focusButton && (
+          <Box sx={{ position: 'absolute', top: 0, right: 0, zIndex: 1 }}>{focusButton}</Box>
+        )}
         {staleSince !== undefined && (
-          <Box sx={{ position: 'absolute', top: 0, right: 0, zIndex: 1 }}>
+          <Box sx={{ position: 'absolute', top: 0, right: focusButton ? 28 : 0, zIndex: 1 }}>
             <StaleMarker since={staleSince} cached={stale?.cached} />
           </Box>
         )}
@@ -261,6 +321,9 @@ function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
             <Box sx={{ bgcolor: 'background.default', px: 0.5, pointerEvents: 'auto' }}>
               <StaleMarker since={staleSince} cached={stale?.cached} />
             </Box>
+          )}
+          {focusButton && (
+            <Box sx={{ bgcolor: 'background.default', pointerEvents: 'auto' }}>{focusButton}</Box>
           )}
           {menu && <Box sx={{ bgcolor: 'background.default', pointerEvents: 'auto' }}>{menu}</Box>}
         </Box>
