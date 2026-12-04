@@ -87,6 +87,10 @@ export interface WidgetProps<C = Record<string, unknown>> {
    */
   focused?: boolean;
   /**
+   * In the focus view, the one ring to show, from `ring=`. A widget without rings ignores it.
+   */
+  focusRing?: 'cpu' | 'memory';
+  /**
    * True when the widget draws inline in the one row header of the title bar: no card, no title
    * row, and about 48 px of height. A widget that has no compact form can ignore it.
    */

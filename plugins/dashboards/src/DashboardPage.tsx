@@ -90,6 +90,7 @@ import { ConflictError, StoredDashboard } from './storage/storage';
 import {
   baseFilters,
   buildPath,
+  FocusRing,
   parseFocus,
   parsePath,
   parseQuery,
@@ -227,6 +228,7 @@ function DashboardView({ name }: { name: string }): JSX.Element {
     widget?: string;
     title?: boolean;
     round?: boolean;
+    ring?: FocusRing | '';
     view?: string;
     refresh?: number;
     filters?: DashboardFilters;
@@ -237,6 +239,7 @@ function DashboardView({ name }: { name: string }): JSX.Element {
       widget: next.widget ?? query.widget,
       title: next.title ?? query.title,
       round: next.round ?? query.round,
+      ring: next.ring ?? query.ring,
       view: next.view ?? query.view,
       refresh: 'refresh' in next ? next.refresh : query.refresh,
       filters: next.filters ?? filters,
@@ -541,7 +544,8 @@ function DashboardView({ name }: { name: string }): JSX.Element {
   // ---- render ----
 
   // Leaving the kiosk or the focus view drops every option of both.
-  const exitKiosk = () => replaceQuery({ kiosk: false, widget: '', title: true, round: false });
+  const exitKiosk = () =>
+    replaceQuery({ kiosk: false, widget: '', title: true, round: false, ring: '' });
 
   // A kiosk never shows an error screen for a server that is only away: it waits and the load retries.
   if (!stored && kioskOn && (loaded.loading || isTransientError(loaded.error))) {
@@ -615,7 +619,7 @@ function DashboardView({ name }: { name: string }): JSX.Element {
               config={found.widget.config}
               selfScroll={found.widget.selfScroll}
               actions={frameActions}
-              focusView={{ showTitle: query.title }}
+              focusView={{ showTitle: query.title, ring: query.ring || undefined }}
             />
           </DashboardContext.Provider>
         ) : (

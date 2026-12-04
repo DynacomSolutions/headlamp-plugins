@@ -58,6 +58,7 @@ when they have their default value.
 | `widget=<id>`    | Focus view: a kiosk view of the one widget with this instance id (see below)                                  |
 | `title=0`        | With `widget`: hide the title row of the widget                                                               |
 | `round=1`        | With `widget`: round screen. The content stays inside the inscribed square                                    |
+| `ring=cpu` or `ring=memory` | With `widget`: show only this ring of a widget with two rings (CPU and memory). Other widgets ignore it |
 
 A filter key in the URL overrides the saved view, even with an empty value.
 
@@ -72,7 +73,7 @@ dashboard".
 
 With `round=1` the content has an inset of about 14.6% of the shorter side on each edge, so it stays inside the
 inscribed square of the circle. The screen is view only, so the Exit button is hidden. A tap shows it for 4 seconds.
-Exit removes `widget`, `title`, `round` and `kiosk` from the query. In view mode each widget has a "Focus view" icon
+Exit removes `widget`, `title`, `round`, `ring` and `kiosk` from the query. In view mode each widget has a "Focus view" icon
 button in its title row. It changes the query only, so it is no link.
 
 A widget keeps its own state in the param `w.<widget id>` (a widget with a second value uses

@@ -110,6 +110,32 @@ describe('query', () => {
     ).toBe('');
   });
 
+  it('parses and round trips ring, only with a widget', () => {
+    expect(parseQuery('').ring).toBe('');
+    expect(parseQuery('?widget=w1&ring=cpu').ring).toBe('cpu');
+    expect(parseQuery('?widget=w1&ring=memory').ring).toBe('memory');
+    // An invalid value is ignored.
+    expect(parseQuery('?widget=w1&ring=disk').ring).toBe('');
+    expect(parseQuery('?widget=w1&ring=').ring).toBe('');
+    // Without a widget it means nothing.
+    expect(parseQuery('?ring=cpu').ring).toBe('');
+    const q = {
+      edit: false,
+      kiosk: false,
+      widget: 'w1',
+      round: true,
+      ring: 'memory' as const,
+      view: '',
+      filters: base,
+    };
+    const s = serialiseQuery(q, base);
+    expect(s).toBe('?widget=w1&round=1&ring=memory');
+    expect(parseQuery(s)).toMatchObject({ widget: 'w1', round: true, ring: 'memory' });
+    // Dropped without a widget, as the other focus options are.
+    expect(serialiseQuery({ ...q, widget: '' }, base)).toBe('');
+    expect(serialiseQuery({ ...q, ring: '' }, base)).toBe('?widget=w1&round=1');
+  });
+
   it('writes only differences from the base', () => {
     expect(serialiseQuery({ edit: false, kiosk: false, view: '', filters: base }, base)).toBe('');
     const s = serialiseQuery(
