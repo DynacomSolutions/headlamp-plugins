@@ -45,6 +45,7 @@ function UsagePairWidgetView({
   kiosk,
   focused,
   focusRing,
+  focusRound,
   openFocus,
   cache,
 }: WidgetProps<UsagePairConfig>): JSX.Element {
@@ -112,6 +113,7 @@ function UsagePairWidgetView({
             kiosk={kiosk}
             focused={focused}
             focusOnly={focusOnly}
+            fillRound={focusRound}
             openFocus={openFocus}
           />
         </Box>
@@ -127,7 +129,7 @@ export const usagePairWidget: WidgetDefinition<UsagePairConfig> = {
     'Two rings of a panel (CPU and memory) as node-first sunbursts side by side, with one shared legend.',
   icon: 'mdi:chart-donut-variant',
   category: 'Charts',
-  roundChart: 'title',
+  roundChart: true,
   defaultSize: { w: 6, h: 8 },
   minSize: { w: 4, h: 6 },
   defaultConfig: {
