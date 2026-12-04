@@ -1,7 +1,7 @@
 /*
  * The focus button of one chart of a widget with more than one chart (the CPU ring and the memory
  * ring). It opens the focus view of that ring with the `openFocus` function that the widget frame
- * gives. A click is a query change on the same dashboard, never a link. The frame gives no function
+ * gives. The button sits on the top right corner of the ring box, like the focus button of the widget. A click is a query change on the same dashboard, never a link. The frame gives no function
  * in edit mode, in kiosk mode and in the focus view, so then no button shows.
  */
 import { Icon } from '@iconify/react';
@@ -30,9 +30,9 @@ export function RingFocusButton(props: {
       data-ring-focus-button={name}
       aria-label={`Focus view of the ${name === 'cpu' ? 'CPU' : 'memory'} ring`}
       onClick={() => openFocus(name)}
-      sx={{ p: '2px' }}
+      sx={{ position: 'absolute', top: 0, right: 0 }}
     >
-      <Icon icon="mdi:fullscreen" width={16} height={16} />
+      <Icon icon="mdi:fullscreen" width={18} height={18} />
     </IconButton>
   );
 }
