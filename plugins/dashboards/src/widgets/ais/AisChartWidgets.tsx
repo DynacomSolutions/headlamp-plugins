@@ -147,7 +147,8 @@ function GatewayWidget({
       {apps.length > 0 ? (
         <SunburstChart
           data={data}
-          title="Gateway tokens in 7 days, by app and key"
+          // The round focus view has no room for a sentence in the centre: one word, like "Agents".
+          title={focusRound ? 'Tokens' : 'Gateway tokens in 7 days, by app and key'}
           format={formatTokens}
           kiosk={kiosk}
           labelIcon={labelLogo}
