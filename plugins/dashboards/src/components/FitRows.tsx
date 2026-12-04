@@ -43,8 +43,10 @@ export function FitRows(props: {
   label?: string;
   /** The space under each row, in px. It counts in the height of the row. */
   gap?: number;
+  /** Called with the number of rows that show, each time it changes. */
+  onShown?: (count: number) => void;
 }): JSX.Element {
-  const { rows, label, gap = 0 } = props;
+  const { rows, label, gap = 0, onShown } = props;
   const box = React.useRef<HTMLDivElement>(null);
   const inner = React.useRef<HTMLDivElement>(null);
   const [count, setCount] = React.useState(rows.length);
@@ -69,6 +71,9 @@ export function FitRows(props: {
   }, [measure, rows.length]);
   const shown = Math.min(count, rows.length);
   const hidden = rows.length - shown;
+  React.useLayoutEffect(() => {
+    onShown?.(shown);
+  }, [onShown, shown]);
   return (
     <Box
       ref={box}

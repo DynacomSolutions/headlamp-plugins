@@ -19,8 +19,10 @@ import { parsePanel } from '../panels/model';
 import {
   AisView,
   COUNTDOWN_WIDTH,
+  focusTiles,
   isStacked,
   LANE_FONT,
+  legendWidth,
   LINE_HEIGHT,
   PERCENT_WIDTH,
   STACK_TILE_COLUMNS,
@@ -708,6 +710,38 @@ const viewAt = (width: number) =>
       ).container
   );
 
+describe('focusTiles', () => {
+  const tile = (label: string, value: string) => ({ label, value, status: 'ok' as const });
+  const all = [
+    tile('Sessions', '40'),
+    tile('Logged in', '5'),
+    tile('Expiring', '0'),
+    tile('Expired', '1'),
+    tile('Pools', '8'),
+    tile('Serving', '0'),
+  ];
+  it('keeps every tile when the width holds six', () => {
+    expect(focusTiles(all, 480)).toHaveLength(6);
+  });
+  it('drops the zero Expiring and Serving tiles first', () => {
+    expect(focusTiles(all, 318).map(s => s.label)).toEqual([
+      'Sessions',
+      'Logged in',
+      'Expired',
+      'Pools',
+    ]);
+  });
+  it('keeps only the four main tiles when more than four are not zero', () => {
+    const busy = all.map(s => ({ ...s, value: '2' }));
+    expect(focusTiles(busy, 318).map(s => s.label)).toEqual([
+      'Sessions',
+      'Logged in',
+      'Expired',
+      'Pools',
+    ]);
+  });
+});
+
 describe('isStacked', () => {
   it('decides on the widget width: narrow stacks, wide does not', () => {
     expect(isStacked(470)).toBe(true);
@@ -1181,25 +1215,29 @@ describe('multi-provider pools and minimised overview', () => {
       'pool:team:subq',
     ]);
     for (const p of providers) {
-      expect(p.querySelector('[data-provider-toggle]')?.getAttribute('aria-expanded')).toBe('false');
+      expect(p.querySelector('[data-provider-toggle]')?.getAttribute('aria-expanded')).toBe(
+        'false'
+      );
       expect(p.querySelectorAll('[data-lane]').length).toBeGreaterThan(0);
     }
     expect(
-      c.querySelector('[data-pool-provider="pool:team:anthropic"] [data-provider-icon]')?.getAttribute(
-        'data-provider-icon'
-      )
+      c
+        .querySelector('[data-pool-provider="pool:team:anthropic"] [data-provider-icon]')
+        ?.getAttribute('data-provider-icon')
     ).toBe('claude');
     expect(
-      c.querySelector('[data-pool-provider="pool:team:openai"] [data-provider-icon]')?.getAttribute(
-        'data-provider-icon'
-      )
+      c
+        .querySelector('[data-pool-provider="pool:team:openai"] [data-provider-icon]')
+        ?.getAttribute('data-provider-icon')
     ).toBe('openai');
     expect(
-      c.querySelector('[data-pool-provider="pool:team:google"] [data-provider-icon]')?.getAttribute(
-        'data-provider-icon'
-      )
+      c
+        .querySelector('[data-pool-provider="pool:team:google"] [data-provider-icon]')
+        ?.getAttribute('data-provider-icon')
     ).toBe('google');
-    expect(c.querySelector('[data-pool-provider="pool:team:subq"] [data-provider-icon]')).toBeNull();
+    expect(
+      c.querySelector('[data-pool-provider="pool:team:subq"] [data-provider-icon]')
+    ).toBeNull();
 
     // Individual pool members are NOT rendered until a provider is clicked.
     expect(c.querySelector('[data-ais-row="anthropic/claudea"]')).toBeNull();
@@ -1209,7 +1247,9 @@ describe('multi-provider pools and minimised overview', () => {
 
     // Clicking Claude expands only Claude's accounts, including the Not allowed indicator.
     fireEvent.click(
-      c.querySelector('[data-pool-provider="pool:team:anthropic"] [data-provider-toggle]') as Element
+      c.querySelector(
+        '[data-pool-provider="pool:team:anthropic"] [data-provider-toggle]'
+      ) as Element
     );
     expect(c.querySelector('[data-ais-row="anthropic/claudea"]')).not.toBeNull();
     const blocked = c.querySelector('[data-ais-row="anthropic/claudeb"]') as HTMLElement;
@@ -1246,15 +1286,7 @@ describe('multi-provider pools and minimised overview', () => {
   it('resets provider fold overrides when minimisePools changes', () => {
     const m = multiModel();
     const { container, rerender } = render(
-      wrap(
-        <AisView
-          model={m}
-          sourceId="ais-console"
-          kiosk={false}
-          editing={false}
-          minimisePools
-        />
-      )
+      wrap(<AisView model={m} sourceId="ais-console" kiosk={false} editing={false} minimisePools />)
     );
     // Expand Claude while minimised.
     fireEvent.click(
@@ -1280,15 +1312,7 @@ describe('multi-provider pools and minimised overview', () => {
 
     // Switch back to minimised: all providers start collapsed again.
     rerender(
-      wrap(
-        <AisView
-          model={m}
-          sourceId="ais-console"
-          kiosk={false}
-          editing={false}
-          minimisePools
-        />
-      )
+      wrap(<AisView model={m} sourceId="ais-console" kiosk={false} editing={false} minimisePools />)
     );
     expect(container.querySelector('[data-ais-row="anthropic/claudea"]')).toBeNull();
   });
@@ -1357,6 +1381,50 @@ describe('AisView in the focus view', () => {
     expect(hidden).toBeGreaterThan(0);
     expect(c.querySelector('[data-fit-more]')!.textContent).toBe(`+${hidden} more`);
     expect(shownRows(c).length + hidden).toBeGreaterThanOrEqual(total - 1);
+  });
+
+  const focusedAt = (width: number, box: number, row: number) => {
+    restore = mockFitSizes(box, row);
+    return withWidth(width, focusedView);
+  };
+
+  it.each([
+    [318, 318],
+    [472, 312],
+  ])('shows at least two whole lines and compact tiles on a %ix%i box', (width, height) => {
+    // The tiles and the footer take about 100 px, so two lines of 96 px and the "+N more" line need the key to stay off.
+    const c = focusedAt(width, height - 100, 96);
+    expect(shownRows(c).length).toBeGreaterThanOrEqual(2);
+    const tiles = c.querySelectorAll('[data-stat]');
+    expect(tiles.length).toBeGreaterThan(0);
+    expect(tiles.length).toBeLessThanOrEqual(6);
+    // One row of tiles: a flex row, never the two-row grid of a stacked widget.
+    expect(c.querySelector('[data-stats]')!.getAttribute('data-stat-columns')).toBeNull();
+    expect(c.querySelector('[data-fit-more]')).not.toBeNull();
+    expect(c.querySelector('[data-ais-summary]')).not.toBeNull();
+  });
+
+  it('keeps Sessions, Logged in, Expired and Pools when the tiles do not fit', () => {
+    const c = focusedAt(318, 200, 40);
+    const labels = Array.from(c.querySelectorAll('[data-stat-chip]')).map(e => e.textContent);
+    expect(labels).toEqual(['Sessions', 'Logged in', 'Expired', 'Pools']);
+  });
+
+  it('draws the key on one line, only for the windows of the lines that show', () => {
+    const c = focusedAt(472, 2000, 40);
+    const key = c.querySelector('[data-legend]');
+    if (key) {
+      expect(getComputedStyle(key).flexWrap).toBe('nowrap');
+      const names = Array.from(key.querySelectorAll('[data-legend-item]')).map(e =>
+        e.getAttribute('data-legend-item')
+      );
+      expect(legendWidth(names as string[])).toBeLessThanOrEqual(472);
+    }
+  });
+
+  it('hides the key when it would wrap past one line', () => {
+    const c = focusedAt(200, 2000, 40);
+    expect(c.querySelector('[data-legend]')).toBeNull();
   });
 
   it('draws the text of the lines at 12 px or more', () => {
