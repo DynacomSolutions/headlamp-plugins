@@ -75,7 +75,7 @@ export function focusSingleSize(width: number, height: number): number {
 
 /**
  * The focus view (a small screen): only the two rings, as big as the box allows. No filters, no
- * buttons, no summary. The rings show the whole view at the root, with no zoom and no selection.
+ * buttons, no summary. The rings show the whole view at the root, with no zoom. A tap selects an arc.
  */
 function FocusedRings({
   data,
@@ -93,6 +93,8 @@ function FocusedRings({
   const size = only ? focusSingleSize(box.width, box.height) : pair.size;
   const stacked = pair.stacked;
   const subject = React.useMemo(() => detailFor(cpu, mem, []).focus, [cpu, mem]);
+  // A tap on an arc selects it and the centre names it. A second tap, or a tap beside, clears it.
+  const [sel, setSel] = React.useState<string[] | null>(null);
   const chart = (resource: Resource, tree: NodeTree) => (
     <Box
       data-focus-ring={resource}
@@ -105,6 +107,8 @@ function FocusedRings({
         tree={tree}
         resource={resource}
         focus={[]}
+        selected={sel}
+        onSelect={setSel}
         size={size}
         rings={rings}
         subject={{ label: subject.label, icon: subject.icon }}
@@ -128,8 +132,6 @@ function FocusedRings({
           alignItems: 'center',
           justifyContent: 'center',
           gap: `${FOCUS_GAP}px`,
-          // A tap does nothing: the screen only shows the rings.
-          pointerEvents: 'none',
         }}
       >
         {size > 0 && (!only || only === 'cpu') && chart('cpu', cpu)}

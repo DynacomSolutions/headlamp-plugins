@@ -350,9 +350,9 @@ export function UsagePair({
                   title={r.title}
                   colours={colours}
                   kiosk
-                  shown={null}
-                  onActive={() => undefined}
-                  onPick={() => undefined}
+                  shown={picked}
+                  onActive={setActive}
+                  onPick={select}
                   size={f.ring}
                 />
               )

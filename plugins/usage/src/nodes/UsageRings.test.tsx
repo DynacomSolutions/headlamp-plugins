@@ -344,6 +344,23 @@ describe('UsageRings in the focus view', () => {
     expect(container.querySelectorAll('[data-focus-ring]')).toHaveLength(2);
   });
 
+  it('selects an arc with a tap in the focus view and clears it with a second tap', async () => {
+    sized(318, 318);
+    const { container } = mount({ kiosk: true, focused: true, focusRing: 'cpu' });
+    await flush();
+    const chart = container.querySelector('[data-focus-ring] svg') as SVGElement;
+    const before = chart.textContent;
+    const arc = container.querySelector('[data-focus-ring] path[data-key="k8s"]') as Element;
+    fireEvent.pointerDown(arc, { clientX: 1, clientY: 1 });
+    fireEvent.pointerUp(arc, { clientX: 1, clientY: 1 });
+    await flush();
+    expect(chart.textContent).not.toBe(before);
+    fireEvent.pointerDown(arc, { clientX: 1, clientY: 1 });
+    fireEvent.pointerUp(arc, { clientX: 1, clientY: 1 });
+    await flush();
+    expect(chart.textContent).toBe(before);
+  });
+
   it('draws a focus button on each ring in view mode, and none in kiosk or focus', async () => {
     sized(472, 640);
     const open = vi.fn();
