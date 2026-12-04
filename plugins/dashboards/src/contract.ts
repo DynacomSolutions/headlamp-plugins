@@ -81,6 +81,12 @@ export interface WidgetProps<C = Record<string, unknown>> {
   /** True in kiosk (full screen) mode: touch screen, no hover, no scrollbars. */
   kiosk: boolean;
   /**
+   * True when the widget is alone on a small screen (the focus view, `?widget=<id>`). Draw a
+   * view-only display that fills the box: no controls that need a pointer, charts sized to the
+   * box, no scrollbars. A widget that ignores it still works.
+   */
+  focused?: boolean;
+  /**
    * True when the widget draws inline in the one row header of the title bar: no card, no title
    * row, and about 48 px of height. A widget that has no compact form can ignore it.
    */

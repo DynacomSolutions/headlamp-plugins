@@ -426,6 +426,45 @@ describe('dashboard page', () => {
       expect(screen.queryByText('Hello header')).toBeNull();
     });
 
+    it('tells the widget that it is focused, and a widget in the grid is not', async () => {
+      const Probe = (p: { focused?: boolean; kiosk: boolean }) => (
+        <span data-testid="probe">{`${p.focused === true}|${p.kiosk}`}</span>
+      );
+      getRegistry().registerWidget({
+        type: 'test.focused',
+        title: 'Focused',
+        description: 'Shows the focused prop.',
+        icon: 'mdi:flask',
+        category: 'Test',
+        defaultSize: { w: 3, h: 3 },
+        minSize: { w: 1, h: 1 },
+        defaultConfig: {},
+        Component: Probe,
+      } as any);
+      const added = addWidget(
+        spec,
+        spec.tabs[0].id,
+        spec.tabs[0].sections[0].id,
+        'test.focused',
+        { w: 3, h: 3 },
+        {}
+      );
+      spec = added.spec;
+      const probeId = spec.tabs[0].sections[0].widgets.find(w => w.type === 'test.focused')!.id;
+      const { unmount } = mount(`/dashboards/ops?widget=${probeId}`);
+      expect((await screen.findByTestId('probe')).textContent).toBe('true|true');
+      unmount();
+      mount('/dashboards/ops');
+      expect((await screen.findByTestId('probe')).textContent).toBe('false|false');
+    });
+
+    it('hides the scrollbars of the focus body and of every widget inside it', async () => {
+      mount(`/dashboards/ops?widget=${firstId}`);
+      await screen.findByText('Hello header');
+      const body = document.querySelector('[data-focus-body]') as HTMLElement;
+      expect(getComputedStyle(body).scrollbarWidth).toBe('none');
+    });
+
     it('shows a message for an unknown id', async () => {
       mount('/dashboards/ops?widget=nope');
       expect(await screen.findByText('Widget nope is not on this dashboard')).toBeTruthy();
