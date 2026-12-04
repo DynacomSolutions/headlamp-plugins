@@ -21,7 +21,7 @@ vi.mock('./agents', async importOriginal => ({
 }));
 
 import { usageDashboardRingsWidget } from '../dashboardWidgets';
-import { ringsOf, UsageRings } from './UsageRings';
+import { focusRingLayout, ringsOf, UsageRings } from './UsageRings';
 
 const metric = (node: string, used: number): NodeMetrics => ({
   node,
@@ -274,5 +274,58 @@ describe('UsageRings', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('UsageRings in the focus view', () => {
+  const original = globalThis.ResizeObserver;
+  const sized = (width: number, height: number) => {
+    globalThis.ResizeObserver = class {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe() {
+        this.cb(
+          [{ contentRect: { width, height } } as unknown as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+  };
+  afterEach(() => {
+    globalThis.ResizeObserver = original;
+  });
+
+  it('draws both rings and no control, summary or filter', async () => {
+    sized(472, 312);
+    const { container } = mount({ kiosk: true, focused: true });
+    await flush();
+    expect(screen.getAllByRole('group', { name: /usage by group/ })).toHaveLength(2);
+    expect(container.querySelector('[data-usage-focused]')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Up one level' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open the selected segment' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Nodes|Category/ })).toBeNull();
+    expect(screen.queryByLabelText('4 rings')).toBeNull();
+    expect(screen.queryByText('Rings')).toBeNull();
+    expect(container.querySelector('[data-detail-panel]')).toBeNull();
+    expect(screen.queryByLabelText('Focus')).toBeNull();
+  });
+
+  it('keeps the normal view, with its controls, when not focused', async () => {
+    sized(472, 312);
+    const { container } = mount({ kiosk: true });
+    await flush();
+    expect(screen.getByRole('button', { name: 'Up one level' })).toBeTruthy();
+    expect(container.querySelector('[data-usage-focused]')).toBeNull();
+  });
+
+  it('sizes the rings from the box: side by side when wide, stacked when tall', () => {
+    expect(focusRingLayout(0, 0).size).toBe(0);
+    const wide = focusRingLayout(472, 312);
+    expect(wide.stacked).toBe(false);
+    expect(wide.size).toBeGreaterThan(200);
+    expect(focusRingLayout(300, 700).stacked).toBe(true);
+    const round = focusRingLayout(318, 318);
+    expect(round.size * (round.stacked ? 1 : 2)).toBeLessThanOrEqual(318);
   });
 });

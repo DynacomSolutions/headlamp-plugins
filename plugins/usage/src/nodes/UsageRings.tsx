@@ -14,10 +14,14 @@ import CircularProgress from '@mui/material/CircularProgress';
 import { ThemeProvider } from '@mui/material/styles';
 import React from 'react';
 import { useNodesSettings } from '../settings';
+import { detailFor } from './detail';
 import { Filters } from './Filters';
 import { kioskQuietSx, useKioskTheme } from './Kiosk';
 import { DEFAULT_RINGS, MAX_RINGS, MIN_RINGS } from './nodesUrl';
 import { NodeView } from './NodeView';
+import { Sunburst } from './Sunburst';
+import type { NodeTree, Resource } from './tree';
+import { useBoxSize } from './useBoxSize';
 import { useIdle } from './useIdle';
 import { NodesData, useNodesData } from './useNodesData';
 import { useNodeTrees } from './useNodeTrees';
@@ -42,6 +46,76 @@ interface ViewProps {
   data: NodesData;
   config: UsageRingsConfig;
   kiosk: boolean;
+}
+
+/** The height of the heading above a ring in the focus view, in px. */
+const FOCUS_HEAD = 20;
+const FOCUS_GAP = 4;
+
+/**
+ * The ring size and the layout of the focus view: side by side or stacked, whichever gives the
+ * bigger rings in the box.
+ */
+export function focusRingLayout(width: number, height: number): { size: number; stacked: boolean } {
+  if (width <= 0 || height <= 0) return { size: 0, stacked: false };
+  const side = Math.min((width - FOCUS_GAP) / 2, height - FOCUS_HEAD);
+  const stack = Math.min(width, (height - FOCUS_GAP) / 2 - FOCUS_HEAD);
+  return side >= stack
+    ? { size: Math.max(0, Math.floor(side)), stacked: false }
+    : { size: Math.max(0, Math.floor(stack)), stacked: true };
+}
+
+/**
+ * The focus view (a small screen): only the two rings, as big as the box allows. No filters, no
+ * buttons, no summary. The rings show the whole view at the root, with no zoom and no selection.
+ */
+function FocusedRings({ data, rings }: { data: NodesData; rings: number }): JSX.Element {
+  const { cpu, mem } = useNodeTrees(data, [], []);
+  const box = useBoxSize<HTMLDivElement>();
+  const { size, stacked } = focusRingLayout(box.width, box.height);
+  const subject = React.useMemo(() => detailFor(cpu, mem, []).focus, [cpu, mem]);
+  const chart = (resource: Resource, tree: NodeTree) => (
+    <Box
+      data-focus-ring={resource}
+      sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 'none' }}
+    >
+      <Box component="span" sx={{ fontSize: 14, lineHeight: `${FOCUS_HEAD}px`, fontWeight: 600 }}>
+        {resource === 'cpu' ? 'CPU' : 'Memory'}
+      </Box>
+      <Sunburst
+        tree={tree}
+        resource={resource}
+        focus={[]}
+        size={size}
+        rings={rings}
+        subject={{ label: subject.label, icon: subject.icon }}
+        quiet
+      />
+    </Box>
+  );
+  return (
+    <Box sx={{ flex: '1 1 0', minHeight: 0, width: '100%', position: 'relative' }}>
+      <Box
+        ref={box.ref}
+        data-usage-focused
+        sx={{
+          position: 'absolute',
+          inset: 0,
+          overflow: 'hidden',
+          display: 'flex',
+          flexDirection: stacked ? 'column' : 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: `${FOCUS_GAP}px`,
+          // A tap does nothing: the screen only shows the rings.
+          pointerEvents: 'none',
+        }}
+      >
+        {size > 0 && chart('cpu', cpu)}
+        {size > 0 && chart('memory', mem)}
+      </Box>
+    </Box>
+  );
 }
 
 /** The view state is local. A new initial ring count (a settings change) restarts it, via `key`. */
@@ -103,8 +177,10 @@ export function UsageRings(props: {
   refreshSignal: number;
   reportRefreshed: (at?: number) => void;
   kiosk: boolean;
+  /** The focus view of a small screen: only the rings, as big as the box allows. */
+  focused?: boolean;
 }): JSX.Element {
-  const { config, refreshSignal, reportRefreshed, kiosk } = props;
+  const { config, refreshSignal, reportRefreshed, kiosk, focused = false } = props;
   const manual = React.useMemo(
     () => ({ signal: refreshSignal, onLoaded: reportRefreshed }),
     [refreshSignal, reportRefreshed]
@@ -131,17 +207,21 @@ export function UsageRings(props: {
   } else {
     body = (
       <>
-        {data.stale && (
+        {data.stale && !focused && (
           <Alert severity="warning" sx={{ mb: 1 }}>
             Refresh failed, showing the last data received: {data.metricsError}
           </Alert>
         )}
-        {data.errors.map((e, i) => (
+        {(focused ? [] : data.errors).map((e, i) => (
           <Alert key={`${i}:${e}`} severity="warning" sx={{ mb: 1 }}>
             Agent backend unavailable: {e}
           </Alert>
         ))}
-        <RingsView key={ringsOf(config.rings)} data={data} config={config} kiosk={kiosk} />
+        {focused ? (
+          <FocusedRings data={data} rings={ringsOf(config.rings)} />
+        ) : (
+          <RingsView key={ringsOf(config.rings)} data={data} config={config} kiosk={kiosk} />
+        )}
       </>
     );
   }
@@ -155,7 +235,7 @@ export function UsageRings(props: {
         display: 'flex',
         flexDirection: 'column',
         // A widget smaller than its content scrolls. In the kiosk it scrolls by touch, with no scrollbar.
-        overflowY: 'auto',
+        overflowY: focused ? 'hidden' : 'auto',
         ...(kiosk
           ? { scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' }, ...kioskQuietSx }
           : {}),

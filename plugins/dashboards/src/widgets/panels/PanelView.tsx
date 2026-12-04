@@ -119,6 +119,8 @@ export interface PanelViewProps {
   display?: PanelDisplay;
   /** The source of the panel. Row icons are fetched through it. Without it no icon shows. */
   source?: PanelSource;
+  /** The focus view: the rings fill the box, side by side when it is wide, stacked when it is tall. */
+  focused?: boolean;
 }
 
 export function PanelView({
@@ -127,6 +129,7 @@ export function PanelView({
   editing,
   display = DEFAULT_DISPLAY,
   source,
+  focused = false,
 }: PanelViewProps): JSX.Element {
   const seriesColour = useSeriesColours();
   // Every row link goes to a Headlamp route or is dropped. This is the one place that decides it.
@@ -246,15 +249,37 @@ export function PanelView({
         >
           <Box
             ref={rowsBox.ref}
-            sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, minWidth: 0 }}
+            sx={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 1.25,
+              minWidth: 0,
+              ...(focused ? { height: '100%' } : {}),
+            }}
           >
             {panel.rings.length > 0 && (
-              <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, justifyContent: 'center' }}>
+              <Box
+                sx={
+                  focused
+                    ? {
+                        display: 'flex',
+                        flexDirection: root.size.width >= root.size.height ? 'row' : 'column',
+                        gap: 1,
+                        flex: '1 1 0',
+                        minHeight: 0,
+                      }
+                    : { display: 'flex', flexWrap: 'wrap', gap: 2, justifyContent: 'center' }
+                }
+              >
                 {panel.rings.map(ring => (
                   <Box
                     key={ring.id}
                     data-ring={ring.id}
-                    sx={{ width: 'min(320px, 100%)', height: 300 }}
+                    sx={
+                      focused
+                        ? { flex: '1 1 0', minWidth: 0, minHeight: 0 }
+                        : { width: 'min(320px, 100%)', height: 300 }
+                    }
                   >
                     <SunburstChart
                       data={ringToSunburst(ring)}

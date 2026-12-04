@@ -37,7 +37,7 @@ import {
   pairOrder,
   shortUsage,
 } from '../sunburst/pairModel';
-import { UsagePair } from '../sunburst/UsagePair';
+import { focusLayout, UsagePair } from '../sunburst/UsagePair';
 import { clearPanelListCache } from './data';
 import { parsePanel } from './model';
 import { usagePairWidget } from './UsagePairWidget';
@@ -143,6 +143,29 @@ describe('shortUsage', () => {
   });
   it('copes with a value that has no unit', () => {
     expect(shortUsage(3, 9, v => `${v}`)).toBe('3 / 9');
+  });
+});
+
+describe('focusLayout', () => {
+  it('does not size a box that has no size yet', () => {
+    expect(focusLayout(0, 0)).toEqual({ stacked: false, ring: 0 });
+  });
+  it('puts the rings side by side in a wide box and stacks them in a tall one', () => {
+    expect(focusLayout(472, 312).stacked).toBe(false);
+    expect(focusLayout(300, 700).stacked).toBe(true);
+  });
+  it('keeps both rings and the key line inside the box', () => {
+    for (const [w, h] of [
+      [472, 312],
+      [318, 318],
+      [300, 700],
+    ]) {
+      const f = focusLayout(w, h);
+      const across = f.stacked ? f.ring : 2 * f.ring;
+      const down = (f.stacked ? 2 * f.ring : f.ring) + 20;
+      expect(across).toBeLessThanOrEqual(w);
+      expect(down).toBeLessThanOrEqual(h);
+    }
   });
 });
 
@@ -540,6 +563,29 @@ describe('UsagePair', () => {
       expect(getComputedStyle(root).flexDirection).toBe('column');
     });
 
+    it('draws only the rings and the colour key in the focus view of a landscape screen', () => {
+      sized(472, 312);
+      const { container } = render(wrap(<UsagePair first={cpu} second={mem} kiosk focused />));
+      const root = container.querySelector('[data-usage-pair]') as HTMLElement;
+      expect(root.getAttribute('data-layout')).toBe('focused');
+      const rings = Array.from(container.querySelectorAll('svg[data-ring]')) as SVGElement[];
+      expect(rings.map(r => r.getAttribute('data-ring'))).toEqual(['CPU', 'Memory']);
+      // Side by side, each as big as the height allows after the key line.
+      expect(parseInt(rings[0].style.width, 10)).toBeGreaterThan(200);
+      expect(getComputedStyle(rings[0].parentElement as HTMLElement).flexDirection).toBe('row');
+      expect(container.querySelector('[data-usage-legend]')).toBeNull();
+      expect(container.querySelectorAll('[data-legend-node]')).toHaveLength(0);
+      expect(container.querySelector('ul')).toBeNull();
+      expect(container.querySelector('[data-legend-key]')).not.toBeNull();
+    });
+
+    it('stacks the rings in the focus view of a tall screen', () => {
+      sized(300, 600);
+      const { container } = render(wrap(<UsagePair first={cpu} second={mem} kiosk focused />));
+      const ring = container.querySelector('svg[data-ring]') as SVGElement;
+      expect(getComputedStyle(ring.parentElement as HTMLElement).flexDirection).toBe('column');
+    });
+
     it('puts the rings side by side with the legend on the right in a wide widget', () => {
       sized(1000, 400);
       const { container } = render2();
@@ -642,6 +688,34 @@ describe('agent usage pair widget', () => {
     const line = container.querySelector('[data-legend-node="node:a"]')!;
     expect(line.textContent).toContain('50.00 / 100 cores');
     expect(line.textContent).toContain('50.0 / 100 GiB');
+  });
+
+  it('draws only the rings, with no node table, when focused', async () => {
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe() {
+        this.cb(
+          [{ contentRect: { width: 472, height: 312 } } as unknown as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const { container } = render(wrap(<Component {...props()} focused />));
+      await flush();
+      await act(async () => {
+        resolvePanel(RAW());
+      });
+      await flush();
+      expect(container.querySelectorAll('svg[data-ring]')).toHaveLength(2);
+      expect(container.querySelector('[data-usage-legend]')).toBeNull();
+      expect(container.querySelector('[data-legend-node]')).toBeNull();
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
   });
 
   it('reads the ring source from the panel: present, missing and blank', () => {

@@ -151,6 +151,7 @@ function IncidentListWidget({
   reportRefreshed,
   editing,
   kiosk,
+  focused,
   cache,
   focus: urlFocus,
   setFocus: setUrlFocus,
@@ -220,9 +221,10 @@ function IncidentListWidget({
             touch={kiosk}
             selectedId={selected?.kind === 'incident' ? selected.id : null}
             selectedGroup={selected?.kind === 'group' ? selected.name : null}
-            onSelect={hasChat ? onSelect : undefined}
-            onSelectGroup={hasChat ? onSelectGroup : undefined}
-            onRerun={editing ? undefined : rerun}
+            // The focus view is view only: no selection and no action buttons.
+            onSelect={hasChat && !focused ? onSelect : undefined}
+            onSelectGroup={hasChat && !focused ? onSelectGroup : undefined}
+            onRerun={editing || focused ? undefined : rerun}
           />
         )}
       </ScrollArea>

@@ -43,6 +43,7 @@ function UsagePairWidgetView({
   refreshSignal,
   reportRefreshed,
   kiosk,
+  focused,
   cache,
 }: WidgetProps<UsagePairConfig>): JSX.Element {
   const sourceId = sourceOf(config);
@@ -97,8 +98,8 @@ function UsagePairWidgetView({
         </Typography>
       )}
       {pair && (
-        <Box sx={{ flex: '1 1 0', minHeight: 0 }}>
-          <UsagePair first={pair[0]} second={pair[1]} kiosk={kiosk} />
+        <Box sx={{ flex: '1 1 0', minHeight: 0, position: 'relative' }}>
+          <UsagePair first={pair[0]} second={pair[1]} kiosk={kiosk} focused={focused} />
         </Box>
       )}
     </Box>

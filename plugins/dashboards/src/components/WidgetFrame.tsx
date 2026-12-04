@@ -109,6 +109,7 @@ function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
           reportRefreshed={reportRefreshed}
           editing={editing}
           kiosk={kiosk}
+          focused={focusView ? true : undefined}
           compact={inline ? true : undefined}
           footer={inline || !card ? undefined : footerEl}
           cache={cache}
@@ -202,6 +203,11 @@ function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
             display: 'flex',
             flexDirection: 'column',
             '& > *': { flex: '1 1 auto', minHeight: 0 },
+            // A touch screen shows no scrollbar. The content still scrolls by touch.
+            scrollbarWidth: 'none',
+            '&::-webkit-scrollbar': { display: 'none' },
+            '& *': { scrollbarWidth: 'none !important' },
+            '& *::-webkit-scrollbar': { display: 'none !important', width: '0 !important' },
           }}
         >
           <FooterContext.Provider value={null}>{body}</FooterContext.Provider>
