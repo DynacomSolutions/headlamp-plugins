@@ -54,6 +54,7 @@ export interface AcpConfig {
 export interface McpConfig {
   tokensFile: string;
   auth: 'optional' | 'required';
+  privateHttps?: { port: number; certFile: string; keyFile: string; tokensFile: string };
 }
 
 /** Web Push to browsers and installed apps. Without both keys push is off. The agent has its own key pair, not the one of the Alerting plugin. */
@@ -372,6 +373,19 @@ export function loadLaunchConfig(env: NodeJS.ProcessEnv): LaunchConfig {
   return { t3Url: (env.T3_URL ?? '').trim().replace(/\/+$/, ''), t3TokenFile: env.T3_TOKEN_FILE ?? '', settingsFile, maxApprovalsPerHour: int(env.AGENT_MAX_LAUNCH_APPROVALS_PER_HOUR, 4), settings, settingsError };
 }
 
+function privateMcpHttps(env: NodeJS.ProcessEnv): McpConfig['privateHttps'] {
+  const { MCP_HTTPS_PORT, MCP_HTTPS_CERT_FILE, MCP_HTTPS_KEY_FILE, MCP_HTTPS_TOKENS_FILE } = env;
+  if ([MCP_HTTPS_PORT, MCP_HTTPS_CERT_FILE, MCP_HTTPS_KEY_FILE, MCP_HTTPS_TOKENS_FILE].every(value => value === undefined)) return;
+  const port = Number(MCP_HTTPS_PORT);
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || !MCP_HTTPS_CERT_FILE || !MCP_HTTPS_KEY_FILE || !MCP_HTTPS_TOKENS_FILE) {
+    throw new Error('Private MCP HTTPS requires a valid port, certificate, key and token file');
+  }
+  if (MCP_HTTPS_TOKENS_FILE === env.AGENT_API_TOKENS_FILE) {
+    throw new Error('Private MCP HTTPS requires a separate token file');
+  }
+  return { port, certFile: MCP_HTTPS_CERT_FILE, keyFile: MCP_HTTPS_KEY_FILE, tokensFile: MCP_HTTPS_TOKENS_FILE };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     port: int(env.PORT, 8080),
@@ -393,7 +407,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     maxLaunches: int(env.AGENT_MAX_LAUNCHES, 200),
     reconcileSeconds: int(env.AGENT_RECONCILE_SECONDS, 60),
     models: loadModelRoutes(env),
-    mcp: { tokensFile: env.AGENT_API_TOKENS_FILE ?? '', auth: env.MCP_AUTH === 'required' ? 'required' : 'optional' },
+    mcp: { tokensFile: env.AGENT_API_TOKENS_FILE ?? '', auth: env.MCP_AUTH === 'required' ? 'required' : 'optional', privateHttps: privateMcpHttps(env) },
     diagnosis: {
       runTimeoutMs: int(env.AGENT_RUN_TIMEOUT_MS, DEFAULT_RUN_TIMEOUT_MS),
       diagnosisTimeoutMs: int(env.AGENT_DIAGNOSIS_TIMEOUT_MS, DEFAULT_DIAGNOSIS_TIMEOUT_MS),

@@ -125,7 +125,7 @@ describe('auth', () => {
     expect(transport.sessionId).toBeTruthy();
     const caps = client.getServerCapabilities() as any;
     expect(caps.resources).toMatchObject({ subscribe: true, listChanged: true });
-    expect(caps.experimental['headlamp-agent'].contract).toBe('1.0.0');
+    expect(caps.experimental['headlamp-agent'].contract).toBe('1.1.0');
     await client.close();
   });
 
