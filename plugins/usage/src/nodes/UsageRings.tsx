@@ -140,7 +140,12 @@ function FocusedRings({
 }
 
 /** The view state is local. A new initial ring count (a settings change) restarts it, via `key`. */
-function RingsView({ data, config, kiosk }: ViewProps): JSX.Element {
+function RingsView({
+  data,
+  config,
+  kiosk,
+  openFocus,
+}: ViewProps & { openFocus?: (ring: Resource) => void }): JSX.Element {
   const settings = useNodesSettings();
   const [nodes, setNodes] = React.useState<string[]>([]);
   const [cats, setCats] = React.useState<string[]>([]);
@@ -189,6 +194,7 @@ function RingsView({ data, config, kiosk }: ViewProps): JSX.Element {
         setSel([]);
       }}
       toolbar={toolbar}
+      onFocusRing={openFocus}
     />
   );
 }
@@ -202,8 +208,18 @@ export function UsageRings(props: {
   focused?: boolean;
   /** In the focus view, the one ring to show. */
   focusRing?: Resource;
+  /** Opens the focus view of one ring. Set in view mode only. */
+  openFocus?: (ring: Resource) => void;
 }): JSX.Element {
-  const { config, refreshSignal, reportRefreshed, kiosk, focused = false, focusRing } = props;
+  const {
+    config,
+    refreshSignal,
+    reportRefreshed,
+    kiosk,
+    focused = false,
+    focusRing,
+    openFocus,
+  } = props;
   const manual = React.useMemo(
     () => ({ signal: refreshSignal, onLoaded: reportRefreshed }),
     [refreshSignal, reportRefreshed]
@@ -243,7 +259,13 @@ export function UsageRings(props: {
         {focused ? (
           <FocusedRings data={data} rings={ringsOf(config.rings)} only={focusRing} />
         ) : (
-          <RingsView key={ringsOf(config.rings)} data={data} config={config} kiosk={kiosk} />
+          <RingsView
+            key={ringsOf(config.rings)}
+            data={data}
+            config={config}
+            kiosk={kiosk}
+            openFocus={openFocus}
+          />
         )}
       </>
     );

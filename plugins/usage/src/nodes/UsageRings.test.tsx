@@ -344,6 +344,25 @@ describe('UsageRings in the focus view', () => {
     expect(container.querySelectorAll('[data-focus-ring]')).toHaveLength(2);
   });
 
+  it('draws a focus button on each ring in view mode, and none in kiosk or focus', async () => {
+    sized(472, 640);
+    const open = vi.fn();
+    const { container, unmount } = mount({ kiosk: false, openFocus: open });
+    await flush();
+    const cpu = container.querySelector('[data-ring-focus-button="cpu"]') as HTMLElement;
+    fireEvent.click(cpu);
+    fireEvent.click(container.querySelector('[data-ring-focus-button="memory"]') as HTMLElement);
+    expect(open.mock.calls).toEqual([['cpu'], ['memory']]);
+    unmount();
+    const k = mount({ kiosk: true });
+    await flush();
+    expect(k.container.querySelector('[data-ring-focus-button]')).toBeNull();
+    k.unmount();
+    const f = mount({ kiosk: true, focused: true });
+    await flush();
+    expect(f.container.querySelector('[data-ring-focus-button]')).toBeNull();
+  });
+
   it('keeps the normal view, with its controls, when not focused', async () => {
     sized(472, 312);
     const { container } = mount({ kiosk: true });

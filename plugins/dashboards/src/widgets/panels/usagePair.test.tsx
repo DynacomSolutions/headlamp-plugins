@@ -588,6 +588,22 @@ describe('UsagePair', () => {
       expect(container.querySelector('[data-legend-key]')).not.toBeNull();
     });
 
+    it('draws one focus button per ring in view mode, and none without openFocus', () => {
+      sized(1000, 400);
+      const open = vi.fn();
+      const { container, rerender } = render(
+        wrap(<UsagePair first={cpu} second={mem} kiosk={false} openFocus={open} />)
+      );
+      const cpuButton = container.querySelector('[data-ring-focus-button="cpu"]') as HTMLElement;
+      const memButton = container.querySelector('[data-ring-focus-button="memory"]') as HTMLElement;
+      expect(cpuButton.closest('a')).toBeNull();
+      fireEvent.click(cpuButton);
+      fireEvent.click(memButton);
+      expect(open.mock.calls).toEqual([['cpu'], ['memory']]);
+      rerender(wrap(<UsagePair first={cpu} second={mem} kiosk={false} />));
+      expect(container.querySelector('[data-ring-focus-button]')).toBeNull();
+    });
+
     it('stacks the rings in the focus view of a tall screen', () => {
       sized(300, 600);
       const { container } = render(wrap(<UsagePair first={cpu} second={mem} kiosk focused />));

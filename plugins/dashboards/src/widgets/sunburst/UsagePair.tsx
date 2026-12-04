@@ -16,6 +16,7 @@ import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import Tooltip from '@mui/material/Tooltip';
 import React from 'react';
+import { FocusRingName, RingFocusButton } from '../../components/RingFocusButton';
 import { useElementSize } from '../promql/useElementSize';
 import { SunburstData } from './geometry';
 import { LegendSwatch } from './LegendSwatch';
@@ -56,6 +57,8 @@ export interface UsagePairProps {
    * as the box allows. Without it both rings show.
    */
   focusOnly?: 0 | 1;
+  /** Opens the focus view of one ring. Set in view mode only: a button then sits by each ring title. */
+  openFocus?: (ring: FocusRingName) => void;
 }
 
 /** The height of the category key line in the focused view, in px. */
@@ -89,6 +92,7 @@ export function UsagePair({
   kiosk = false,
   focused = false,
   focusOnly,
+  openFocus,
 }: UsagePairProps): JSX.Element {
   const [active, setActive] = React.useState<string | null>(null);
   const [picked, setPicked] = React.useState<string | null>(null);
@@ -469,6 +473,7 @@ export function UsagePair({
           {rings.map(r => (
             <Box key={r.title} component="span" sx={{ minWidth: 0 }}>
               {r.title}
+              <RingFocusButton ring={r.title} openFocus={openFocus} />
               {r.caption && (
                 <Box
                   component="span"

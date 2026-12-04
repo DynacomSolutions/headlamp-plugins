@@ -408,6 +408,7 @@ function UsageDashboardRingsWidget({
   kiosk,
   focused,
   focusRing,
+  openFocus,
 }: WidgetProps<UsageRingsConfig>): JSX.Element {
   return (
     <UsageRings
@@ -417,6 +418,7 @@ function UsageDashboardRingsWidget({
       kiosk={kiosk}
       focused={focused}
       focusRing={focusRing}
+      openFocus={openFocus}
     />
   );
 }
@@ -429,6 +431,7 @@ export const usageDashboardRingsWidget: WidgetDefinition<UsageRingsConfig> = {
     'The Usage dashboard: CPU and memory sunbursts of every node, with tap to zoom, back, details and filters.',
   icon: 'mdi:chart-donut',
   category: 'Charts',
+  roundChart: 'title',
   defaultSize: { w: 12, h: 18 },
   minSize: { w: 4, h: 10 },
   defaultConfig: DEFAULT_RINGS_CONFIG,
