@@ -38,9 +38,11 @@ export function findWidget(
 export function FocusView(props: {
   onExit: () => void;
   round: boolean;
+  /** No padding: the content fills the whole screen. A round chart uses it to fill the circle. */
+  bleed?: boolean;
   children: React.ReactNode;
 }): JSX.Element {
-  const { onExit, round, children } = props;
+  const { onExit, round, bleed, children } = props;
   const [exitShown, setExitShown] = React.useState(false);
   const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   React.useEffect(() => () => clearTimeout(timer.current), []);
@@ -49,13 +51,14 @@ export function FocusView(props: {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => setExitShown(false), FOCUS_EXIT_SHOW_MS);
   };
-  const edge = round ? ROUND_INSET : '4px';
+  const edge = bleed ? '0px' : round ? ROUND_INSET : '4px';
   return (
     <KioskOverlay onExit={onExit} flush>
       {() => (
         <Box
           data-focus-view
           data-focus-round={round ? '' : undefined}
+          data-focus-bleed={bleed ? '' : undefined}
           onClick={reveal}
           sx={{
             position: 'relative',

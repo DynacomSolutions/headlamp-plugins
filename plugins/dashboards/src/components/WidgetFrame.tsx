@@ -21,7 +21,7 @@ export interface FrameActions {
   menu(anchor: HTMLElement, sectionId: string, widgetId: string): void;
   settings(sectionId: string, widgetId: string): void;
   /** Open the focus view of one widget: a query change on this dashboard. View mode only. */
-  focusView?(widgetId: string): void;
+  focusView?(widgetId: string, ring?: 'cpu' | 'memory'): void;
 }
 
 export interface WidgetFrameProps {
@@ -38,7 +38,7 @@ export interface WidgetFrameProps {
    * The focus view: this widget alone fills the screen. The box has no border, and the title row
    * shows only when `showTitle` is true.
    */
-  focusView?: { showTitle: boolean; ring?: 'cpu' | 'memory' };
+  focusView?: { showTitle: boolean; ring?: 'cpu' | 'memory'; round?: boolean };
 }
 
 function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
@@ -65,6 +65,19 @@ function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
   const shownTitle = title || def?.title || type;
   const card = def ? def.card !== false : true;
   const scroll = selfScroll ?? def?.selfScroll ?? false;
+
+  // The per-chart focus buttons of a widget: view mode only, never in kiosk, edit or the focus view.
+  const focusFn = actions.focusView;
+  const openFocus = React.useMemo(
+    () =>
+      !editing && !kiosk && !focusView && focusFn
+        ? (ring: 'cpu' | 'memory') => {
+            focusFn(id, ring);
+            enterBrowserFullscreen();
+          }
+        : undefined,
+    [editing, kiosk, focusView, focusFn, id]
+  );
 
   // The last good data of this widget, kept in the browser (see cache/lastGood.ts).
   const cache = React.useMemo(
@@ -111,6 +124,8 @@ function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
           kiosk={kiosk}
           focused={focusView ? true : undefined}
           focusRing={focusView?.ring}
+          focusRound={focusView?.round && def?.roundChart ? true : undefined}
+          openFocus={openFocus}
           compact={inline ? true : undefined}
           footer={inline || !card ? undefined : footerEl}
           cache={cache}
@@ -185,7 +200,7 @@ function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
         data-focus-widget
         sx={{ height: '100%', display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}
       >
-        {focusView.showTitle && (
+        {focusView.showTitle && !(focusView.round && def?.roundChart) && (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flex: 'none', pb: 0.5 }}>
             <Typography component="h3" noWrap sx={{ fontSize: 15, minWidth: 0, flex: 1 }}>
               {shownTitle}
