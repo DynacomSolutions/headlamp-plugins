@@ -232,6 +232,17 @@ describe('incidents.list', () => {
     rerender(again({ refreshSignal: 1 }));
     await waitFor(() => expect(diagnosisCalls()).toHaveLength(2));
   });
+  it('keeps the summary tiles and hides the action buttons when focused', async () => {
+    view(<List {...props(SHOW_ALL, { kiosk: true, focused: true })} />);
+    await openGroup('OldAlert');
+    expect(await screen.findByText('OldAlert')).toBeTruthy();
+    expect(document.querySelector('[data-count="critical"]')?.textContent).toBe('1');
+    expect(screen.queryByRole('button', { name: /Run again/ })).toBeNull();
+    cleanup();
+    view(<List {...props(SHOW_ALL, { kiosk: true })} />);
+    await openGroup('OldAlert');
+    expect(await screen.findByRole('button', { name: 'Run again: OldAlert' })).toBeTruthy();
+  });
   it('runs a failed diagnosis again from its row and fetches the rows again', async () => {
     view(<List {...props(SHOW_ALL)} />);
     await openGroup('OldAlert');
