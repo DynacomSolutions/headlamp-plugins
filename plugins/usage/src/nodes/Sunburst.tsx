@@ -139,6 +139,11 @@ export function Sunburst(props: {
   quiet?: boolean;
   /** The focused node by name and icon, for the centre when this tree does not have it. */
   subject?: { label: string; icon?: SunNode['icon'] };
+  /**
+   * The radius of the centre disc as a share of the chart radius. A bigger disc gives the centre
+   * text more room. Default: `CENTRE`.
+   */
+  centre?: number;
 }) {
   const {
     tree,
@@ -153,6 +158,7 @@ export function Sunburst(props: {
     compact = false,
     quiet = false,
     subject,
+    centre: centreShare = CENTRE,
   } = props;
   const theme = useTheme();
   // One pattern and clip path per chart instance, so two charts on a page never share an id.
@@ -175,8 +181,9 @@ export function Sunburst(props: {
     nodeCentre,
     path: shown,
   } = React.useMemo(
-    () => layoutSunburst(tree, focus, { radius, rings, mode: theme.palette.mode }),
-    [tree, focus, radius, rings, theme.palette.mode]
+    () =>
+      layoutSunburst(tree, focus, { radius, rings, mode: theme.palette.mode, centre: centreShare }),
+    [tree, focus, radius, rings, theme.palette.mode, centreShare]
   );
   // Arc paths start from the focus this tree has, which may be shallower than `focus` (a key
   // only the other chart has), so a tap always yields a path this tree can resolve.
@@ -285,7 +292,7 @@ export function Sunburst(props: {
     .join(', ');
   const aria = `${name} usage by group: ${top}`;
   const fontSize = Math.max(MIN_FONT, size / 40);
-  const centreR = radius * CENTRE;
+  const centreR = radius * centreShare;
   // The centre text grows with the chart, from 14 px.
   const centreFont = Math.max(14, size / 50);
   // Arc icons grow with the chart too, so a big chart reads from across the room.

@@ -27,6 +27,7 @@ import {
   registerIncidentWidgets,
 } from './dashboardWidgets';
 import { fetchAllDiagnoses } from './data';
+import { mockFitSizes, shownRows } from './fitTestUtil';
 import { summariseDiagnoses } from './model';
 import { resetFocus, setSelection } from './selection';
 
@@ -242,6 +243,35 @@ describe('incidents.list', () => {
     view(<List {...props(SHOW_ALL, { kiosk: true })} />);
     await openGroup('OldAlert');
     expect(await screen.findByRole('button', { name: 'Run again: OldAlert' })).toBeTruthy();
+  });
+  it('shows only the whole group rows that fit, then "+N more", when focused', async () => {
+    // Rows of 40 px in a box of 100 px: 100 - 20 = 80, so two of the three groups.
+    const restore = mockFitSizes(100, 40);
+    try {
+      view(<List {...props(SHOW_ALL, { kiosk: true, focused: true })} />);
+      expect(await screen.findByText('HighCPU')).toBeTruthy();
+      const root = document.querySelector('[data-incident-rows]') as HTMLElement;
+      expect(root.querySelectorAll('[data-scroll-area]')).toHaveLength(0);
+      expect(document.querySelectorAll('[data-scroll-area]')).toHaveLength(0);
+      expect(shownRows(root)).toHaveLength(2);
+      expect(root.querySelector('[data-fit-more]')?.textContent).toBe('+1 more');
+      // The summary tiles stay.
+      expect(document.querySelector('[data-count="critical"]')).not.toBeNull();
+    } finally {
+      restore();
+    }
+  });
+  it('keeps the scroll area and every row when not focused', async () => {
+    const restore = mockFitSizes(100, 40);
+    try {
+      view(<List {...props(SHOW_ALL, { kiosk: true })} />);
+      expect(await screen.findByText('HighCPU')).toBeTruthy();
+      expect(document.querySelectorAll('[data-scroll-area]')).toHaveLength(1);
+      expect(document.querySelector('[data-fit-rows]')).toBeNull();
+      expect(document.querySelector('[data-fit-more]')).toBeNull();
+    } finally {
+      restore();
+    }
   });
   it('runs a failed diagnosis again from its row and fetches the rows again', async () => {
     view(<List {...props(SHOW_ALL)} />);

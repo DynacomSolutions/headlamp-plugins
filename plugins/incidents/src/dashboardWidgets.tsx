@@ -145,6 +145,18 @@ export function useDiagnosesOnSignal(
   return { ...state, loading: state.rows === null && state.error === null };
 }
 
+/** The list area: it scrolls, or in the focus view it only holds the rows that fit. */
+function Wrap(props: { focused: boolean; children: React.ReactNode }): JSX.Element {
+  if (!props.focused) return <ScrollArea label="Incidents">{props.children}</ScrollArea>;
+  return (
+    <Box
+      sx={{ flex: '1 1 0', minHeight: 0, minWidth: 0, display: 'flex', flexDirection: 'column' }}
+    >
+      {props.children}
+    </Box>
+  );
+}
+
 function IncidentListWidget({
   config,
   refreshSignal,
@@ -204,7 +216,7 @@ function IncidentListWidget({
           </Alert>
         )}
       </Box>
-      <ScrollArea label="Incidents">
+      <Wrap focused={!!focused}>
         {state.loading ? (
           <Box sx={{ display: 'flex', justifyContent: 'center', p: 2 }}>
             <CircularProgress size={24} aria-label="Loading" />
@@ -225,9 +237,10 @@ function IncidentListWidget({
             onSelect={hasChat && !focused ? onSelect : undefined}
             onSelectGroup={hasChat && !focused ? onSelectGroup : undefined}
             onRerun={editing || focused ? undefined : rerun}
+            fit={focused}
           />
         )}
-      </ScrollArea>
+      </Wrap>
     </Box>
   );
 }

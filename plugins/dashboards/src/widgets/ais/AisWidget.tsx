@@ -49,6 +49,7 @@ export function AisWidget({
   reportRefreshed,
   editing,
   kiosk,
+  focused,
 }: WidgetProps<AisConfig>): JSX.Element {
   const sourceId = sourceOf(config);
   const { source, pending } = useSourceLookup(sourceId);
@@ -128,6 +129,7 @@ export function AisWidget({
             model={model}
             sourceId={sourceId}
             kiosk={kiosk}
+            focused={focused}
             editing={editing}
             view={config.view}
             minimisePools={config.minimisePools ?? config.view !== 'console'}

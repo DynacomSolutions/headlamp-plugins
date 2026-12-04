@@ -87,6 +87,10 @@ export interface WidgetProps<C = Record<string, unknown>> {
    */
   focused?: boolean;
   /**
+   * In the focus view, the one ring to show, from `ring=`. A widget without rings ignores it.
+   */
+  focusRing?: 'cpu' | 'memory';
+  /**
    * The footer line of the widget frame, an empty element at the bottom of the box. Draw the
    * summary line of the widget into it with `createPortal`, so every widget shows its summary at
    * the same place. It is null when the widget has no frame. A widget may ignore it.

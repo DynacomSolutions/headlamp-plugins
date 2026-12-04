@@ -9,6 +9,7 @@
 import Box from '@mui/material/Box';
 import { alpha } from '@mui/material/styles';
 import React from 'react';
+import { FitRows } from '../../components/FitRows';
 import { ScrollArea } from '../../components/ScrollArea';
 import { InternalLink, LinkContext, useResolveLink } from '../../links';
 import { buildPath, safeDecode } from '../../urlState';
@@ -231,8 +232,10 @@ export function IssuesView(props: {
   model: IssuesModel;
   sourceId: string;
   editing: boolean;
+  /** The focus view: only the whole rows that fit, then "+N more", with no scrollbar. */
+  focused?: boolean;
 }): JSX.Element {
-  const { model, sourceId, editing } = props;
+  const { model, sourceId, editing, focused = false } = props;
   const resolveLink = useResolveLink();
   const root = useElementSize<HTMLDivElement>();
   const targets = React.useContext(LinkContext);
@@ -268,21 +271,32 @@ export function IssuesView(props: {
           width={root.size.width}
           sizeFrom={all}
           weights={TILE_WEIGHTS}
+          compact={focused}
         />
         <StatTiles
           stats={model.incidentStats}
           width={root.size.width}
           sizeFrom={all}
           weights={TILE_WEIGHTS}
+          compact={focused}
         />
       </Box>
-      <ScrollArea label="Alerts and incidents by issue">
-        <Box data-issues-list sx={{ minWidth: 0 }}>
-          {model.groups.map(g => (
+      {focused ? (
+        <FitRows
+          label="Alerts and incidents by issue"
+          rows={model.groups.map(g => (
             <GroupRow key={g.key} group={g} link={linkOf(g.link)} editing={editing} />
           ))}
-        </Box>
-      </ScrollArea>
+        />
+      ) : (
+        <ScrollArea label="Alerts and incidents by issue">
+          <Box data-issues-list sx={{ minWidth: 0 }}>
+            {model.groups.map(g => (
+              <GroupRow key={g.key} group={g} link={linkOf(g.link)} editing={editing} />
+            ))}
+          </Box>
+        </ScrollArea>
+      )}
       <WidgetFooter status={model.status}>
         <span data-issues-summary>{model.summary}</span>
       </WidgetFooter>
