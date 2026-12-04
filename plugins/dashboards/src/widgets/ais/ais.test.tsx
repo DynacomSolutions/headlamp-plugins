@@ -13,6 +13,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
   },
 }));
 
+import { mockFitSizes, shownRows } from '../../components/fitTestUtil';
 import { LinkContext } from '../../links';
 import { parsePanel } from '../panels/model';
 import {
@@ -1323,5 +1324,58 @@ describe('multi-provider pools and minimised overview', () => {
       expect(getComputedStyle(poolRow).gridColumn).toMatch(/^1\s*\/\s*-1$/);
       expect(getComputedStyle(provRow).gridColumn).toMatch(/^1\s*\/\s*-1$/);
     }
+  });
+});
+
+describe('AisView in the focus view', () => {
+  let restore = () => {};
+  afterEach(() => restore());
+  const focusedView = () =>
+    render(
+      wrap(
+        <AisView
+          model={model()}
+          sourceId="ais-console"
+          kiosk
+          editing={false}
+          minimisePools={false}
+          focused
+        />
+      )
+    ).container;
+
+  it('keeps the count tiles and shows only the whole lines that fit, then "+N more"', () => {
+    const total = view().querySelectorAll('[data-ais-row], [data-ais-group]').length;
+    // Lines of 40 px in a box of 130 px: 130 - 20 = 110, so two lines.
+    restore = mockFitSizes(130, 40);
+    const c = focusedView();
+    expect(c.querySelectorAll('[data-scroll-area]')).toHaveLength(0);
+    expect(c.querySelector('[data-stats]')).not.toBeNull();
+    expect(c.querySelector('[data-ais-summary]')).not.toBeNull();
+    expect(shownRows(c)).toHaveLength(2);
+    const hidden = c.querySelectorAll('[data-fit-row][aria-hidden="true"]').length;
+    expect(hidden).toBeGreaterThan(0);
+    expect(c.querySelector('[data-fit-more]')!.textContent).toBe(`+${hidden} more`);
+    expect(shownRows(c).length + hidden).toBeGreaterThanOrEqual(total - 1);
+  });
+
+  it('draws the text of the lines at 12 px or more', () => {
+    restore = mockFitSizes(2000, 40);
+    const c = focusedView();
+    const sizes = Array.from(
+      c.querySelectorAll(
+        '[data-countdown-text], [data-percent], [data-pool-sub], [data-provider-sub], [data-no-limits]'
+      )
+    ).map(e => parseFloat(getComputedStyle(e).fontSize));
+    expect(sizes.length).toBeGreaterThan(0);
+    for (const px of sizes) expect(px).toBeGreaterThanOrEqual(12);
+    for (const e of Array.from(c.querySelectorAll('[data-countdown], [data-percent]')))
+      expect(parseFloat(getComputedStyle(e).fontSize)).toBeGreaterThanOrEqual(12);
+  });
+
+  it('keeps the normal list, with its scroll area, when not focused', () => {
+    const c = view();
+    expect(c.querySelectorAll('[data-scroll-area]')).toHaveLength(1);
+    expect(c.querySelector('[data-fit-rows]')).toBeNull();
   });
 });

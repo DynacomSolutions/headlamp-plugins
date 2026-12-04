@@ -44,6 +44,7 @@ function UsagePairWidgetView({
   reportRefreshed,
   kiosk,
   focused,
+  focusRing,
   cache,
 }: WidgetProps<UsagePairConfig>): JSX.Element {
   const sourceId = sourceOf(config);
@@ -67,6 +68,11 @@ function UsagePairWidgetView({
   const a = rings.find(r => r.id === config.first) ?? rings[0];
   const b = rings.find(r => r.id === config.second) ?? rings.find(r => r !== a);
   const pair = React.useMemo(() => (a && b ? [prepare(a), prepare(b)] : null), [a, b]);
+  // The ring that `ring=` names: by its id, else by its label. No match shows both rings.
+  const only = [a, b].findIndex(
+    r => r && (r.id === focusRing || r.label.toLowerCase() === focusRing)
+  );
+  const focusOnly = focused && focusRing && only >= 0 ? (only as 0 | 1) : undefined;
   if (!config.panel) {
     return (
       <Box sx={{ p: 1 }}>
@@ -99,7 +105,13 @@ function UsagePairWidgetView({
       )}
       {pair && (
         <Box sx={{ flex: '1 1 0', minHeight: 0, position: 'relative' }}>
-          <UsagePair first={pair[0]} second={pair[1]} kiosk={kiosk} focused={focused} />
+          <UsagePair
+            first={pair[0]}
+            second={pair[1]}
+            kiosk={kiosk}
+            focused={focused}
+            focusOnly={focusOnly}
+          />
         </Box>
       )}
     </Box>

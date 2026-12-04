@@ -99,6 +99,35 @@ describe('PanelView', () => {
     expect(getComputedStyle(ring(focused.container)).height).not.toBe('300px');
     expect(getComputedStyle(ring(focused.container)).flexGrow).toBe('1');
   });
+  it('shows only the ring that focusRing names in the focus view', () => {
+    const two = parsePanel({
+      ...PANEL,
+      rings: [
+        { ...PANEL.rings[0], id: 'cpu', label: 'CPU' },
+        { ...PANEL.rings[0], id: 'memory', label: 'Memory' },
+      ],
+    });
+    const ids = (c: Element) =>
+      Array.from(c.querySelectorAll('[data-ring]')).map(r => r.getAttribute('data-ring'));
+    const both = render(wrap(<PanelView panel={two} kiosk editing={false} focused />));
+    expect(ids(both.container)).toEqual(['cpu', 'memory']);
+    cleanup();
+    const mem = render(
+      wrap(<PanelView panel={two} kiosk editing={false} focused focusRing="memory" />)
+    );
+    expect(ids(mem.container)).toEqual(['memory']);
+    cleanup();
+    // Not focused: focusRing is ignored. An unknown ring shows every ring.
+    const normal = render(
+      wrap(<PanelView panel={two} kiosk={false} editing={false} focusRing="cpu" />)
+    );
+    expect(ids(normal.container)).toEqual(['cpu', 'memory']);
+    cleanup();
+    const unknown = render(
+      wrap(<PanelView panel={two} kiosk editing={false} focused focusRing="disk" />)
+    );
+    expect(ids(unknown.container)).toEqual(['cpu', 'memory']);
+  });
   it('draws status, tiles, rows with bars and links, sparklines and a sunburst', () => {
     const { container } = render(
       wrap(<PanelView panel={parsePanel(PANEL)} kiosk={false} editing={false} />)

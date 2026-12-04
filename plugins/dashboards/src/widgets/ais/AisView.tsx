@@ -26,6 +26,7 @@ import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import Tooltip from '@mui/material/Tooltip';
 import React from 'react';
+import { FitRows } from '../../components/FitRows';
 import { ScrollArea } from '../../components/ScrollArea';
 import { InternalLink, useResolveLink } from '../../links';
 import { WidgetFooter } from '../footer';
@@ -69,6 +70,14 @@ const BAR_MAX = 6;
 const LANE_MAX = 12;
 /** The font size of the countdown and of the percentage of a bar, in px. One size for every line. */
 export const LANE_FONT = 7.5;
+/**
+ * The focus view (a small screen) reads from a distance, so its text is at least 12 px: the lane
+ * font, the lane height and the countdown and percentage columns are larger.
+ */
+export const FOCUS_FONT = 12;
+const FOCUS_LANE = 15;
+const FOCUS_COUNTDOWN_WIDTH = 54;
+const FOCUS_PERCENT_WIDTH = 40;
 const clamp = (f: number): number => Math.min(1, Math.max(0, f));
 
 /**
@@ -336,13 +345,31 @@ function IdentityLine(props: {
   };
   /** Indent steps inside the name column: 0 (top), 1 (provider under pool), 2 (member under provider). */
   indent?: 0 | 1 | 2;
+  /** The focus view: text of at least 12 px, a flexible name column. */
+  focused?: boolean;
 }): JSX.Element {
-  const { identity, windows, colours, now, link, editing, wide, pool, poolProvider, indent } =
-    props;
+  const {
+    identity,
+    windows,
+    colours,
+    now,
+    link,
+    editing,
+    wide,
+    pool,
+    poolProvider,
+    indent,
+    focused = false,
+  } = props;
+  const countdownWidth = focused ? FOCUS_COUNTDOWN_WIDTH : COUNTDOWN_WIDTH;
+  const percentWidth = focused ? FOCUS_PERCENT_WIDTH : PERCENT_WIDTH;
+  const laneFont = focused ? FOCUS_FONT : LANE_FONT;
   const tk = useTokens();
   const isJoint = pool !== undefined || poolProvider !== undefined;
   const joint = pool?.joint ?? poolProvider?.provider.joint;
-  const height = pool ? POOL_LINE_HEIGHT : poolProvider ? PROVIDER_LINE_HEIGHT : LINE_HEIGHT;
+  const baseHeight = pool ? POOL_LINE_HEIGHT : poolProvider ? PROVIDER_LINE_HEIGHT : LINE_HEIGHT;
+  // The focus view grows a line so that every lane has room for 12 px text.
+  const height = focused ? Math.max(baseHeight, windows.length * FOCUS_LANE + 6) : baseHeight;
   const indentLevel = indent ?? (poolProvider ? 1 : 0);
   const laneTrack = tk.mode === 'dark' ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.07)';
   const login = identity.login;
@@ -357,7 +384,9 @@ function IdentityLine(props: {
   );
   // The lanes fill the height of the line, so the line never grows. A lane holds one bar, its
   // countdown and its percentage.
-  const lane = Math.max(1, Math.min(LANE_MAX, Math.floor(height / Math.max(1, windows.length))));
+  const lane = focused
+    ? FOCUS_LANE
+    : Math.max(1, Math.min(LANE_MAX, Math.floor(height / Math.max(1, windows.length))));
   const barHeight = Math.max(1, Math.min(isJoint ? 5 : BAR_MAX, lane - 2));
   const name = (
     <Box
@@ -393,8 +422,8 @@ function IdentityLine(props: {
         data-not-allowed={notAllowed ? '' : undefined}
         sx={{
           display: 'grid',
-          gridTemplateColumns: `${nameColumn(wide)}px minmax(${
-            TRACK_MIN + COUNTDOWN_WIDTH + PERCENT_WIDTH
+          gridTemplateColumns: `${focused ? 'minmax(60px, 34%)' : `${nameColumn(wide)}px`} minmax(${
+            TRACK_MIN + countdownWidth + percentWidth
           }px, 1fr)`,
           columnGap: '10px',
           alignItems: 'center',
@@ -508,7 +537,7 @@ function IdentityLine(props: {
               sx={{
                 display: 'block',
                 pl: '21px',
-                fontSize: 11.5,
+                fontSize: focused ? FOCUS_FONT : 11.5,
                 color: tk.mut,
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
@@ -525,7 +554,7 @@ function IdentityLine(props: {
               sx={{
                 display: 'block',
                 pl: '21px',
-                fontSize: 11,
+                fontSize: focused ? FOCUS_FONT : 11,
                 color: tk.mut,
                 whiteSpace: 'nowrap',
                 overflow: 'hidden',
@@ -595,13 +624,13 @@ function IdentityLine(props: {
                       // A fixed width with a gap on the left: the tracks of all lines end in
                       // the same column and the text never touches the bar.
                       flex: 'none',
-                      width: COUNTDOWN_WIDTH,
+                      width: countdownWidth,
                       boxSizing: 'border-box',
                       pl: '4px',
                       overflow: 'hidden',
                       textAlign: 'right',
                       whiteSpace: 'nowrap',
-                      fontSize: LANE_FONT,
+                      fontSize: laneFont,
                       lineHeight: `${lane}px`,
                       fontVariantNumeric: 'tabular-nums',
                       color: past ? tk.mut : tk.fg2,
@@ -614,13 +643,13 @@ function IdentityLine(props: {
                     data-status={limit?.status}
                     sx={{
                       flex: 'none',
-                      width: PERCENT_WIDTH,
+                      width: percentWidth,
                       boxSizing: 'border-box',
                       pl: '6px',
                       overflow: 'hidden',
                       textAlign: 'right',
                       whiteSpace: 'nowrap',
-                      fontSize: LANE_FONT,
+                      fontSize: laneFont,
                       lineHeight: `${lane}px`,
                       fontVariantNumeric: 'tabular-nums',
                       color: limit ? tk.status[limit.status] : tk.mut,
@@ -633,7 +662,7 @@ function IdentityLine(props: {
             })}
           </Box>
         ) : (
-          <Box data-no-limits sx={{ fontSize: 11.5, color: tk.mut }}>
+          <Box data-no-limits sx={{ fontSize: focused ? FOCUS_FONT : 11.5, color: tk.mut }}>
             {isJoint ? 'No member reports' : 'No limit data'}
           </Box>
         )}
@@ -673,7 +702,9 @@ export function poolSub(joint: AisJoint, providerCount?: number): string {
   if (providerCount !== undefined && providerCount > 1) {
     return joint.reporting < joint.members
       ? `${providerCount} providers, ${joint.reporting} of ${joint.members} report`
-      : `${providerCount} providers, ${joint.members} ${joint.members === 1 ? 'member' : 'members'}`;
+      : `${providerCount} providers, ${joint.members} ${
+          joint.members === 1 ? 'member' : 'members'
+        }`;
   }
   return joint.reporting < joint.members
     ? `Pool total, ${joint.reporting} of ${joint.members} members report`
@@ -698,8 +729,10 @@ export function AisView(props: {
   view?: AisViewMode;
   /** Collapse pool providers by default. Defaults to true in Overview and false in Console tab. */
   minimisePools?: boolean;
+  /** The focus view: the stat tiles, then only the whole lines that fit, then "+N more". */
+  focused?: boolean;
 }): JSX.Element {
-  const { model, sourceId, editing } = props;
+  const { model, sourceId, editing, focused = false } = props;
   const consoleView = props.view === 'console';
   const minimisePools = props.minimisePools ?? !consoleView;
   const tk = useTokens();
@@ -727,7 +760,7 @@ export function AisView(props: {
     });
   const isProviderOpen = (key: string): boolean =>
     minimisePools ? providerOverrides.has(key) : !providerOverrides.has(key);
-  const columns = !consoleView && root.size.width >= TWO_COLUMNS ? 2 : 1;
+  const columns = !consoleView && !focused && root.size.width >= TWO_COLUMNS ? 2 : 1;
   const wide = root.size.width >= WIDE_WIDTH;
   const wideRow = root.size.width / columns >= WIDE_ROW;
   const stacked = !consoleView && isStacked(root.size.width);
@@ -735,6 +768,105 @@ export function AisView(props: {
   // Every link goes to the AIS tab of the dashboard, or is dropped.
   const linkOf = (raw: string | undefined): string | undefined =>
     resolveLink(raw, { panelId: 'ais', sourceId });
+  // One flat list of lines: a group header or a pool line, then its provider and member lines.
+  const rows: JSX.Element[] = model.groups.flatMap(group => {
+    const pool = group.kind === 'pool' && group.joint ? group : undefined;
+    const open = !folded.has(group.key);
+    const poolWindows = pool?.joint?.limits.map(l => l.name) ?? [];
+    const providers = pool?.providers ?? [];
+    const out: JSX.Element[] = [];
+    if (pool && pool.joint) {
+      out.push(
+        <IdentityLine
+          key={group.key}
+          identity={poolIdentity(pool, pool.joint)}
+          windows={model.limits.filter(n => poolWindows.includes(n))}
+          colours={colours}
+          now={now}
+          link={linkOf(pool.link)}
+          editing={editing}
+          wide={wideRow}
+          focused={focused}
+          pool={{
+            joint: pool.joint,
+            sub: poolSub(pool.joint, providers.length),
+            open,
+            onToggle: () => togglePool(group.key),
+          }}
+        />
+      );
+    } else {
+      out.push(
+        <GroupHeader
+          key={group.key}
+          group={group}
+          link={linkOf(group.link)}
+          editing={editing}
+          stacked={stacked}
+        />
+      );
+    }
+    if (pool && open && providers.length > 0) {
+      for (const provider of providers) {
+        const provOpen = isProviderOpen(provider.key);
+        const providerWindows = provider.joint.limits.map(l => l.name);
+        out.push(
+          <IdentityLine
+            key={provider.key}
+            identity={providerIdentity(pool.title, provider)}
+            windows={model.limits.filter(n => providerWindows.includes(n))}
+            colours={colours}
+            now={now}
+            link={linkOf(provider.link ?? pool.link)}
+            editing={editing}
+            wide={wideRow}
+            focused={focused}
+            poolProvider={{
+              provider,
+              poolTitle: pool.title,
+              sub: providerSub(provider.joint),
+              open: provOpen,
+              onToggle: () => toggleProvider(provider.key),
+            }}
+            indent={1}
+          />
+        );
+        if (provOpen)
+          for (const identity of provider.members)
+            out.push(
+              <IdentityLine
+                key={`${provider.key}:${identity.key}`}
+                identity={identity}
+                windows={laneNames(identity, model.limits, providerWindows)}
+                colours={colours}
+                now={now}
+                link={linkOf(identity.link)}
+                editing={editing}
+                wide={wideRow}
+                focused={focused}
+                indent={2}
+              />
+            );
+      }
+    } else if (!pool || open) {
+      for (const identity of group.members)
+        out.push(
+          <IdentityLine
+            key={`${group.key}:${identity.key}`}
+            identity={identity}
+            windows={laneNames(identity, model.limits, poolWindows)}
+            colours={colours}
+            now={now}
+            link={linkOf(identity.link)}
+            editing={editing}
+            wide={wideRow}
+            focused={focused}
+            indent={pool !== undefined ? 1 : 0}
+          />
+        );
+    }
+    return out;
+  });
   return (
     <Box
       ref={root.ref}
@@ -753,115 +885,36 @@ export function AisView(props: {
     >
       {!consoleView && model.stats.length > 0 && (
         <StatTiles
-          stats={model.stats}
+          // The focus view keeps the count tiles only, in small tiles, so more lines fit.
+          stats={
+            focused ? model.stats.filter((_s, i) => !model.textTiles.includes(i)) : model.stats
+          }
           width={root.size.width}
-          textTiles={model.textTiles}
+          textTiles={focused ? [] : model.textTiles}
           columns={stacked ? STACK_TILE_COLUMNS : undefined}
+          compact={focused}
         />
       )}
       {model.limits.length > 0 && <Legend limits={model.limits} wide={wide} />}
-      <ScrollArea label="Limits by pool and identity">
-        <Box
-          data-ais-list
-          data-columns={columns}
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
-            columnGap: '28px',
-            alignContent: 'start',
-            minWidth: 0,
-          }}
-        >
-          {model.groups.map(group => {
-            const pool = group.kind === 'pool' && group.joint ? group : undefined;
-            const open = !folded.has(group.key);
-            const poolWindows = pool?.joint?.limits.map(l => l.name) ?? [];
-            const providers = pool?.providers ?? [];
-            return (
-              <React.Fragment key={group.key}>
-                {pool && pool.joint ? (
-                  <IdentityLine
-                    identity={poolIdentity(pool, pool.joint)}
-                    windows={model.limits.filter(n => poolWindows.includes(n))}
-                    colours={colours}
-                    now={now}
-                    link={linkOf(pool.link)}
-                    editing={editing}
-                    wide={wideRow}
-                    pool={{
-                      joint: pool.joint,
-                      sub: poolSub(pool.joint, providers.length),
-                      open,
-                      onToggle: () => togglePool(group.key),
-                    }}
-                  />
-                ) : (
-                  <GroupHeader
-                    group={group}
-                    link={linkOf(group.link)}
-                    editing={editing}
-                    stacked={stacked}
-                  />
-                )}
-                {pool && open && providers.length > 0
-                  ? providers.map(provider => {
-                      const provOpen = isProviderOpen(provider.key);
-                      const providerWindows = provider.joint.limits.map(l => l.name);
-                      return (
-                        <React.Fragment key={provider.key}>
-                          <IdentityLine
-                            identity={providerIdentity(pool.title, provider)}
-                            windows={model.limits.filter(n => providerWindows.includes(n))}
-                            colours={colours}
-                            now={now}
-                            link={linkOf(provider.link ?? pool.link)}
-                            editing={editing}
-                            wide={wideRow}
-                            poolProvider={{
-                              provider,
-                              poolTitle: pool.title,
-                              sub: providerSub(provider.joint),
-                              open: provOpen,
-                              onToggle: () => toggleProvider(provider.key),
-                            }}
-                            indent={1}
-                          />
-                          {provOpen &&
-                            provider.members.map(identity => (
-                              <IdentityLine
-                                key={`${provider.key}:${identity.key}`}
-                                identity={identity}
-                                windows={laneNames(identity, model.limits, providerWindows)}
-                                colours={colours}
-                                now={now}
-                                link={linkOf(identity.link)}
-                                editing={editing}
-                                wide={wideRow}
-                                indent={2}
-                              />
-                            ))}
-                        </React.Fragment>
-                      );
-                    })
-                  : (!pool || open) &&
-                    group.members.map(identity => (
-                      <IdentityLine
-                        key={identity.key}
-                        identity={identity}
-                        windows={laneNames(identity, model.limits, poolWindows)}
-                        colours={colours}
-                        now={now}
-                        link={linkOf(identity.link)}
-                        editing={editing}
-                        wide={wideRow}
-                        indent={pool !== undefined ? 1 : 0}
-                      />
-                    ))}
-              </React.Fragment>
-            );
-          })}
-        </Box>
-      </ScrollArea>
+      {focused ? (
+        <FitRows label="Limits by pool and identity" rows={rows} />
+      ) : (
+        <ScrollArea label="Limits by pool and identity">
+          <Box
+            data-ais-list
+            data-columns={columns}
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`,
+              columnGap: '28px',
+              alignContent: 'start',
+              minWidth: 0,
+            }}
+          >
+            {rows}
+          </Box>
+        </ScrollArea>
+      )}
       <WidgetFooter status={model.status}>
         <span data-ais-summary>
           {consoleView && model.loginSummary !== ''

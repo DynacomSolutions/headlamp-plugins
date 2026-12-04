@@ -17,6 +17,7 @@ vi.mock('./clusterApi', async importOriginal => ({
 }));
 
 import { countsShort, normaliseConfig, uptimeTargetsWidget } from './dashboardWidgets';
+import { mockFitSizes, shownRows } from './fitTestUtil';
 
 const NOW_MS = 1_800_000_000_000;
 const s = (target: string, location: string, up: number, extra: Record<string, string> = {}) => ({
@@ -204,6 +205,47 @@ describe('uptime.targets in the cluster', () => {
     view(<Widget {...props({ groupBy: 'namespace' })} />);
     await flush();
     expect(screen.getByText(/Could not list routes.*mappings: not allowed/)).toBeTruthy();
+  });
+});
+
+describe('uptime.targets in the focus view', () => {
+  it('shows only the whole group rows that fit, then "+N more", with no scroll area', async () => {
+    // Groups of 40 px in a box of 60 px: 60 - 20 = 40, so one of the two groups.
+    const restore = mockFitSizes(60, 40);
+    try {
+      view(<Widget {...props({}, { kiosk: true, focused: true })} />);
+      await flush();
+      expect(document.querySelectorAll('[data-scroll-area]')).toHaveLength(0);
+      const list = document.querySelector('[data-uptime-list]') as HTMLElement;
+      expect(shownRows(list)).toHaveLength(1);
+      expect(list.querySelectorAll('[data-fit-row] [data-uptime-group]')).toHaveLength(2);
+      expect(list.querySelector('[data-fit-more]')?.textContent).toBe('+1 more');
+    } finally {
+      restore();
+    }
+  });
+  it('shows every group and no "+N more" when they fit', async () => {
+    const restore = mockFitSizes(600, 40);
+    try {
+      view(<Widget {...props({}, { kiosk: true, focused: true })} />);
+      await flush();
+      const list = document.querySelector('[data-uptime-list]') as HTMLElement;
+      expect(shownRows(list)).toHaveLength(2);
+      expect(list.querySelector('[data-fit-more]')).toBeNull();
+    } finally {
+      restore();
+    }
+  });
+  it('keeps the scroll area when not focused', async () => {
+    const restore = mockFitSizes(60, 40);
+    try {
+      view(<Widget {...props({}, { kiosk: true })} />);
+      await flush();
+      expect(document.querySelectorAll('[data-scroll-area]')).toHaveLength(1);
+      expect(document.querySelector('[data-fit-rows]')).toBeNull();
+    } finally {
+      restore();
+    }
   });
 });
 

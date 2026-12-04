@@ -13,6 +13,7 @@
 import Box from '@mui/material/Box';
 import { alpha, useTheme } from '@mui/material/styles';
 import React from 'react';
+import { FitRows } from './FitRows';
 import { DiagnosisSummary, severityGroup, Status } from './model';
 import { RerunButton } from './RerunButton';
 import { SEVERITY_WORD, SeverityGroup, SeverityMark, useSeverityColours } from './severity';
@@ -403,6 +404,8 @@ export function IncidentRows(props: {
   onSelectGroup?: (g: IncidentGroup) => void;
   touch?: boolean;
   onRerun?: (d: DiagnosisSummary) => Promise<void>;
+  /** The focus view: only the whole rows that fit, then "+N more", with no scrollbar. */
+  fit?: boolean;
 }): JSX.Element {
   const groups = React.useMemo(() => groupByAlert(props.rows), [props.rows]);
   // Every group is closed at first. The names of the open groups stay while the rows refresh.
@@ -416,6 +419,46 @@ export function IncidentRows(props: {
   }, []);
   const { ref, width } = useElementWidth<HTMLDivElement>();
   const narrow = width !== null && width < NARROW_BELOW;
+  // The header of a group and the rows of an open group, as one flat list of rows.
+  const items = groups.flatMap(g => {
+    const isOpen = open.has(g.name);
+    return [
+      <GroupHeader
+        key={`group:${g.name}`}
+        group={g}
+        open={isOpen}
+        toggle={() => toggle(g.name)}
+        touch={!!props.touch}
+        hasSelected={!isOpen && g.rows.some(d => d.id === props.selectedId)}
+        selected={props.selectedGroup === g.name}
+        onSelectGroup={props.onSelectGroup ? () => props.onSelectGroup!(g) : undefined}
+      />,
+      ...(isOpen
+        ? g.rows.map(d => (
+            <Row
+              key={d.id}
+              d={d}
+              selected={props.selectedId === d.id}
+              onSelect={props.onSelect}
+              onRerun={props.onRerun}
+              touch={!!props.touch}
+              narrow={narrow}
+            />
+          ))
+        : []),
+    ];
+  });
+  if (props.fit)
+    return (
+      <Box
+        ref={ref}
+        data-incident-rows
+        data-narrow={narrow ? '' : undefined}
+        sx={{ flex: '1 1 0', minHeight: 0, display: 'flex', flexDirection: 'column' }}
+      >
+        <FitRows label="Incidents" rows={items} gap={6} />
+      </Box>
+    );
   return (
     <Box
       ref={ref}
@@ -424,34 +467,7 @@ export function IncidentRows(props: {
       // The bottom space keeps the last card, with its Run again button, clear of the fade.
       sx={{ display: 'flex', flexDirection: 'column', gap: 0.75, pb: 1.5 }}
     >
-      {groups.map(g => {
-        const isOpen = open.has(g.name);
-        return (
-          <React.Fragment key={g.name}>
-            <GroupHeader
-              group={g}
-              open={isOpen}
-              toggle={() => toggle(g.name)}
-              touch={!!props.touch}
-              hasSelected={!isOpen && g.rows.some(d => d.id === props.selectedId)}
-              selected={props.selectedGroup === g.name}
-              onSelectGroup={props.onSelectGroup ? () => props.onSelectGroup!(g) : undefined}
-            />
-            {isOpen &&
-              g.rows.map(d => (
-                <Row
-                  key={d.id}
-                  d={d}
-                  selected={props.selectedId === d.id}
-                  onSelect={props.onSelect}
-                  onRerun={props.onRerun}
-                  touch={!!props.touch}
-                  narrow={narrow}
-                />
-              ))}
-          </React.Fragment>
-        );
-      })}
+      {items}
     </Box>
   );
 }

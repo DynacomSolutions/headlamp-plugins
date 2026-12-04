@@ -85,7 +85,7 @@ export function categoryColour(key: string, mode: Mode): string {
 export function layoutSunburst(
   tree: NodeTree,
   focus: string[],
-  opts: { radius: number; rings: number; mode: Mode }
+  opts: { radius: number; rings: number; mode: Mode; centre?: number }
 ): {
   arcs: ArcDatum[];
   focusNode: SunNode;
@@ -99,7 +99,7 @@ export function layoutSunburst(
    */
   nodeCentre?: { node: SunNode; capacity: number; used: number; share: number };
 } {
-  const { radius, rings, mode } = opts;
+  const { radius, rings, mode, centre = CENTRE } = opts;
   const path = findPath(tree.root, focus);
   const focusNode = path[path.length - 1];
   const atRoot = path.length === 1;
@@ -117,7 +117,7 @@ export function layoutSunburst(
     : tree.capacity;
   const context = path.length > nodeIdx + 1 && nodeCap > 0;
   const thinCount = context ? path.length - nodeIdx - 1 : 0;
-  const avail = radius * (1 - CENTRE);
+  const avail = radius * (1 - centre);
   let thin = 0;
   let thickness = avail / rings;
   if (thinCount > 0) {
@@ -128,7 +128,7 @@ export function layoutSunburst(
       thickness = Math.max(1, (avail - MIN_THIN * thinCount) / rings);
     }
   }
-  const ringStart = radius * CENTRE + thin * thinCount;
+  const ringStart = radius * centre + thin * thinCount;
   const parent = atRoot ? null : path[path.length - 2];
   // Zoomed into one node of a node ring: its capacity is the base, as at a single-node root.
   const capScope = capacityZoom(
@@ -243,8 +243,8 @@ export function layoutSunburst(
         depth: 0,
         x0: 0,
         x1: angle(own.value),
-        y0: radius * CENTRE + thin * (i - nodeIdx - 1),
-        y1: radius * CENTRE + thin * (i - nodeIdx),
+        y0: radius * centre + thin * (i - nodeIdx - 1),
+        y1: radius * centre + thin * (i - nodeIdx),
         fill: i === nodeIdx + 1 ? colour : shade(colour, i, index),
         path: keys.slice(0, i),
         context: true,
@@ -293,7 +293,7 @@ export function layoutSunburst(
         depth: 1,
         x0: usedEnd,
         x1: TAU,
-        y0: radius * CENTRE,
+        y0: radius * centre,
         y1: radius,
         fill: 'none',
         gap: true,

@@ -51,6 +51,11 @@ export interface UsagePairProps {
    * them. No node table and no scroll area.
    */
   focused?: boolean;
+  /**
+   * With `focused`: the index of the one ring to show (0 for the first, 1 for the second), as big
+   * as the box allows. Without it both rings show.
+   */
+  focusOnly?: 0 | 1;
 }
 
 /** The height of the category key line in the focused view, in px. */
@@ -61,10 +66,12 @@ const FOCUS_GAP = 4;
 export function focusLayout(
   width: number,
   height: number,
-  key = FOCUS_KEY
+  key = FOCUS_KEY,
+  only = false
 ): { stacked: boolean; ring: number } {
   if (width <= 0 || height <= 0) return { stacked: false, ring: 0 };
   const room = height - key - FOCUS_GAP;
+  if (only) return { stacked: false, ring: Math.max(0, Math.floor(Math.min(width, room))) };
   const side = Math.min((width - FOCUS_GAP) / 2, room);
   const stack = Math.min(width, (room - FOCUS_GAP) / 2);
   return side >= stack
@@ -81,6 +88,7 @@ export function UsagePair({
   second,
   kiosk = false,
   focused = false,
+  focusOnly,
 }: UsagePairProps): JSX.Element {
   const [active, setActive] = React.useState<string | null>(null);
   const [picked, setPicked] = React.useState<string | null>(null);
@@ -257,7 +265,7 @@ export function UsagePair({
   }
 
   if (focused) {
-    const f = focusLayout(box.size.width, box.size.height);
+    const f = focusLayout(box.size.width, box.size.height, FOCUS_KEY, focusOnly !== undefined);
     const keyChips = (
       <Box
         data-legend-key
@@ -329,20 +337,22 @@ export function UsagePair({
           }}
         >
           {f.ring > 0 &&
-            rings.map((r, i) => (
-              <NodeRing
-                key={r.title}
-                data={ordered[i]}
-                format={r.format}
-                title={r.title}
-                colours={colours}
-                kiosk
-                shown={null}
-                onActive={() => undefined}
-                onPick={() => undefined}
-                size={f.ring}
-              />
-            ))}
+            rings.map((r, i) =>
+              focusOnly !== undefined && focusOnly !== i ? null : (
+                <NodeRing
+                  key={r.title}
+                  data={ordered[i]}
+                  format={r.format}
+                  title={r.title}
+                  colours={colours}
+                  kiosk
+                  shown={null}
+                  onActive={() => undefined}
+                  onPick={() => undefined}
+                  size={f.ring}
+                />
+              )
+            )}
         </Box>
         {keyChips}
       </Box>

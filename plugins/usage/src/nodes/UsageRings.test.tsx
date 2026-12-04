@@ -21,7 +21,7 @@ vi.mock('./agents', async importOriginal => ({
 }));
 
 import { usageDashboardRingsWidget } from '../dashboardWidgets';
-import { focusRingLayout, ringsOf, UsageRings } from './UsageRings';
+import { focusRingLayout, focusSingleSize, ringsOf, UsageRings } from './UsageRings';
 
 const metric = (node: string, used: number): NodeMetrics => ({
   node,
@@ -309,6 +309,39 @@ describe('UsageRings in the focus view', () => {
     expect(screen.queryByText('Rings')).toBeNull();
     expect(container.querySelector('[data-detail-panel]')).toBeNull();
     expect(screen.queryByLabelText('Focus')).toBeNull();
+  });
+
+  it.each([
+    ['cpu', 'CPU'],
+    ['memory', 'Memory'],
+  ] as const)('shows only the %s ring with ring=%s', async (ring, head) => {
+    sized(318, 318);
+    const { container } = mount({ kiosk: true, focused: true, focusRing: ring });
+    await flush();
+    expect(screen.getAllByRole('group', { name: /usage by group/ })).toHaveLength(1);
+    const rings = Array.from(container.querySelectorAll('[data-focus-ring]'));
+    expect(rings.map(r => r.getAttribute('data-focus-ring'))).toEqual([ring]);
+    expect(rings[0].textContent).toContain(head);
+    // As large as the box allows: the whole width, less the heading.
+    const svg = rings[0].querySelector('svg') as SVGElement;
+    expect(parseInt(svg.getAttribute('width') ?? '0', 10)).toBe(focusSingleSize(318, 318));
+  });
+
+  it('sizes one ring to the shorter side of the box, less the heading', () => {
+    expect(focusSingleSize(0, 0)).toBe(0);
+    expect(focusSingleSize(318, 318)).toBeGreaterThan(280);
+    expect(focusSingleSize(318, 318)).toBeLessThanOrEqual(318 - 20);
+    expect(focusSingleSize(472, 312)).toBeLessThanOrEqual(312 - 20);
+    expect(focusSingleSize(200, 600)).toBe(200);
+    // One ring is bigger than a ring of the pair.
+    expect(focusSingleSize(318, 318)).toBeGreaterThan(focusRingLayout(318, 318).size);
+  });
+
+  it('keeps both rings without ring', async () => {
+    sized(318, 318);
+    const { container } = mount({ kiosk: true, focused: true });
+    await flush();
+    expect(container.querySelectorAll('[data-focus-ring]')).toHaveLength(2);
   });
 
   it('keeps the normal view, with its controls, when not focused', async () => {

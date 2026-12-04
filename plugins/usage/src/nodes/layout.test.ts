@@ -23,6 +23,17 @@ const tree = (used: number | null = 8): NodeTree => ({
 const opts = { radius: 1000, rings: 3, mode: 'light' as const };
 
 describe('layoutSunburst', () => {
+  it('starts the first ring at the radius of a bigger centre disc, and ends at the same edge', () => {
+    const inner = (centre?: number) => {
+      const { arcs } = layoutSunburst(tree(), [], { ...opts, centre });
+      const d1 = arcs.filter(a => a.depth === 1);
+      return { start: Math.min(...d1.map(a => a.y0)), end: Math.max(...arcs.map(a => a.y1)) };
+    };
+    expect(inner().start).toBeCloseTo(1000 * CENTRE);
+    expect(inner(0.4).start).toBeCloseTo(400);
+    expect(inner(0.4).end).toBeCloseTo(inner().end);
+  });
+
   it('draws 2π·used/capacity at the root', () => {
     const { arcs, centre } = layoutSunburst(tree(), [], opts);
     const d1 = arcs.filter(a => a.depth === 1 && !a.gap);

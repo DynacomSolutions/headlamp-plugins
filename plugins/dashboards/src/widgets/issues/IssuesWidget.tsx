@@ -33,6 +33,7 @@ export function IssuesWidget({
   reportRefreshed,
   editing,
   kiosk,
+  focused,
 }: WidgetProps<IssuesConfig>): JSX.Element {
   const sourceId = sourceOf(config);
   const { source, pending } = useSourceLookup(sourceId);
@@ -86,7 +87,7 @@ export function IssuesWidget({
       )}
       {!none && (
         <Box sx={{ flex: '1 1 0', minHeight: 0, minWidth: 0 }}>
-          <IssuesView model={model} sourceId={sourceId} editing={editing} />
+          <IssuesView model={model} sourceId={sourceId} editing={editing} focused={focused} />
         </Box>
       )}
     </Box>

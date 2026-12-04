@@ -38,7 +38,7 @@ export interface WidgetFrameProps {
    * The focus view: this widget alone fills the screen. The box has no border, and the title row
    * shows only when `showTitle` is true.
    */
-  focusView?: { showTitle: boolean };
+  focusView?: { showTitle: boolean; ring?: 'cpu' | 'memory' };
 }
 
 function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
@@ -110,6 +110,7 @@ function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
           editing={editing}
           kiosk={kiosk}
           focused={focusView ? true : undefined}
+          focusRing={focusView?.ring}
           compact={inline ? true : undefined}
           footer={inline || !card ? undefined : footerEl}
           cache={cache}

@@ -27,6 +27,7 @@ import {
   WidgetDefinition,
   WidgetProps,
 } from './dashboardsContract';
+import { FitRows } from './FitRows';
 import { GroupIcon, type GroupIconInfo, ICON_TILE, useGroupIcons } from './GroupIcon';
 import {
   buildGroups,
@@ -723,6 +724,7 @@ function UptimeTargetsWidget({
   refreshSignal,
   reportRefreshed,
   kiosk,
+  focused,
   footer,
   cache,
 }: WidgetProps<UptimeWidgetConfig>): JSX.Element {
@@ -775,6 +777,7 @@ function UptimeTargetsWidget({
           expandedByDefault={settings.expanded}
           onlyFailing={settings.onlyFailing}
           kiosk={kiosk}
+          focused={focused}
           footer={footer}
           checks={visible}
         />
@@ -922,10 +925,12 @@ function TargetGroups(props: {
   expandedByDefault: boolean;
   onlyFailing: boolean;
   kiosk: boolean;
+  /** The focus view: only the whole group rows that fit, then "+N more", with no scrollbar. */
+  focused?: boolean;
   footer?: HTMLElement | null;
   checks: Check[];
 }): JSX.Element {
-  const { groups, grid, expandedByDefault, kiosk } = props;
+  const { groups, grid, expandedByDefault, kiosk, focused = false } = props;
   // The groups the user flipped away from the default.
   const [flipped, setFlipped] = React.useState<ReadonlySet<string>>(new Set());
   const toggle = (key: string) =>
@@ -997,9 +1002,13 @@ function TargetGroups(props: {
             sx={{ flex: '1 1 0', minHeight: 0, display: 'flex', flexDirection: 'column' }}
           >
             <AxisRow grid={grid} startSec={startSec} gutter={gutter} />
-            <ScrollArea label="Uptime groups" sx={{ scrollbarGutter: 'stable' }}>
-              {groups.map(renderGroup)}
-            </ScrollArea>
+            {focused ? (
+              <FitRows label="Uptime groups" rows={groups.map(renderGroup)} />
+            ) : (
+              <ScrollArea label="Uptime groups" sx={{ scrollbarGutter: 'stable' }}>
+                {groups.map(renderGroup)}
+              </ScrollArea>
+            )}
           </Box>
           <FooterLine footer={props.footer} status={summaryStatus}>
             {counts.up} up, {counts.degraded} degraded, {counts.down} down, {counts.unknown} no
