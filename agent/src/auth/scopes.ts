@@ -21,6 +21,7 @@ export const SCOPES = {
   registryRead: 'registry:read',
   incidentsRead: 'incidents:read',
   incidentsWrite: 'incidents:write',
+  incidentsNote: 'incidents:note',
   incidentsResolve: 'incidents:resolve',
   storageRead: 'storage:read',
   settingsRead: 'settings:read',

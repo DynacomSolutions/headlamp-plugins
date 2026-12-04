@@ -273,8 +273,8 @@ export function eventMatches(event: EventRecord, parsed: ParsedUri): boolean {
   }
 }
 
-export type Scope = 'registry:read' | 'incidents:read' | 'incidents:write' | 'incidents:resolve' | 'agent:investigate' | 'storage:read' | 'settings:read';
-export const SCOPES: Scope[] = ['registry:read', 'incidents:read', 'incidents:write', 'incidents:resolve', 'agent:investigate', 'storage:read', 'settings:read'];
+export type Scope = 'registry:read' | 'incidents:read' | 'incidents:write' | 'incidents:note' | 'incidents:resolve' | 'agent:investigate' | 'storage:read' | 'settings:read';
+export const SCOPES: Scope[] = ['registry:read', 'incidents:read', 'incidents:write', 'incidents:note', 'incidents:resolve', 'agent:investigate', 'storage:read', 'settings:read'];
 
 export function scopeForUri(parsed: ParsedUri): Scope | undefined {
   switch (parsed.type) {

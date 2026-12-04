@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync, unwatchFile, watchFile } from 'node:fs';
+import { createServer as createHttpsServer } from 'node:https';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { z } from 'zod';
 import { loadConfig, modelConfigured, type Config } from './config.js';
@@ -489,7 +491,13 @@ async function chatBody<T>(req: IncomingMessage, schema: z.ZodType<T>): Promise<
 }
 
 /** `deps.store` replaces the diagnosis store, for tests. The caller then closes it. */
-export async function startServer(config: Config = loadConfig(), version = '0.0.0', deps: { store?: DiagnosisStore; automaticInvestigations?: AutomaticInvestigationsView; watchVolumes?: boolean; storageEnv?: NodeJS.ProcessEnv; pushFetch?: typeof fetch; now?: () => number; signal?: AbortSignal } = {}): Promise<{ close(): Promise<void>; port: number; sessionPort?: number }> {
+export async function startServer(config: Config = loadConfig(), version = '0.0.0', deps: { store?: DiagnosisStore; automaticInvestigations?: AutomaticInvestigationsView; watchVolumes?: boolean; storageEnv?: NodeJS.ProcessEnv; pushFetch?: typeof fetch; now?: () => number; signal?: AbortSignal } = {}): Promise<{ close(): Promise<void>; port: number; sessionPort?: number; privateMcpPort?: number }> {
+  const privateHttps = config.mcp.privateHttps;
+  const readPrivateTls = privateHttps && (() => ({
+    cert: readFileSync(privateHttps.certFile),
+    key: readFileSync(privateHttps.keyFile),
+  }));
+  const privateServer = readPrivateTls && createHttpsServer(readPrivateTls());
   const store = deps.store ?? (await openDiagnosisStore(config.databaseUrl, config.dataDir, (message, extra) => log('info', message, extra)));
   const launchStore = new LaunchStore(config.dataDir, config.maxLaunches);
   const runtime = new Runtime(config, store, launchStore);
@@ -568,11 +576,11 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
   });
   const contract = { runtime, incidents, events: store.events, settings: deps.automaticInvestigations ?? { get: async () => fromSetting(await automatic.get()) }, metrics: mcpMetrics };
   const buildMcp = await mcpBuilder(runtime, store, version, contract);
-  const mcp = new McpEndpoint({
+  const mcpEndpoint = (tokensFile: string, authMode: Config['mcp']['auth']) => new McpEndpoint({
     contract,
     build: async who => buildMcp(who),
-    tokens: new TokenStore(config.mcp.tokensFile, () => mcpMetrics.authFailure('bad_scopes')),
-    authMode: config.mcp.auth,
+    tokens: new TokenStore(tokensFile, () => mcpMetrics.authFailure('bad_scopes')),
+    authMode,
     allowedOrigins: config.allowedOrigins,
     metrics: mcpMetrics,
     events: store.events,
@@ -580,7 +588,10 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
     readBody,
     send,
   });
+  const mcp = mcpEndpoint(config.mcp.tokensFile, config.mcp.auth);
+  const privateMcp = privateHttps && mcpEndpoint(privateHttps.tokensFile, 'required');
   await mcp.start();
+  await privateMcp?.start();
   // The event source of `storage.updated`: a watch on PersistentVolumes. Only in a cluster (tests and local runs use KUBE_API and start none).
   const volumeWatch = deps.watchVolumes !== false && process.env.KUBERNETES_SERVICE_HOST ? new PvWatch(runtime.kube, store.events, (level, message, extra) => log(level, message, extra)) : undefined;
   // The log keeps events 7 days (contract section 8.2). Removal runs once an hour, not to find changes.
@@ -615,7 +626,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
     log,
   });
 
-  const handleRequest = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+  const handleRequest = async (req: IncomingMessage, res: ServerResponse, privateListener = false): Promise<void> => {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const path = url.pathname.replace(/\/+$/, '') || '/';
     try {
@@ -624,6 +635,10 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
       if (draining) {
         res.setHeader('connection', 'close');
         return send(res, 503, { error: 'Agent is draining' });
+      }
+      if (privateListener) {
+        if (path === '/mcp' && privateMcp) return void (await privateMcp.handle(req, res));
+        return send(res, 404, { error: 'not found' });
       }
       if (path === ACP_PATH) {
         res.setHeader('upgrade', 'websocket');
@@ -634,7 +649,14 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
       if (path === '/metrics' && req.method === 'GET') {
         await storage.metrics();
         runner.catalogue.refreshMetrics();
-        mcpMetrics.gauges({ ...mcp.stats(), logEvents: await store.events.count().catch(() => undefined) });
+        const stats = mcp.stats();
+        const privateStats = privateMcp?.stats();
+        mcpMetrics.gauges({
+          sessions: stats.sessions + (privateStats?.sessions ?? 0),
+          subscriptions: stats.subscriptions + (privateStats?.subscriptions ?? 0),
+          streams: stats.streams + (privateStats?.streams ?? 0),
+          logEvents: await store.events.count().catch(() => undefined),
+        });
         // A failed read must not fail the scrape. The error counter shows it and the gauge keeps no value.
         metrics.clear('headlamp_agent_automatic_investigations_enabled');
         try {
@@ -954,8 +976,8 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
 
   // A socket can close while its request still uses the store.
   const requests = new Set<Promise<void>>();
-  const onRequest = (req: IncomingMessage, res: ServerResponse) => {
-    const request = handleRequest(req, res);
+  const onRequest = (req: IncomingMessage, res: ServerResponse, privateListener = false) => {
+    const request = handleRequest(req, res, privateListener);
     requests.add(request);
     void request.then(
       () => requests.delete(request),
@@ -966,6 +988,15 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
     );
   };
   const server = createServer(onRequest);
+  privateServer?.on('request', (req, res) => onRequest(req, res, true));
+  const reloadPrivateTls = () => {
+    if (!privateServer || !readPrivateTls) return;
+    try {
+      privateServer.setSecureContext(readPrivateTls());
+    } catch {
+      log('warn', 'Private MCP TLS reload failed');
+    }
+  };
   server.on('upgrade', (req, socket, head) => {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
     if (path === ACP_PATH) return acp.upgrade(req, socket, head);
@@ -980,8 +1011,9 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
     const acpClosed = acp.close();
     // Open push streams never end by themselves: close the MCP sessions first, so the listeners can close.
     await volumeWatch?.stop();
-    await mcp.close();
-    const closing = [server, sessionServer].flatMap(listener => {
+    await Promise.all([mcp.close(), privateMcp?.close()]);
+    if (privateHttps) unwatchFile(privateHttps.certFile, reloadPrivateTls);
+    const closing = [server, sessionServer, privateServer].flatMap(listener => {
       if (!listener?.listening) return [];
       const closed = new Promise<void>((resolve, reject) =>
         listener.close(error => error ? reject(error) : resolve()));
@@ -1028,6 +1060,16 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
       if (!sessionAddress || typeof sessionAddress === 'string') throw new Error('Session listener has no TCP address');
       storage.sessionBound(sessionAddress.port);
     }
+    if (privateServer && privateHttps) {
+      await new Promise<void>((resolve, reject) => {
+        privateServer.once('error', reject);
+        privateServer.listen(privateHttps.port, config.host, () => {
+          privateServer.off('error', reject);
+          resolve();
+        });
+      });
+      watchFile(privateHttps.certFile, { persistent: false, interval: 5000 }, reloadPrivateTls);
+    }
     const address = server.address();
     if (!address || typeof address === 'string') throw new Error('HTTP listener has no TCP address');
     port = address.port;
@@ -1052,5 +1094,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
   reconciler.start();
   volumeWatch?.start(); // after the warm render, so readiness does not wait for the Kubernetes API
   log('info', 'listening', { port, tools: runtime.registry.tools.size, modelConfigured: runner.configured });
-  return { port, sessionPort: sessionServer ? storage.sessionPort : undefined, close };
+  const privateAddress = privateServer?.address();
+  const privateMcpPort = privateAddress && typeof privateAddress !== 'string' ? privateAddress.port : undefined;
+  return { port, sessionPort: sessionServer ? storage.sessionPort : undefined, privateMcpPort, close };
 }
