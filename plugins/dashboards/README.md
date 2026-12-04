@@ -45,18 +45,35 @@ The URL alone reproduces the view. The dashboard and the tab are path segments (
 a history push). View options are query parameters, written with history replace and left out
 when they have their default value.
 
-| Parameter        | Meaning                                                                        |
-| ---------------- | ------------------------------------------------------------------------------ |
-| `edit=1`         | Edit mode (needs write access)                                                 |
-| `kiosk=1`        | Kiosk (full screen)                                                            |
-| `view=<id>`      | A saved view of filter values                                                  |
-| `ns=a,b`         | Namespaces (percent-encoded items)                                             |
-| `node=a,b`       | Nodes                                                                          |
-| `sel=<selector>` | Label selector, for example `app=web`                                          |
-| `range=<r>`      | `5m`, `15m`, `1h`, `6h`, `24h`, `7d` or `30d`                                  |
-| `refresh=<s>`    | Automatic refresh in seconds (0, 10, 30, 60, 300 or 900), over the saved value |
+| Parameter        | Meaning                                                                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------------------------- |
+| `edit=1`         | Edit mode (needs write access)                                                                                |
+| `kiosk=1`        | Kiosk (full screen)                                                                                           |
+| `view=<id>`      | A saved view of filter values                                                                                 |
+| `ns=a,b`         | Namespaces (percent-encoded items)                                                                            |
+| `node=a,b`       | Nodes                                                                                                         |
+| `sel=<selector>` | Label selector, for example `app=web`                                                                         |
+| `range=<r>`      | `5m`, `15m`, `1h`, `6h`, `24h`, `7d` or `30d`                                                                 |
+| `refresh=<s>`    | Automatic refresh in seconds, over the saved value. Any whole number from 0 (off) to 86400. 1 to 4 count as 5 |
+| `widget=<id>`    | Focus view: a kiosk view of the one widget with this instance id (see below)                                  |
+| `title=0`        | With `widget`: hide the title row of the widget                                                               |
+| `round=1`        | With `widget`: round screen. The content stays inside the inscribed square                                    |
 
 A filter key in the URL overrides the saved view, even with an empty value.
+
+### Focus view
+
+`?widget=<id>` shows one widget and nothing else, for tiny screens such as a 480x320 landscape screen or a round
+466x466 or 480x480 screen. It works like a kiosk (screen kept awake, boot cover removed, waiting screen for a server
+that is away) even without `kiosk=1`. There is no title bar, no tabs, no filter bar and no header or footer band.
+The widget fills the whole screen on a pure black background, and it gets the same filters, refresh and cache as on the
+page. The id can be from any tab, or from the header or footer band. An unknown id shows "Widget <id> is not on this
+dashboard".
+
+With `round=1` the content has an inset of about 14.6% of the shorter side on each edge, so it stays inside the
+inscribed square of the circle. The screen is view only, so the Exit button is hidden. A tap shows it for 4 seconds.
+Exit removes `widget`, `title`, `round` and `kiosk` from the query. In view mode each widget has a "Focus view" icon
+button in its title row. It changes the query only, so it is no link.
 
 A widget keeps its own state in the param `w.<widget id>` (a widget with a second value uses
 `w.<widget id>.<part>`). The page keeps every `w.*` param when it rewrites the query, also the
@@ -300,7 +317,7 @@ The pieces of the contract (see the comments in `src/contract.ts`):
 | Name                           | Purpose                                                                                                                                                                                      |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WidgetDefinition<C>`          | `type`, `title`, `description`, `icon` (Iconify), `category`, `defaultSize`, `minSize`, `maxSize`, `defaultConfig`, `configSchema` or `SettingsComponent`, `Component`, `selfScroll`, `card` |
-| `WidgetProps<C>`               | `instanceId`, `config`, `filters`, `refreshSignal`, `reportRefreshed(at?)`, `editing`, `kiosk`, `focus?`, `setFocus?`                                                                                               |
+| `WidgetProps<C>`               | `instanceId`, `config`, `filters`, `refreshSignal`, `reportRefreshed(at?)`, `editing`, `kiosk`, `focus?`, `setFocus?`                                                                        |
 | `WidgetSettingsProps<C>`       | `config` and `onChange(config)` for a custom settings form                                                                                                                                   |
 | `ConfigField`                  | one field of a generated settings form: `text`, `multiline`, `number`, `boolean` or `select`                                                                                                 |
 | `DashboardFilters`             | `namespaces`, `nodes`, `labelSelector`, `range`                                                                                                                                              |
@@ -329,14 +346,13 @@ Rules for a widget:
 | Type          | Settings                                                                                                                          |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | `core.clock`  | Hours, minutes and seconds on or off, 12 or 24 hour, date on or off, a date format (preset or custom), time zone, size, zone name |
-| `core.note`   | Markdown text (no raw HTML, no images, only links to tabs of the same dashboard), alignment                                                                |
+| `core.note`   | Markdown text (no raw HTML, no images, only links to tabs of the same dashboard), alignment                                       |
 | `core.header` | Header text, subtitle, header or line or both, size, alignment                                                                    |
 
 The date format uses these letters: `yyyy`, `yy` (year), `MMMM`, `MMM`, `MM`, `M` (month),
 `EEEE`, `EEE` (weekday), `dd`, `d` (day), `HH`, `H`, `hh`, `h` (hour), `mm`, `ss`, `a` (AM or PM).
 Quote literal text in single quotes, for example `'Week' d`. Examples: `EEE d MMM yyyy`,
 `yyyy-MM-dd`, `d/M/yyyy`.
-
 
 ### Focus: a selection in the URL
 
@@ -1015,14 +1031,14 @@ It ships from the cluster repository, not from this plugin. The cluster reposito
 `headlamp-dashboards` with the label `headlamp.dev/dashboard: 'true'`. Its `dashboard.json` key is a copy of this file.
 When the file changes here, copy it again. Argo CD owns the ConfigMap, so edits in the UI do not stay (see Storage).
 
-| Tab               | What it shows                                                                                                  |
-| ----------------- | -------------------------------------------------------------------------------------------------------------- |
-| Queue and flow    | Ready queue, issues by status, moves to done, lead and cycle time (p50, p90), progress, issues at risk, slip.  |
-| Leases            | Active leases, lease expiries by project, claim attempts by result.                                            |
-| Collisions        | Claim refusals by reason (`fence_mismatch` and `lease_held` stand out), duplicates, problem intake.            |
-| AI                | Cost (USD) and tokens by project, by epic, by model class and by direction.                                    |
-| Memory            | Files and bytes against the limits, calls, refusals, conflicts, sync runs and their age, pruning.              |
-| Streams and health | Event streams, HTTP p90 latency by route, MCP calls by tool, process memory against 256 MiB, dead letters.     |
+| Tab                | What it shows                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------------- |
+| Queue and flow     | Ready queue, issues by status, moves to done, lead and cycle time (p50, p90), progress, issues at risk, slip. |
+| Leases             | Active leases, lease expiries by project, claim attempts by result.                                           |
+| Collisions         | Claim refusals by reason (`fence_mismatch` and `lease_held` stand out), duplicates, problem intake.           |
+| AI                 | Cost (USD) and tokens by project, by epic, by model class and by direction.                                   |
+| Memory             | Files and bytes against the limits, calls, refusals, conflicts, sync runs and their age, pruning.             |
+| Streams and health | Event streams, HTTP p90 latency by route, MCP calls by tool, process memory against 256 MiB, dead letters.    |
 
 - **Replicas.** A series that the store gives to every replica (queue, leases, expiries, progress, memory size) uses the
   maximum across replicas. A counter that each process keeps (claims, refusals, HTTP, MCP, memory calls) uses the sum

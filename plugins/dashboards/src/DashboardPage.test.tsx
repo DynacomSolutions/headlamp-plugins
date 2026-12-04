@@ -185,7 +185,9 @@ describe('dashboard page', () => {
       h.replace({ pathname: h.location.pathname, search: '?w.x=1' });
       fireEvent.click(screen.getByRole('tab', { name: /Nodes/ }));
     });
-    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/dashboards/ops/nodes?w.x=1'));
+    await waitFor(() =>
+      expect(screen.getByTestId('where').textContent).toBe('/dashboards/ops/nodes?w.x=1')
+    );
   });
 
   it('moves to the next and the previous tab with a swipe on the tab area, one history entry each', async () => {
@@ -384,6 +386,98 @@ describe('dashboard page', () => {
     expect(container.ownerDocument.querySelector('[data-kiosk-overlay]')).not.toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }));
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/dashboards/ops'));
+  });
+
+  describe('focus view', () => {
+    let firstId = '';
+    let otherId = '';
+    beforeEach(() => {
+      const s0 = spec;
+      firstId = s0.tabs[0].sections[0].widgets[0].id;
+      const second = addWidget(
+        s0,
+        s0.tabs[1].id,
+        s0.tabs[1].sections[0].id,
+        'core.header',
+        { w: 12, h: 2 },
+        { text: 'Other tab header', subtitle: '', style: 'both', size: 'medium', align: 'left' }
+      );
+      spec = second.spec;
+      otherId = spec.tabs[1].sections[0].widgets[0].id;
+    });
+
+    it('shows only the one widget for ?widget=<id>', async () => {
+      const { container } = mount(`/dashboards/ops?widget=${firstId}`);
+      expect(await screen.findByText('Hello header')).toBeTruthy();
+      const doc = container.ownerDocument;
+      expect(doc.querySelector('[data-kiosk-overlay]')).not.toBeNull();
+      expect(doc.querySelector('[data-focus-view]')).not.toBeNull();
+      expect(screen.queryByText('Other tab header')).toBeNull();
+      expect(screen.queryByRole('tab')).toBeNull();
+      expect(screen.queryByRole('heading', { name: 'Ops' })).toBeNull();
+      expect(screen.queryByText(/Auto refresh/)).toBeNull();
+      // The Exit control is hidden until a tap, then it hides again.
+      expect(screen.queryByRole('button', { name: 'Exit full screen' })).toBeNull();
+    });
+
+    it('finds a widget in a tab other than the first', async () => {
+      mount(`/dashboards/ops?widget=${otherId}`);
+      expect(await screen.findByText('Other tab header')).toBeTruthy();
+      expect(screen.queryByText('Hello header')).toBeNull();
+    });
+
+    it('shows a message for an unknown id', async () => {
+      mount('/dashboards/ops?widget=nope');
+      expect(await screen.findByText('Widget nope is not on this dashboard')).toBeTruthy();
+      expect(screen.queryByText('Hello header')).toBeNull();
+    });
+
+    it('hides the widget title with title=0 and keeps it by default', async () => {
+      const { unmount } = mount(`/dashboards/ops?widget=${firstId}`);
+      await screen.findByText('Hello header');
+      expect(screen.queryByRole('heading', { level: 3 })).not.toBeNull();
+      unmount();
+      mount(`/dashboards/ops?widget=${firstId}&title=0`);
+      await screen.findByText('Hello header');
+      expect(screen.queryByRole('heading', { level: 3 })).toBeNull();
+    });
+
+    it('marks a round screen with round=1', async () => {
+      const { container } = mount(`/dashboards/ops?widget=${firstId}&round=1`);
+      await screen.findByText('Hello header');
+      expect(container.ownerDocument.querySelector('[data-focus-round]')).not.toBeNull();
+    });
+
+    it('shows Exit for a tap, hides it after 4 seconds, and Exit drops every focus option', async () => {
+      mount(`/dashboards/ops?widget=${firstId}&title=0&round=1&kiosk=1`);
+      await screen.findByText('Hello header');
+      vi.useFakeTimers();
+      try {
+        fireEvent.click(document.querySelector('[data-focus-view]') as Element);
+        expect(screen.getByRole('button', { name: 'Exit full screen' })).toBeTruthy();
+        act(() => {
+          vi.advanceTimersByTime(4100);
+        });
+        expect(screen.queryByRole('button', { name: 'Exit full screen' })).toBeNull();
+        fireEvent.click(document.querySelector('[data-focus-view]') as Element);
+      } finally {
+        vi.useRealTimers();
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Exit full screen' }));
+      await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/dashboards/ops'));
+    });
+
+    it('opens the focus view from the widget button in view mode, with no link', async () => {
+      const { container } = mount('/dashboards/ops');
+      await screen.findByText('Hello header');
+      const button = await screen.findByRole('button', { name: /^Focus view of / });
+      expect(button.closest('a')).toBeNull();
+      fireEvent.click(button);
+      await waitFor(() =>
+        expect(screen.getByTestId('where').textContent).toBe(`/dashboards/ops?widget=${firstId}`)
+      );
+      expect(container.ownerDocument.querySelector('[data-focus-view]')).not.toBeNull();
+    });
   });
 
   it('gives a widget the focus of the URL, and pushes one history entry for a change', async () => {

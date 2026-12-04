@@ -33,7 +33,7 @@ import { RefreshControls } from './components/RefreshStatus';
 import { SectionActions, SectionView } from './components/SectionView';
 import { TabBadge } from './components/TabBadge';
 import { TabsActions, TabsDialog } from './components/TabsDialog';
-import { FrameActions } from './components/WidgetFrame';
+import { FrameActions, WidgetFrame } from './components/WidgetFrame';
 import { WidgetSettingsDialog, WidgetSettingsResult } from './components/WidgetSettingsDialog';
 import { DashboardContext, DashboardContextValue } from './context';
 import type { DashboardFilters, WidgetDefinition } from './contract';
@@ -50,6 +50,7 @@ import {
   useWidgetDefinitions,
 } from './hooks';
 import { removeBootCover } from './kiosk/bootCover';
+import { findWidget, FocusView } from './kiosk/FocusView';
 import { enterBrowserFullscreen, KioskExitButton, KioskFrame, KioskOverlay } from './kiosk/Kiosk';
 import { useScrollMemory } from './kiosk/scrollMemory';
 import { LinkContext } from './links';
@@ -166,13 +167,16 @@ function DashboardView({ name }: { name: string }): JSX.Element {
   // The pick lists are for the filter fields. A kiosk without filter fields does not ask for them, and
   // any page asks after its widgets have data.
   const afterData = useAfterFirstData(refresh);
-  const filtersShown = !query.kiosk || !!stored?.spec.kioskShowFilters;
+  // The focus view (`widget`) is a kiosk view of one widget: it behaves as a kiosk.
+  const focusId = query.widget;
+  const kioskOn = query.kiosk || !!focusId;
+  const filtersShown = (!query.kiosk && !focusId) || (!focusId && !!stored?.spec.kioskShowFilters);
   const namespaceOptions = useClusterNames('/api/v1/namespaces', afterData && filtersShown);
   const nodeOptions = useClusterNames('/api/v1/nodes', afterData && filtersShown);
 
   // A spec from the browser cache has no resourceVersion: the page saves only after the cluster answered.
   const writable = canWrite !== false && !!stored && !stored.error && !loaded.fromCache;
-  const editing = query.edit && !query.kiosk && writable;
+  const editing = query.edit && !kioskOn && writable;
   const spec: DashboardSpec | undefined = editing && draft ? draft : stored?.spec;
   const dirty = editing && draft !== null && draft !== stored?.spec;
   // Each refresh tick reads the saved spec again. A change shows in place. Unsaved edits are never replaced.
@@ -220,6 +224,9 @@ function DashboardView({ name }: { name: string }): JSX.Element {
   const replaceQuery = (next: {
     edit?: boolean;
     kiosk?: boolean;
+    widget?: string;
+    title?: boolean;
+    round?: boolean;
     view?: string;
     refresh?: number;
     filters?: DashboardFilters;
@@ -227,6 +234,9 @@ function DashboardView({ name }: { name: string }): JSX.Element {
     const merged = {
       edit: next.edit ?? query.edit,
       kiosk: next.kiosk ?? query.kiosk,
+      widget: next.widget ?? query.widget,
+      title: next.title ?? query.title,
+      round: next.round ?? query.round,
       view: next.view ?? query.view,
       refresh: 'refresh' in next ? next.refresh : query.refresh,
       filters: next.filters ?? filters,
@@ -392,10 +402,15 @@ function DashboardView({ name }: { name: string }): JSX.Element {
 
   // ---- stable actions for the grid ----
 
+  // The latest replaceQuery, for the stable frame actions.
+  const replaceQueryRef = React.useRef(replaceQuery);
+  replaceQueryRef.current = replaceQuery;
   const frameActions = React.useMemo<FrameActions>(
     () => ({
       menu: (anchor, sectionId, widgetId) => setMenu({ anchor, sectionId, widgetId }),
       settings: (sectionId, widgetId) => setWidgetSettings({ sectionId, widgetId }),
+      // A query change on this dashboard: no link, so it never leaves the dashboard.
+      focusView: widgetId => replaceQueryRef.current({ widget: widgetId, edit: false }),
     }),
     []
   );
@@ -466,7 +481,7 @@ function DashboardView({ name }: { name: string }): JSX.Element {
       refreshSignal: signal,
       // The grid and the widget controls are read-only while a save runs.
       editing: editing && !save.saving,
-      kiosk: query.kiosk,
+      kiosk: kioskOn,
       reportRefreshed: refresh.report,
       cacheScope: `${storage.namespace}/${name}`,
       reportCached: refresh.cached,
@@ -478,7 +493,7 @@ function DashboardView({ name }: { name: string }): JSX.Element {
       signal,
       editing,
       save.saving,
-      query.kiosk,
+      kioskOn,
       refresh,
       storage.namespace,
       name,
@@ -490,7 +505,11 @@ function DashboardView({ name }: { name: string }): JSX.Element {
   // Fit to screen height: the grid rows of the tab stretch to fill the screen. It is off while
   // editing, so a drag or a resize works on rows that stay still.
   const fitOn =
-    !!spec && !!activeTab && tabFitsHeight(spec, activeTab) && !(editing && !save.saving);
+    !!spec &&
+    !!activeTab &&
+    !focusId &&
+    tabFitsHeight(spec, activeTab) &&
+    !(editing && !save.saving);
   const fill = useFillRowHeight(
     fitOn,
     activeTab ? scalableRows(activeTab.sections) : 0,
@@ -499,12 +518,15 @@ function DashboardView({ name }: { name: string }): JSX.Element {
 
   // The kiosk has drawn (cached or fresh data, or the waiting screen): the boot cover can go.
   React.useEffect(() => {
-    if (query.kiosk) removeBootCover();
-  }, [query.kiosk, stored, loaded.loading]);
+    if (kioskOn) removeBootCover();
+  }, [kioskOn, stored, loaded.loading]);
 
   // A kiosk keeps its scroll position across a reload (see kiosk/scrollMemory.ts).
   const [scrollEl, setScrollEl] = React.useState<HTMLElement | null>(null);
-  useScrollMemory(scrollEl, query.kiosk ? `${storage.namespace}/${name}/${activeTabId}` : '');
+  useScrollMemory(
+    scrollEl,
+    query.kiosk && !focusId ? `${storage.namespace}/${name}/${activeTabId}` : ''
+  );
 
   // The title bar is one row. A narrow bar folds the filter fields into one button (level 1), and
   // then drops the "Refreshed" text (level 2). The width unknown (a test) shows the full bar.
@@ -518,10 +540,13 @@ function DashboardView({ name }: { name: string }): JSX.Element {
 
   // ---- render ----
 
+  // Leaving the kiosk or the focus view drops every option of both.
+  const exitKiosk = () => replaceQuery({ kiosk: false, widget: '', title: true, round: false });
+
   // A kiosk never shows an error screen for a server that is only away: it waits and the load retries.
-  if (!stored && query.kiosk && (loaded.loading || isTransientError(loaded.error))) {
+  if (!stored && kioskOn && (loaded.loading || isTransientError(loaded.error))) {
     return (
-      <KioskOverlay onExit={() => replaceQuery({ kiosk: false })} bar={<ConnectionIndicator />}>
+      <KioskOverlay onExit={exitKiosk} bar={<ConnectionIndicator />}>
         <Box
           data-kiosk-waiting
           sx={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
@@ -572,6 +597,38 @@ function DashboardView({ name }: { name: string }): JSX.Element {
           This dashboard cannot be shown. {stored.error}
         </Alert>
       </Box>
+    );
+  }
+
+  // The focus view: only the one widget, in a kiosk overlay, with the same page context.
+  if (focusId) {
+    const found = findWidget(spec, focusId);
+    return (
+      <FocusView onExit={exitKiosk} round={query.round}>
+        {found ? (
+          <DashboardContext.Provider value={ctx}>
+            <WidgetFrame
+              sectionId={found.sectionId}
+              id={found.widget.id}
+              type={found.widget.type}
+              title={found.widget.title}
+              config={found.widget.config}
+              selfScroll={found.widget.selfScroll}
+              actions={frameActions}
+              focusView={{ showTitle: query.title }}
+            />
+          </DashboardContext.Provider>
+        ) : (
+          <Box
+            data-focus-missing
+            sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Typography variant="body2" color="text.secondary" align="center">
+              Widget {focusId} is not on this dashboard
+            </Typography>
+          </Box>
+        )}
+      </FocusView>
     );
   }
 
