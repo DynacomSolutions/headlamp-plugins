@@ -13,6 +13,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
   },
 }));
 
+import { mockFitSizes, shownRows } from '../../components/fitTestUtil';
 import { LinkContext } from '../../links';
 import { parsePanel } from '../panels/model';
 import { IssuesView } from './IssuesView';
@@ -130,7 +131,9 @@ describe('joinIssues', () => {
     const one = joinIssues(
       {
         alerts: panel('alerts', []),
-        incidents: panel('incidents', [incident('s1', 'Quiet', 't', { agent: 'skipped', state: 'skipped' })]),
+        incidents: panel('incidents', [
+          incident('s1', 'Quiet', 't', { agent: 'skipped', state: 'skipped' }),
+        ]),
       },
       NOW
     );
@@ -335,5 +338,41 @@ describe('IssuesView', () => {
 
   it('draws no link in the editor', () => {
     expect(view(true).querySelectorAll('a')).toHaveLength(0);
+  });
+});
+
+describe('IssuesView in the focus view', () => {
+  let restore = () => {};
+  afterEach(() => restore());
+  const focusedView = () =>
+    render(wrap(<IssuesView model={model()} sourceId="agent" editing={false} focused />)).container;
+
+  it('shows only the whole groups that fit, then "+N more", with no scroll area', () => {
+    const total = model().groups.length;
+    expect(total).toBeGreaterThan(3);
+    // Rows of 60 px in a box of 200 px: 200 - 20 = 180, so three rows.
+    restore = mockFitSizes(200, 60);
+    const c = focusedView();
+    expect(c.querySelectorAll('[data-scroll-area]')).toHaveLength(0);
+    expect(c.querySelectorAll('[data-fit-row] [data-issue-group]')).toHaveLength(total);
+    expect(shownRows(c)).toHaveLength(3);
+    expect(c.querySelector('[data-fit-more]')!.textContent).toBe(`+${total - 3} more`);
+    // The tiles and the summary line stay.
+    expect(c.querySelector('[data-issues-tiles]')).not.toBeNull();
+    expect(c.querySelector('[data-issues-summary]')).not.toBeNull();
+  });
+
+  it('shows every group and no "+N more" when they fit', () => {
+    restore = mockFitSizes(2000, 60);
+    const c = focusedView();
+    expect(shownRows(c)).toHaveLength(model().groups.length);
+    expect(c.querySelector('[data-fit-more]')).toBeNull();
+  });
+
+  it('is unchanged when not focused', () => {
+    const c = view();
+    expect(c.querySelectorAll('[data-scroll-area]')).toHaveLength(1);
+    expect(c.querySelector('[data-fit-rows]')).toBeNull();
+    expect(c.querySelector('[data-fit-more]')).toBeNull();
   });
 });
