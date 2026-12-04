@@ -37,6 +37,7 @@ import {
   pairOrder,
   shortUsage,
 } from '../sunburst/pairModel';
+import { ROUND_MARGIN } from '../sunburst/shared';
 import { focusLayout, UsagePair } from '../sunburst/UsagePair';
 import { clearPanelListCache } from './data';
 import { parsePanel } from './model';
@@ -566,7 +567,7 @@ describe('UsagePair', () => {
         expect(r.style.width).toBe(r.style.height);
       }
       // One ring above the other, centred in the widget.
-      const holder = rings[0].parentElement as HTMLElement;
+      const holder = rings[0].parentElement?.parentElement as HTMLElement;
       expect(getComputedStyle(holder).flexDirection).toBe('column');
       expect(getComputedStyle(root).alignItems).toBe('center');
       expect(getComputedStyle(root).flexDirection).toBe('column');
@@ -615,6 +616,13 @@ describe('UsagePair', () => {
       const { container, rerender } = render(
         wrap(<UsagePair first={cpu} second={mem} kiosk={false} openFocus={open} />)
       );
+      // Each button sits in the box of its own ring, not in the node table.
+      for (const t of ['CPU', 'Memory']) {
+        const ringBox = container.querySelector(`[data-ring-box="${t}"]`) as HTMLElement;
+        expect(ringBox.querySelector('svg[data-ring]')).not.toBeNull();
+        expect(ringBox.querySelectorAll('[data-ring-focus-button]')).toHaveLength(1);
+      }
+      expect(container.querySelector('[data-legend-head] [data-ring-focus-button]')).toBeNull();
       const cpuButton = container.querySelector('[data-ring-focus-button="cpu"]') as HTMLElement;
       const memButton = container.querySelector('[data-ring-focus-button="memory"]') as HTMLElement;
       expect(cpuButton.closest('a')).toBeNull();
@@ -623,6 +631,42 @@ describe('UsagePair', () => {
       expect(open.mock.calls).toEqual([['cpu'], ['memory']]);
       rerender(wrap(<UsagePair first={cpu} second={mem} kiosk={false} />));
       expect(container.querySelector('[data-ring-focus-button]')).toBeNull();
+    });
+
+    it('hides the ring buttons in the kiosk, the edit mode and the focus view (no openFocus)', () => {
+      sized(1000, 400);
+      const { container } = render(wrap(<UsagePair first={cpu} second={mem} kiosk focused />));
+      expect(container.querySelector('[data-ring-focus-button]')).toBeNull();
+    });
+
+    describe('round focus view', () => {
+      const ringSizes = (c: HTMLElement) =>
+        (Array.from(c.querySelectorAll('svg[data-ring]')) as SVGElement[]).map(r =>
+          parseInt(r.style.width, 10)
+        );
+      it.each([
+        ['cpu', 0],
+        ['memory', 1],
+      ] as const)('fills the circle with the %s ring and shows no key', (_n, only) => {
+        sized(466, 466);
+        const { container } = render(
+          wrap(<UsagePair first={cpu} second={mem} kiosk focused focusOnly={only} fillRound />)
+        );
+        const [d] = ringSizes(container);
+        expect(ringSizes(container)).toHaveLength(1);
+        expect(d).toBe(466 - 2 * ROUND_MARGIN);
+        expect(d).toBeGreaterThanOrEqual(0.9 * 466 - 2 * ROUND_MARGIN);
+        expect(container.querySelector('[data-legend-key]')).toBeNull();
+        expect(container.querySelector('[data-legend-chip]')).toBeNull();
+      });
+      it('fits both rings inside the circle with no key', () => {
+        sized(466, 466);
+        const { container } = render(
+          wrap(<UsagePair first={cpu} second={mem} kiosk focused fillRound />)
+        );
+        expect(ringSizes(container)).toEqual([233 - ROUND_MARGIN, 233 - ROUND_MARGIN]);
+        expect(container.querySelector('[data-legend-key]')).toBeNull();
+      });
     });
 
     it('stacks the rings in the focus view of a tall screen', () => {
@@ -638,7 +682,8 @@ describe('UsagePair', () => {
       const root = container.querySelector('[data-usage-pair]') as HTMLElement;
       expect(root.getAttribute('data-layout')).toBe('right');
       expect(getComputedStyle(root).flexDirection).toBe('row');
-      const holder = container.querySelector('svg[data-ring]')!.parentElement as HTMLElement;
+      const holder = container.querySelector('svg[data-ring]')!.parentElement
+        ?.parentElement as HTMLElement;
       expect(getComputedStyle(holder).flexDirection).toBe('row');
       // The wide layout has the same compact legend.
       expect(container.querySelectorAll('[data-legend-bar]')).toHaveLength(4);

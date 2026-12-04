@@ -31,6 +31,7 @@ import {
   pairOrder,
   shortUsage,
 } from './pairModel';
+import { ROUND_MARGIN } from './shared';
 import { SunburstChart } from './SunburstChart';
 
 export interface PairRing {
@@ -57,6 +58,11 @@ export interface UsagePairProps {
    * as the box allows. Without it both rings show.
    */
   focusOnly?: 0 | 1;
+  /**
+   * With `focused`: the focus view on a round screen. No category key. The ring (or both rings)
+   * fills the circle (see `roundFocusLayout`).
+   */
+  fillRound?: boolean;
   /** Opens the focus view of one ring. Set in view mode only: a button then sits by each ring title. */
   openFocus?: (ring: FocusRingName) => void;
 }
@@ -82,6 +88,22 @@ export function focusLayout(
     : { stacked: true, ring: Math.max(0, Math.floor(stack)) };
 }
 
+/**
+ * The ring size on a round screen. One ring is the biggest circle in the box, less the round margin.
+ * Two rings touch at the centre of the box: each has half the width of the circle, so both stay
+ * inside it. They go side by side in a wide box and stacked in a tall box.
+ */
+export function roundFocusLayout(
+  width: number,
+  height: number,
+  only = false
+): { stacked: boolean; ring: number } {
+  if (width <= 0 || height <= 0) return { stacked: false, ring: 0 };
+  const side = Math.min(width, height);
+  const ring = only ? side - 2 * ROUND_MARGIN : side / 2 - ROUND_MARGIN;
+  return { stacked: height > width, ring: Math.max(0, Math.floor(ring)) };
+}
+
 /** Rows of one grid, so the head and every node line line up. */
 const GRID = 'minmax(0, 0.8fr) minmax(0, 1.5fr) minmax(0, 1.5fr)';
 const BAR_HEIGHT = 6;
@@ -92,6 +114,7 @@ export function UsagePair({
   kiosk = false,
   focused = false,
   focusOnly,
+  fillRound = false,
   openFocus,
 }: UsagePairProps): JSX.Element {
   const [active, setActive] = React.useState<string | null>(null);
@@ -269,7 +292,9 @@ export function UsagePair({
   }
 
   if (focused) {
-    const f = focusLayout(box.size.width, box.size.height, FOCUS_KEY, focusOnly !== undefined);
+    const f = fillRound
+      ? roundFocusLayout(box.size.width, box.size.height, focusOnly !== undefined)
+      : focusLayout(box.size.width, box.size.height, FOCUS_KEY, focusOnly !== undefined);
     const keyChips = (
       <Box
         data-legend-key
@@ -324,7 +349,7 @@ export function UsagePair({
           flexDirection: 'column',
           alignItems: 'center',
           justifyContent: 'center',
-          gap: `${FOCUS_GAP}px`,
+          gap: fillRound ? 0 : `${FOCUS_GAP}px`,
           // Fill the box that the parent gives. It does not depend on a percentage height.
           position: 'absolute',
           inset: 0,
@@ -335,7 +360,7 @@ export function UsagePair({
           sx={{
             display: 'flex',
             flexDirection: f.stacked ? 'column' : 'row',
-            gap: `${FOCUS_GAP}px`,
+            gap: fillRound ? 0 : `${FOCUS_GAP}px`,
             flex: 'none',
             alignItems: 'center',
           }}
@@ -358,7 +383,7 @@ export function UsagePair({
               )
             )}
         </Box>
-        {keyChips}
+        {!fillRound && keyChips}
       </Box>
     );
   }
@@ -388,18 +413,24 @@ export function UsagePair({
         }}
       >
         {rings.map((r, i) => (
-          <NodeRing
+          <Box
             key={r.title}
-            data={ordered[i]}
-            format={r.format}
-            title={r.title}
-            colours={colours}
-            kiosk={kiosk}
-            shown={shown}
-            onActive={setActive}
-            onPick={select}
-            size={layout.ring}
-          />
+            data-ring-box={r.title}
+            sx={{ position: 'relative', flex: 'none', lineHeight: 0 }}
+          >
+            <NodeRing
+              data={ordered[i]}
+              format={r.format}
+              title={r.title}
+              colours={colours}
+              kiosk={kiosk}
+              shown={shown}
+              onActive={setActive}
+              onPick={select}
+              size={layout.ring}
+            />
+            <RingFocusButton ring={r.title} openFocus={openFocus} />
+          </Box>
         ))}
       </Box>
       <Box
@@ -473,7 +504,6 @@ export function UsagePair({
           {rings.map(r => (
             <Box key={r.title} component="span" sx={{ minWidth: 0 }}>
               {r.title}
-              <RingFocusButton ring={r.title} openFocus={openFocus} />
               {r.caption && (
                 <Box
                   component="span"
