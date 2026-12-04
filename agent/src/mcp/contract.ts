@@ -12,7 +12,7 @@ import { listNodes, listVolumes, listWorkloads, viaRegistry } from './extras.js'
 import type { McpMetrics } from './metrics.js';
 import * as S from './schemas.js';
 
-export const CONTRACT_VERSION = '1.0.0';
+export const CONTRACT_VERSION = '1.1.0';
 export const META_KEY = 'headlamp-agent/event';
 
 export interface ContractDeps {
@@ -28,6 +28,7 @@ interface ToolSpec<In extends z.ZodType = z.ZodType> {
   title: string;
   description: string;
   scope: Scope;
+  alternativeScope?: Scope;
   input: In;
   output: z.ZodType;
   write?: boolean;
@@ -107,6 +108,7 @@ function tools(d: ContractDeps): ToolSpec[] {
       title: 'Add a note to an incident',
       description: 'Adds a note to the timeline. Allowed on resolved incidents. Use requestId to make a retry safe.',
       scope: 'incidents:write',
+      alternativeScope: 'incidents:note',
       input: z.object({ incidentId: S.incidentId, text: z.string().min(1).max(4000), requestId: S.requestId }).strict(),
       output: z.object({ entry: S.timelineEntry, incident: S.incident, replayed: z.boolean() }),
       write: true,
@@ -355,7 +357,9 @@ export function registerContract(server: McpServer, d: ContractDeps, who: Princi
         inputSchema: t.input,
         outputSchema: t.output,
         annotations: { readOnlyHint: !t.write, destructiveHint: false, idempotentHint: t.idempotent ?? false, openWorldHint: false },
-        _meta: { 'headlamp-agent/scope': t.scope },
+        _meta: {
+          'headlamp-agent/scope': who.scopes.has(t.scope) ? t.scope : t.alternativeScope ?? t.scope,
+        },
       },
       async (args: unknown) => {
         d.metrics.toolCall(t.name, who.client);
@@ -371,7 +375,7 @@ export function registerContract(server: McpServer, d: ContractDeps, who: Princi
         }
       },
     );
-    if (!who.scopes.has(t.scope)) registered.disable();
+    if (!who.scopes.has(t.scope) && !(t.alternativeScope && who.scopes.has(t.alternativeScope))) registered.disable();
   }
 
   for (const r of FIXED) {

@@ -1,4 +1,6 @@
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { request as httpsRequest } from 'node:https';
+import { readFileSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
@@ -516,4 +518,66 @@ describe('failed tool calls and open enumerations (contract sections 3.8 and 5)'
     expect(templates).toContain('headlamp://events{?after,logId,limit,kind*,label*}');
     await client.close();
   });
+});
+
+
+it('requires a separate scoped bearer on the private TLS listener', async () => {
+  const certFile = join(dir, 'mcp-https.crt');
+  const keyFile = join(dir, 'mcp-https.key');
+  const tokensFile = join(dir, 'mcp-https-tokens.json');
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
+    '-noenc', '-days', '1', '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1',
+    '-keyout', keyFile, '-out', certFile], { stdio: 'ignore' });
+  const token = 'tls-synthetic-token-for-note-test';
+  writeFileSync(tokensFile, JSON.stringify([{ name: 'test-notes', token, scopes: ['incidents:read', 'incidents:note'] }]));
+  const config = { ...loadConfig({ HOST: '127.0.0.1', AGENT_API_TOKENS_FILE: file }), port: 0 };
+  config.mcp.privateHttps = { port: 0, certFile, keyFile, tokensFile };
+  const instance = await startServer(config, 'test', { store, watchVolumes: false });
+  try {
+    const post = (body: { method: string; params?: unknown }, bearerToken?: string) => new Promise<{
+      status?: number;
+      body: { result?: { tools: { name: string }[] }; error?: { code: number; message: string } };
+    }>((resolve, reject) => {
+      const req = httpsRequest({
+        host: '127.0.0.1', port: instance.privateMcpPort, path: '/mcp', method: 'POST',
+        ca: readFileSync(certFile),
+        headers: { ...HEADERS, ...(bearerToken ? { authorization: `Bearer ${bearerToken}` } : {}) },
+      }, res => {
+        let data = '';
+        res.setEncoding('utf8');
+        res.on('data', chunk => { data += chunk; });
+        res.on('error', reject);
+        res.on('end', () => {
+          try {
+            const json = res.headers['content-type']?.startsWith('text/event-stream')
+              ? /^data: (.+)$/m.exec(data)?.[1] ?? ''
+              : data;
+            resolve({ status: res.statusCode, body: JSON.parse(json) });
+          } catch (error) { reject(error); }
+        });
+      });
+      req.on('error', reject);
+      req.end(JSON.stringify({ jsonrpc: '2.0', id: 1, ...body }));
+    });
+    const list = { method: 'tools/list' };
+    expect((await post(list)).status).toBe(401);
+    expect((await post(list, T.full[1])).status).toBe(401);
+    const discovery = await post(list, token);
+    expect(discovery.status).toBe(200);
+    const tools = discovery.body.result?.tools.map(tool => tool.name);
+    expect(tools).toContain('add_incident_note');
+    for (const name of ['acknowledge_incident', 'resolve_incident', 'start_investigation']) {
+      expect(tools).not.toContain(name);
+      const denied = await post({ method: 'tools/call', params: { name, arguments: {} } }, token);
+      expect(denied.body.error?.message).toContain(`Tool ${name} disabled`);
+    }
+    const plaintext = await fetch(`http://127.0.0.1:${instance.port}/mcp`, {
+      method: 'POST',
+      headers: { ...HEADERS, authorization: `Bearer ${token}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, ...list }),
+    });
+    expect(plaintext.status).toBe(401);
+  } finally {
+    await instance.close();
+  }
 });
