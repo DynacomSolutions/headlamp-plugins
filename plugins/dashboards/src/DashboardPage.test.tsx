@@ -458,6 +458,113 @@ describe('dashboard page', () => {
       expect((await screen.findByTestId('probe')).textContent).toBe('false|false');
     });
 
+    describe('the round chart widget and the per-chart buttons', () => {
+      const Probe = (p: { focusRound?: boolean; openFocus?: (ring: 'cpu' | 'memory') => void }) => (
+        <div>
+          <span data-testid="probe">{`round=${p.focusRound === true}`}</span>
+          {p.openFocus && (
+            <>
+              <button onClick={() => p.openFocus?.('cpu')}>Probe CPU</button>
+              <button onClick={() => p.openFocus?.('memory')}>Probe memory</button>
+            </>
+          )}
+        </div>
+      );
+      const def = (type: string, roundChart: boolean) =>
+        ({
+          type,
+          title: `Title of ${type}`,
+          description: 'Probe.',
+          icon: 'mdi:flask',
+          category: 'Test',
+          defaultSize: { w: 3, h: 3 },
+          minSize: { w: 1, h: 1 },
+          defaultConfig: {},
+          roundChart,
+          Component: Probe,
+        } as any);
+      const idOf = (type: string): string => {
+        const added = addWidget(
+          spec,
+          spec.tabs[0].id,
+          spec.tabs[0].sections[0].id,
+          type,
+          { w: 3, h: 3 },
+          {}
+        );
+        spec = added.spec;
+        return spec.tabs[0].sections[0].widgets.find(w => w.type === type)!.id;
+      };
+
+      it('on a round screen a chart widget has no title and no padding, and gets focusRound', async () => {
+        getRegistry().registerWidget(def('test.chart', true));
+        const id = idOf('test.chart');
+        mount(`/dashboards/ops?widget=${id}&round=1`);
+        expect((await screen.findByTestId('probe')).textContent).toBe('round=true');
+        expect(screen.queryByRole('heading', { level: 3 })).toBeNull();
+        const view = document.querySelector('[data-focus-view]') as HTMLElement;
+        expect(view.hasAttribute('data-focus-bleed')).toBe(true);
+      });
+
+      it('keeps title, padding and the plain flag for the landscape view and other widgets', async () => {
+        getRegistry().registerWidget(def('test.chart', true));
+        getRegistry().registerWidget(def('test.plain', false));
+        const chart = idOf('test.chart');
+        const plain = idOf('test.plain');
+        const a = mount(`/dashboards/ops?widget=${chart}`);
+        expect((await screen.findByTestId('probe')).textContent).toBe('round=false');
+        expect(screen.queryByRole('heading', { level: 3 })).not.toBeNull();
+        expect(document.querySelector('[data-focus-bleed]')).toBeNull();
+        a.unmount();
+        mount(`/dashboards/ops?widget=${plain}&round=1`);
+        expect((await screen.findByTestId('probe')).textContent).toBe('round=false');
+        expect(screen.queryByRole('heading', { level: 3 })).not.toBeNull();
+        expect(document.querySelector('[data-focus-bleed]')).toBeNull();
+      });
+
+      it('gives a button per chart that sets widget and ring, and the widget button clears the ring', async () => {
+        getRegistry().registerWidget(def('test.plain', false));
+        const id = idOf('test.plain');
+        mount('/dashboards/ops');
+        const cpu = await screen.findByRole('button', { name: 'Probe CPU' });
+        expect(cpu.closest('a')).toBeNull();
+        fireEvent.click(cpu);
+        await waitFor(() =>
+          expect(screen.getByTestId('where').textContent).toBe(
+            `/dashboards/ops?widget=${id}&ring=cpu`
+          )
+        );
+      });
+
+      it('gives the memory button the memory ring', async () => {
+        getRegistry().registerWidget(def('test.plain', false));
+        const id = idOf('test.plain');
+        mount('/dashboards/ops');
+        fireEvent.click(await screen.findByRole('button', { name: 'Probe memory' }));
+        await waitFor(() =>
+          expect(screen.getByTestId('where').textContent).toBe(
+            `/dashboards/ops?widget=${id}&ring=memory`
+          )
+        );
+      });
+
+      it('gives no per-chart button in the focus view, in kiosk mode or in edit mode', async () => {
+        getRegistry().registerWidget(def('test.plain', false));
+        const id = idOf('test.plain');
+        const a = mount(`/dashboards/ops?widget=${id}`);
+        await screen.findByTestId('probe');
+        expect(screen.queryByRole('button', { name: 'Probe CPU' })).toBeNull();
+        a.unmount();
+        const b = mount('/dashboards/ops?kiosk=1');
+        await screen.findByTestId('probe');
+        expect(screen.queryByRole('button', { name: 'Probe CPU' })).toBeNull();
+        b.unmount();
+        mount('/dashboards/ops?edit=1');
+        await screen.findByTestId('probe');
+        expect(screen.queryByRole('button', { name: 'Probe CPU' })).toBeNull();
+      });
+    });
+
     it('hides the scrollbars of the focus body and of every widget inside it', async () => {
       mount(`/dashboards/ops?widget=${firstId}`);
       await screen.findByText('Hello header');

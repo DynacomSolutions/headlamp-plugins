@@ -55,6 +55,7 @@ import { enterBrowserFullscreen, KioskExitButton, KioskFrame, KioskOverlay } fro
 import { useScrollMemory } from './kiosk/scrollMemory';
 import { LinkContext } from './links';
 import { createRefreshStore } from './refreshStore';
+import { getRegistry } from './registry';
 import { useConnection } from './resilience/useConnection';
 import {
   addSection,
@@ -107,6 +108,14 @@ const tabOf = (sectionId: string, activeTabId: string): string =>
   isBandId(sectionId) ? sectionId : activeTabId;
 
 type SaveState = { saving: boolean; error?: string; conflict: boolean };
+
+/** True when a round focus view gives the whole circle to the widget (see `roundChart`). */
+export function bleedRound(
+  round: boolean,
+  def: { roundChart?: boolean | 'title' } | undefined
+): boolean {
+  return round && def?.roundChart === true;
+}
 
 export function DashboardPage(): JSX.Element {
   const location = useLocation();
@@ -413,7 +422,8 @@ function DashboardView({ name }: { name: string }): JSX.Element {
       menu: (anchor, sectionId, widgetId) => setMenu({ anchor, sectionId, widgetId }),
       settings: (sectionId, widgetId) => setWidgetSettings({ sectionId, widgetId }),
       // A query change on this dashboard: no link, so it never leaves the dashboard.
-      focusView: widgetId => replaceQueryRef.current({ widget: widgetId, edit: false }),
+      focusView: (widgetId, ring) =>
+        replaceQueryRef.current({ widget: widgetId, edit: false, ring: ring ?? '' }),
     }),
     []
   );
@@ -608,7 +618,11 @@ function DashboardView({ name }: { name: string }): JSX.Element {
   if (focusId) {
     const found = findWidget(spec, focusId);
     return (
-      <FocusView onExit={exitKiosk} round={query.round}>
+      <FocusView
+        onExit={exitKiosk}
+        round={query.round}
+        bleed={bleedRound(query.round, found && getRegistry().get(found.widget.type))}
+      >
         {found ? (
           <DashboardContext.Provider value={ctx}>
             <WidgetFrame
@@ -619,7 +633,11 @@ function DashboardView({ name }: { name: string }): JSX.Element {
               config={found.widget.config}
               selfScroll={found.widget.selfScroll}
               actions={frameActions}
-              focusView={{ showTitle: query.title, ring: query.ring || undefined }}
+              focusView={{
+                showTitle: query.title,
+                ring: query.ring || undefined,
+                round: query.round,
+              }}
             />
           </DashboardContext.Provider>
         ) : (

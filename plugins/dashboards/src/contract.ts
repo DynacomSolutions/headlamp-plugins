@@ -91,6 +91,19 @@ export interface WidgetProps<C = Record<string, unknown>> {
    */
   focusRing?: 'cpu' | 'memory';
   /**
+   * True in the focus view on a round screen (`round=1`). A widget that sets `roundChart` on its
+   * definition draws only its chart, as large as the circle allows, with no legend and no text
+   * outside the rings. Other widgets ignore it.
+   */
+  focusRound?: boolean;
+  /**
+   * Opens the focus view of one chart of this widget, for a widget with more than one chart. It
+   * is a query change on the same dashboard (`widget=<id>&ring=<ring>`) and it enters full screen.
+   * It is undefined in edit mode, in kiosk mode and in the focus view, so a widget draws a
+   * per-chart button only when it is set.
+   */
+  openFocus?: (ring: 'cpu' | 'memory') => void;
+  /**
    * True when the widget draws inline in the one row header of the title bar: no card, no title
    * row, and about 48 px of height. A widget that has no compact form can ignore it.
    */
@@ -194,6 +207,12 @@ export interface WidgetDefinition<C extends Record<string, any> = Record<string,
   selfScroll?: boolean;
   /** Set to false for a widget with no card border and no title row (a header or a divider). */
   card?: boolean;
+  /**
+   * For a widget that is only charts. In the focus view on a round screen the frame shows no title.
+   * `true`: the page also adds no padding, so one chart fills the circle (the widget reads
+   * `focusRound`). `'title'`: only the title goes, and the content stays in the inscribed square.
+   */
+  roundChart?: boolean | 'title';
 }
 
 /** The registry the Dashboards plugin installs on `window.headlampDashboards`. */

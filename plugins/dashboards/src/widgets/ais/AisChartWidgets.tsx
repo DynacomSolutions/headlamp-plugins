@@ -25,9 +25,15 @@ const GATEWAY_PANEL = 'gateway-usage';
 
 /** A token count as short text, for example 3.2B or 431K. */
 function formatTokens(v: number): string {
-  const units: Array<[number, string]> = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M'], [1e3, 'K']];
+  const units: Array<[number, string]> = [
+    [1e12, 'T'],
+    [1e9, 'B'],
+    [1e6, 'M'],
+    [1e3, 'K'],
+  ];
   for (const [size, unit] of units) {
-    if (v >= size) return `${(v / size).toFixed(v / size >= 100 ? 0 : 1).replace(/\.0$/, '')}${unit}`;
+    if (v >= size)
+      return `${(v / size).toFixed(v / size >= 100 ? 0 : 1).replace(/\.0$/, '')}${unit}`;
   }
   return String(Math.round(v));
 }
@@ -68,6 +74,7 @@ function AgentsWidget({
   refreshSignal,
   reportRefreshed,
   kiosk,
+  focusRound,
 }: WidgetProps<AisConfig>): JSX.Element {
   const sourceId = sourceOf(config);
   const { source, pending } = useSourceLookup(sourceId);
@@ -98,7 +105,12 @@ function AgentsWidget({
       kiosk={kiosk}
       what="the agents"
     >
-      <AgentsSunburst agents={agents.panel} swap={swap.panel} kiosk={kiosk} />
+      <AgentsSunburst
+        agents={agents.panel}
+        swap={swap.panel}
+        kiosk={kiosk}
+        fillRound={focusRound}
+      />
     </Frame>
   );
 }
@@ -108,6 +120,7 @@ function GatewayWidget({
   refreshSignal,
   reportRefreshed,
   kiosk,
+  focusRound,
 }: WidgetProps<AisConfig>): JSX.Element {
   const sourceId = sourceOf(config);
   const { source, pending } = useSourceLookup(sourceId);
@@ -138,6 +151,7 @@ function GatewayWidget({
           format={formatTokens}
           kiosk={kiosk}
           labelIcon={labelLogo}
+          fillRound={focusRound}
         />
       ) : (
         <Typography variant="body2" color="text.secondary">
@@ -189,6 +203,7 @@ export const aisAgentsWidget: WidgetDefinition<AisConfig> = {
   defaultConfig: { source: 'ais-console' },
   SettingsComponent: SourceSettings,
   selfScroll: false,
+  roundChart: true,
   Component: AgentsWidget,
 };
 
@@ -204,5 +219,6 @@ export const aisGatewayWidget: WidgetDefinition<AisConfig> = {
   defaultConfig: { source: 'ais-console' },
   SettingsComponent: SourceSettings,
   selfScroll: false,
+  roundChart: true,
   Component: GatewayWidget,
 };

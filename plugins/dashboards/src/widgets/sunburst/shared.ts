@@ -12,3 +12,6 @@ export const percent = (share: number): string => {
 
 export const clip = (s: string, max: number): string =>
   s.length > max ? `${s.slice(0, max - 1)}\u2026` : s;
+
+/** The gap between a round chart and the edge of the round screen, in px. */
+export const ROUND_MARGIN = 4;

@@ -91,6 +91,11 @@ export interface WidgetProps<C = Record<string, unknown>> {
    */
   focusRing?: 'cpu' | 'memory';
   /**
+   * Opens the focus view of one chart of this widget (`ring=cpu` or `ring=memory`). It is set in view
+   * mode only. A widget with more than one chart draws a focus button on each chart when it is set.
+   */
+  openFocus?: (ring: 'cpu' | 'memory') => void;
+  /**
    * The footer line of the widget frame, an empty element at the bottom of the box. Draw the
    * summary line of the widget into it with `createPortal`, so every widget shows its summary at
    * the same place. It is null when the widget has no frame. A widget may ignore it.
@@ -178,6 +183,12 @@ export interface WidgetDefinition<C extends Record<string, any> = Record<string,
   selfScroll?: boolean;
   /** Set to false for a widget with no card border and no title row (a header or a divider). */
   card?: boolean;
+  /**
+   * For a widget that is only charts. In the focus view on a round screen the frame shows no title.
+   * `true`: the page also adds no padding, so one chart fills the circle (the widget reads
+   * `focusRound`). `'title'`: only the title goes, and the content stays in the inscribed square.
+   */
+  roundChart?: boolean | 'title';
 }
 
 /** The registry the Dashboards plugin installs on `window.headlampDashboards`. */

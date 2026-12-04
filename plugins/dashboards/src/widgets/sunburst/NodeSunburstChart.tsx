@@ -23,7 +23,7 @@ import {
   NodeRing,
   useNodeColours,
 } from './NodeRing';
-import { percent, RADIUS } from './shared';
+import { percent, RADIUS, ROUND_MARGIN } from './shared';
 import type { SunburstChartProps } from './SunburstChart';
 
 const LINE = 15;
@@ -70,6 +70,7 @@ export function NodeSunburstChart({
   ringLabels = false,
   legendChildren = false,
   tooltip = false,
+  fillRound = false,
 }: SunburstChartProps): JSX.Element {
   const [active, setActive] = React.useState<string | null>(null);
   const [picked, setPicked] = React.useState<string | null>(null);
@@ -131,12 +132,14 @@ export function NodeSunburstChart({
   const bw = box.size.width;
   const bh = box.size.height;
   const side = bw > 0 && bh > 0 && bw / bh > 1.15;
-  const legend = !hideLegend && nodes.length > 0;
+  const legend = !hideLegend && !fillRound && nodes.length > 0;
   // Under the ring the legend is as tall as its rows need. The ring takes all the rest, so a tall
   // box shows a big ring and a tight legend, never a small ring with a gap under it.
   const underColumns = bw >= 330 ? 2 : 1;
   const underHeight = legend && !side ? legendHeight(nodes, underColumns, legendChildren) : 0;
-  const ringSize = !legend
+  const ringSize = fillRound
+    ? Math.max(0, Math.min(bw, bh) - 2 * ROUND_MARGIN)
+    : !legend
     ? Math.min(bw, bh)
     : side
     ? Math.min(bh, bw * 0.55)

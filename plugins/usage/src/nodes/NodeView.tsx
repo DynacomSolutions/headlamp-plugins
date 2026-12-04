@@ -8,6 +8,7 @@ import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Breadcrumbs from '@mui/material/Breadcrumbs';
 import Button from '@mui/material/Button';
+import IconButton from '@mui/material/IconButton';
 import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
@@ -202,6 +203,8 @@ export function NodeView(props: {
   fit?: boolean;
   /** A dashboard widget: the charts take the layout (side by side or stacked) that makes them bigger. */
   widget?: boolean;
+  /** A dashboard widget in view mode: opens the focus view of one chart. A button then sits by each title. */
+  onFocusRing?: (resource: Resource) => void;
   /** Rings drawn in both charts. */
   rings: number;
   onRings: (rings: number) => void;
@@ -225,6 +228,7 @@ export function NodeView(props: {
     kiosk,
     fit = kiosk,
     widget = false,
+    onFocusRing,
     rings,
     onRings,
     toolbar,
@@ -287,6 +291,17 @@ export function NodeView(props: {
     >
       <Typography variant="h6" component="h3">
         {resource === 'cpu' ? 'CPU' : 'Memory'}
+        {onFocusRing && (
+          <IconButton
+            size="small"
+            data-ring-focus-button={resource}
+            aria-label={`Focus view of the ${resource === 'cpu' ? 'CPU' : 'memory'} ring`}
+            onClick={() => onFocusRing(resource)}
+            sx={{ ml: 0.5, p: '2px' }}
+          >
+            <Icon icon="mdi:fullscreen" width={16} height={16} />
+          </IconButton>
+        )}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mb: 1, fontSize: 14 }}>
         {usedText(tree, resource, detail.path, detail.focus.label)}
