@@ -23,7 +23,7 @@ import {
 import type { ArcPaint, ArcRef } from './NodeRing';
 import { NodeSunburstChart } from './NodeSunburstChart';
 import { childShade, colourAt } from './palette';
-import { clip, percent, RADIUS, VIEW } from './shared';
+import { clip, percent, RADIUS, ROUND_MARGIN, VIEW } from './shared';
 
 export interface SunburstChartProps {
   data: SunburstData;
@@ -63,6 +63,11 @@ export interface SunburstChartProps {
   legendChildren?: boolean;
   /** Node-first data: show a tooltip with the path and the count at the pointer, or at the top when tapped. */
   tooltip?: boolean;
+  /**
+   * The focus view on a round screen: draw only the rings, as large as the box allows (less a small
+   * margin), with the total in the centre. No legend and no text outside the rings.
+   */
+  fillRound?: boolean;
 }
 
 const arcId = (a: Pick<ArcShape, 'level' | 'categoryKey' | 'key'>): string =>
@@ -87,6 +92,7 @@ function CategorySunburstChart({
   kiosk = false,
   hideLegend = false,
   showChildren = true,
+  fillRound = false,
 }: SunburstChartProps): JSX.Element {
   const theme = useTheme();
   const mode = theme.palette.mode === 'dark' ? 'dark' : 'light';
@@ -155,8 +161,10 @@ function CategorySunburstChart({
   const sorted = [...data.categories]
     .filter(c => c.value > 0)
     .sort((a, b) => b.value - a.value || a.key.localeCompare(b.key));
-  const legend = !hideLegend && sorted.length > 0;
-  const ringSize = !legend
+  const legend = !hideLegend && !fillRound && sorted.length > 0;
+  const ringSize = fillRound
+    ? Math.max(0, Math.min(bw, bh) - 2 * ROUND_MARGIN)
+    : !legend
     ? Math.min(bw, bh)
     : side
     ? Math.min(bh, bw * 0.55)
@@ -171,6 +179,7 @@ function CategorySunburstChart({
         display: 'flex',
         flexDirection: side ? 'row' : 'column',
         alignItems: 'center',
+        justifyContent: fillRound ? 'center' : undefined,
         gap: 1.25,
         height: '100%',
         minHeight: 0,

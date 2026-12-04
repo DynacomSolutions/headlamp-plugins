@@ -588,6 +588,43 @@ describe('UsagePair', () => {
       expect(container.querySelector('[data-legend-key]')).not.toBeNull();
     });
 
+    it('selects an arc with a tap in the focus view, shows it in the centre, and clears it with a second tap', () => {
+      sized(318, 318);
+      const { container } = render(
+        wrap(<UsagePair first={cpu} second={mem} kiosk focused focusOnly={0} />)
+      );
+      const centre = () =>
+        Array.from(container.querySelectorAll('[data-centre-line]'))
+          .map(n => n.textContent)
+          .join('|');
+      const before = centre();
+      const arc = container.querySelector(
+        'svg[data-ring] path[data-arc]:not([data-arc="free"])'
+      ) as SVGElement;
+      fireEvent.click(arc);
+      const after = centre();
+      expect(after).not.toBe(before);
+      expect(after).toContain('worker-1');
+      fireEvent.click(arc);
+      expect(centre()).toBe(before);
+    });
+
+    it('draws one focus button per ring in view mode, and none without openFocus', () => {
+      sized(1000, 400);
+      const open = vi.fn();
+      const { container, rerender } = render(
+        wrap(<UsagePair first={cpu} second={mem} kiosk={false} openFocus={open} />)
+      );
+      const cpuButton = container.querySelector('[data-ring-focus-button="cpu"]') as HTMLElement;
+      const memButton = container.querySelector('[data-ring-focus-button="memory"]') as HTMLElement;
+      expect(cpuButton.closest('a')).toBeNull();
+      fireEvent.click(cpuButton);
+      fireEvent.click(memButton);
+      expect(open.mock.calls).toEqual([['cpu'], ['memory']]);
+      rerender(wrap(<UsagePair first={cpu} second={mem} kiosk={false} />));
+      expect(container.querySelector('[data-ring-focus-button]')).toBeNull();
+    });
+
     it('stacks the rings in the focus view of a tall screen', () => {
       sized(300, 600);
       const { container } = render(wrap(<UsagePair first={cpu} second={mem} kiosk focused />));

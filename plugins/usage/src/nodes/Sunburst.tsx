@@ -300,10 +300,35 @@ export function Sunburst(props: {
 
   // Below a node, the centre names the whole node and its capacity; the focus is the thin rings.
   const wholeNode = nodeCentre && !missing ? nodeCentre : null;
-  const title = wholeNode ? nameOf(wholeNode.node) : subject?.label ?? centre.title;
-  const centreIcon = wholeNode ? wholeNode.node.icon : subject ? subject.icon : focusNode.icon;
+  // A touch screen has no detail panel: a selected arc names itself in the centre instead.
+  const chosenArc =
+    quiet && !compact && selectedId !== null
+      ? items.find(i => isSelected('', i.arc))?.arc
+      : undefined;
+  const title = chosenArc
+    ? nameOf(chosenArc.node)
+    : wholeNode
+    ? nameOf(wholeNode.node)
+    : subject?.label ?? centre.title;
+  const centreIcon = chosenArc
+    ? chosenArc.node.icon
+    : wholeNode
+    ? wholeNode.node.icon
+    : subject
+    ? subject.icon
+    : focusNode.icon;
   const lines: CentreLine[] = compact
     ? []
+    : chosenArc
+    ? centreLines(centreR, centreFont, {
+        title,
+        icon: !!centreIcon,
+        value: fmt(resource, chosenArc.node.value),
+        node: `${formatPercent(chosenArc.node.value, base)} ${
+          chosenArc.gap && !zoomed ? `of ${capacityWord(resource)}` : scope
+        }`,
+        nodeShort: formatPercent(chosenArc.node.value, base),
+      })
     : centreLines(centreR, centreFont, {
         title,
         icon: !!centreIcon,

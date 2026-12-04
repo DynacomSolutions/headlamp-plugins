@@ -10,6 +10,8 @@
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import React from 'react';
+import type { FocusRingName } from '../../components/RingFocusButton';
+import { RingFocusButton } from '../../components/RingFocusButton';
 import { ScrollArea } from '../../components/ScrollArea';
 import { useResolveLink } from '../../links';
 import { isAisSource, labelLogo, ProviderIcon, providerLogoIn } from '../ais/providerIcon';
@@ -123,6 +125,8 @@ export interface PanelViewProps {
   focused?: boolean;
   /** With `focused`: the one ring to show, by ring id or label. No match shows every ring. */
   focusRing?: string;
+  /** Opens the focus view of one ring. Set in view mode only. */
+  openFocus?: (ring: FocusRingName) => void;
 }
 
 export function PanelView({
@@ -133,6 +137,7 @@ export function PanelView({
   source,
   focused = false,
   focusRing,
+  openFocus,
 }: PanelViewProps): JSX.Element {
   const seriesColour = useSeriesColours();
   const onlyRing =
@@ -286,9 +291,14 @@ export function PanelView({
                     sx={
                       focused
                         ? { flex: '1 1 0', minWidth: 0, minHeight: 0 }
-                        : { width: 'min(320px, 100%)', height: 300 }
+                        : { width: 'min(320px, 100%)', height: 300, position: 'relative' }
                     }
                   >
+                    {panel.rings.length > 1 && !focused && (
+                      <Box sx={{ position: 'absolute', top: 0, right: 0, zIndex: 1 }}>
+                        <RingFocusButton ring={ring.id} openFocus={openFocus} />
+                      </Box>
+                    )}
                     <SunburstChart
                       data={ringToSunburst(ring)}
                       title={ring.label}

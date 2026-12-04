@@ -18,10 +18,13 @@ export function AgentsSunburst({
   agents,
   swap,
   kiosk,
+  fillRound = false,
 }: {
   agents: PanelModel | null | undefined;
   swap: PanelModel | null | undefined;
   kiosk: boolean;
+  /** The round focus view: only the rings and the total, no caption. */
+  fillRound?: boolean;
 }): JSX.Element {
   const data = React.useMemo(() => agentsToSunburst(agents, swap), [agents, swap]);
   const idleCount = React.useMemo(() => idleUnassignedCount(agents), [agents]);
@@ -72,8 +75,9 @@ export function AgentsSunburst({
         ringLabels
         legendChildren
         tooltip
+        fillRound={fillRound}
       />
-      {caption !== '' && (
+      {caption !== '' && !fillRound && (
         <Typography variant="caption" color="text.secondary" component="p">
           {caption}
         </Typography>

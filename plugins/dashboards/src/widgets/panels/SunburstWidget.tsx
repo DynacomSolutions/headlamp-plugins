@@ -36,6 +36,7 @@ function RingWidget({
   reportRefreshed,
   kiosk,
   cache,
+  focusRound,
 }: WidgetProps<RingConfig>): JSX.Element {
   const sourceId = sourceOf(config);
   const { source, pending } = useSourceLookup(sourceId);
@@ -91,7 +92,13 @@ function RingWidget({
       )}
       {ring && data && (
         <Box sx={{ flex: '1 1 0', minHeight: 0 }}>
-          <SunburstChart data={data} title={ring.label} format={ringFormat(ring)} kiosk={kiosk} />
+          <SunburstChart
+            data={data}
+            title={ring.label}
+            format={ringFormat(ring)}
+            kiosk={kiosk}
+            fillRound={focusRound}
+          />
         </Box>
       )}
     </Box>
@@ -140,5 +147,6 @@ export const sunburstPanelWidget: WidgetDefinition<RingConfig> = {
       />
     </Box>
   ),
+  roundChart: true,
   Component: RingWidget,
 };
