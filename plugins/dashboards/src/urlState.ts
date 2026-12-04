@@ -13,7 +13,11 @@
  *   edit=1      edit mode
  *   kiosk=1     full screen
  *   view=<id>   a saved view of filter values
- *   refresh=<s> automatic refresh in seconds (0 for off); without it the dashboard's own setting
+ *   refresh=<s> automatic refresh in seconds (0 for off, any whole number up to 86400, 1 to 4 count as 5);
+ *               without it the dashboard's own setting
+ *   widget=<id> focus view: a kiosk view of the one widget with this instance id, for tiny screens
+ *   title=0     with widget: hide the title row of the widget
+ *   round=1     with widget: a round screen, so the content stays inside the inscribed square
  *   ns=a,b      namespaces        node=a,b   nodes
  *   sel=<text>  label selector    range=<r>  time range
  *   w.<widget id>=<text>  the view state of one widget, for example which rows of a list are open.
@@ -25,7 +29,7 @@
  * encoded, so a comma inside a value survives the round trip.
  */
 import type { DashboardFilters } from './contract';
-import { DashboardSpec, defaultFilters, REFRESH_OPTIONS, TIME_RANGES } from './spec/model';
+import { DashboardSpec, defaultFilters, TIME_RANGES } from './spec/model';
 
 export const BASE_PATH = '/dashboards';
 
@@ -44,6 +48,12 @@ export interface DashboardPath {
 export interface DashboardQuery {
   edit: boolean;
   kiosk: boolean;
+  /** Instance id of the one widget in the focus view, or ''. */
+  widget: string;
+  /** False when `title=0` hides the title row of the focus view. */
+  title: boolean;
+  /** True when `round=1` fits the focus view to a round screen. */
+  round: boolean;
   /** Saved view id, or ''. */
   view: string;
   /** Automatic refresh in seconds given in the URL, or undefined to use the dashboard's own. */
@@ -96,6 +106,19 @@ const sameList = (a: string[], b: string[]): boolean =>
 const list = (v: string): string[] => (v ? v.split(',').filter(Boolean).map(safeDecode) : []);
 const enc = (xs: string[]): string => xs.map(encodeURIComponent).join(',');
 
+/** Longest URL refresh override: one day. */
+export const MAX_REFRESH_SECONDS = 86400;
+/** The shortest interval that is not off. A shorter value counts as this. */
+export const MIN_REFRESH_SECONDS = 5;
+
+/** A URL refresh value in seconds: 0, or 5 to 86400 (1 to 4 count as 5). Anything else is undefined. */
+export function parseRefreshSeconds(r: string | null): number | undefined {
+  if (r === null || !/^\d{1,6}$/.test(r)) return undefined;
+  const n = Number(r);
+  if (n > MAX_REFRESH_SECONDS) return undefined;
+  return n > 0 && n < MIN_REFRESH_SECONDS ? MIN_REFRESH_SECONDS : n;
+}
+
 export function parseQuery(search: string): DashboardQuery {
   const p = new URLSearchParams(search);
   const filters: Partial<DashboardFilters> = {};
@@ -106,13 +129,13 @@ export function parseQuery(search: string): DashboardQuery {
   if (range && (TIME_RANGES as ReadonlyArray<string>).includes(range))
     filters.range = range as DashboardFilters['range'];
   const r = p.get('refresh');
-  const refresh =
-    r !== null && /^\d+$/.test(r) && REFRESH_OPTIONS.some(o => o.seconds === Number(r))
-      ? Number(r)
-      : undefined;
+  const refresh = parseRefreshSeconds(r);
   return {
     edit: p.get('edit') === '1',
     kiosk: p.get('kiosk') === '1',
+    widget: p.get('widget') ?? '',
+    title: p.get('title') !== '0',
+    round: p.get('round') === '1',
     view: p.get('view') ?? '',
     refresh,
     filters,
@@ -151,13 +174,27 @@ export const widgetParam = (instanceId: string, part = ''): string =>
  * is copied as it is, so a widget keeps its own state when the page rewrites the query.
  */
 export function serialiseQuery(
-  q: { edit: boolean; kiosk: boolean; view: string; refresh?: number; filters: DashboardFilters },
+  q: {
+    edit: boolean;
+    kiosk: boolean;
+    widget?: string;
+    title?: boolean;
+    round?: boolean;
+    view: string;
+    refresh?: number;
+    filters: DashboardFilters;
+  },
   base: DashboardFilters,
   keep = ''
 ): string {
   const p = new URLSearchParams();
   if (q.edit) p.set('edit', '1');
   if (q.kiosk) p.set('kiosk', '1');
+  if (q.widget) {
+    p.set('widget', q.widget);
+    if (q.title === false) p.set('title', '0');
+    if (q.round) p.set('round', '1');
+  }
   if (q.view) p.set('view', q.view);
   if (q.refresh !== undefined) p.set('refresh', String(q.refresh));
   if (!sameList(q.filters.namespaces, base.namespaces)) p.set('ns', enc(q.filters.namespaces));

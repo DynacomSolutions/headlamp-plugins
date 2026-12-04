@@ -195,10 +195,12 @@ export function KioskOverlay(props: {
   onExit: () => void;
   /** The filters bar, left of the Exit control. Leave it out to place the Exit control yourself. */
   bar?: React.ReactNode;
+  /** No padding: the content uses the whole screen (the focus view). */
+  flush?: boolean;
   /** The content; a function receives the Exit control, to place it in its own top bar. */
   children: React.ReactNode | ((exit: React.ReactNode) => React.ReactNode);
 }): JSX.Element {
-  const { onExit, bar, children } = props;
+  const { onExit, bar, children, flush } = props;
   const theme = useKioskTheme();
   useKioskExit(true, onExit);
   useKioskAwake(true);
@@ -221,7 +223,7 @@ export function KioskOverlay(props: {
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column',
-          p: 1.5,
+          p: flush ? 0 : 1.5,
           boxSizing: 'border-box',
           ...kioskQuietSx,
         })}

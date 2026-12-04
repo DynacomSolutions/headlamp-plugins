@@ -28,6 +28,26 @@ export function LastRefreshed({ store }: { store: RefreshStore }): JSX.Element {
   );
 }
 
+/** A label for any interval: "45 s", "2 min", "1 h 30 min". */
+export function refreshLabel(seconds: number): string {
+  const preset = REFRESH_OPTIONS.find(o => o.seconds === seconds);
+  if (preset) return preset.label;
+  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 3600 && seconds % 60 === 0) return `${seconds / 60} min`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  return m ? `${h} h ${m} min` : `${h} h`;
+}
+
+/** The presets, plus the current value when a URL override is not one of them. */
+export function refreshChoices(seconds: number): Array<{ seconds: number; label: string }> {
+  if (REFRESH_OPTIONS.some(o => o.seconds === seconds)) return [...REFRESH_OPTIONS];
+  return [...REFRESH_OPTIONS, { seconds, label: refreshLabel(seconds) }].sort(
+    (a, b) => a.seconds - b.seconds
+  );
+}
+
 export function RefreshControls(props: {
   store: RefreshStore;
   seconds: number;
@@ -66,7 +86,7 @@ export function RefreshControls(props: {
           onChange={e => onSecondsChange(Number(e.target.value))}
           sx={{ minWidth: narrow ? 96 : 120, flex: 'none' }}
         >
-          {REFRESH_OPTIONS.map(o => (
+          {refreshChoices(seconds).map(o => (
             <MenuItem key={o.seconds} value={o.seconds}>
               {o.label}
             </MenuItem>
