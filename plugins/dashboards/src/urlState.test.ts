@@ -67,10 +67,47 @@ describe('query', () => {
   });
 
   it('ignores invalid values', () => {
-    const q = parseQuery('?range=1y&refresh=7&kiosk=0');
+    const q = parseQuery('?range=1y&refresh=abc&kiosk=0');
     expect(q.kiosk).toBe(false);
     expect(q.refresh).toBeUndefined();
     expect(q.filters).toEqual({});
+  });
+
+  it('accepts any whole second for refresh and clamps the short ones', () => {
+    expect(parseQuery('?refresh=45').refresh).toBe(45);
+    expect(parseQuery('?refresh=7200').refresh).toBe(7200);
+    expect(parseQuery('?refresh=86400').refresh).toBe(86400);
+    expect(parseQuery('?refresh=0').refresh).toBe(0);
+    expect(parseQuery('?refresh=2').refresh).toBe(5);
+    expect(parseQuery('?refresh=abc').refresh).toBeUndefined();
+    expect(parseQuery('?refresh=-5').refresh).toBeUndefined();
+    expect(parseQuery('?refresh=100000').refresh).toBeUndefined();
+    expect(parseQuery('?refresh=1.5').refresh).toBeUndefined();
+  });
+
+  it('round trips the focus view options', () => {
+    expect(parseQuery('')).toMatchObject({ widget: '', title: true, round: false });
+    const s = serialiseQuery(
+      {
+        edit: false,
+        kiosk: false,
+        widget: 'w1',
+        title: false,
+        round: true,
+        view: '',
+        filters: base,
+      },
+      base
+    );
+    expect(s).toBe('?widget=w1&title=0&round=1');
+    expect(parseQuery(s)).toMatchObject({ widget: 'w1', title: false, round: true });
+    // The options mean nothing without a widget, so they are not written.
+    expect(
+      serialiseQuery(
+        { edit: false, kiosk: false, title: false, round: true, view: '', filters: base },
+        base
+      )
+    ).toBe('');
   });
 
   it('writes only differences from the base', () => {
