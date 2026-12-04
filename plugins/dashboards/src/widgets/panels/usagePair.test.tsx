@@ -169,6 +169,15 @@ describe('focusLayout', () => {
   });
 });
 
+describe('focusLayout with one ring', () => {
+  it('uses the shorter side, less the key line', () => {
+    expect(focusLayout(318, 318, 20, true).ring).toBe(318 - 20 - 4);
+    expect(focusLayout(472, 312, 20, true).ring).toBe(312 - 20 - 4);
+    expect(focusLayout(100, 600, 20, true).ring).toBe(100);
+    expect(focusLayout(472, 312, 20, true).ring).toBeGreaterThan(focusLayout(472, 312).ring);
+  });
+});
+
 describe('pairLayout', () => {
   it('does not size a box that has no size yet', () => {
     expect(pairLayout(0, 0, 5)).toEqual({ mode: 'right', ring: 0 });
@@ -716,6 +725,48 @@ describe('agent usage pair widget', () => {
     } finally {
       globalThis.ResizeObserver = original;
     }
+  });
+
+  it.each([
+    ['cpu', 'CPU'],
+    ['memory', 'Memory'],
+  ] as const)('shows only the %s ring when focused with ring=%s', async (ring, title) => {
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe() {
+        this.cb(
+          [{ contentRect: { width: 318, height: 318 } } as unknown as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const { container } = render(wrap(<Component {...props()} focused focusRing={ring} />));
+      await flush();
+      await act(async () => {
+        resolvePanel(RAW());
+      });
+      await flush();
+      const rings = Array.from(container.querySelectorAll('svg[data-ring]')) as SVGElement[];
+      expect(rings.map(r => r.getAttribute('data-ring'))).toEqual([title]);
+      // As big as the box allows: the width, since the height less the key line is larger.
+      expect(parseInt(rings[0].style.width, 10)).toBeGreaterThan(280);
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
+  });
+
+  it('ignores focusRing when not focused', async () => {
+    const { container } = render(wrap(<Component {...props()} focusRing="cpu" />));
+    await flush();
+    await act(async () => {
+      resolvePanel(RAW());
+    });
+    await flush();
+    expect(container.querySelectorAll('svg[data-ring]')).toHaveLength(2);
   });
 
   it('reads the ring source from the panel: present, missing and blank', () => {

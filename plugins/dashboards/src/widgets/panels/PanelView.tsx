@@ -121,6 +121,8 @@ export interface PanelViewProps {
   source?: PanelSource;
   /** The focus view: the rings fill the box, side by side when it is wide, stacked when it is tall. */
   focused?: boolean;
+  /** With `focused`: the one ring to show, by ring id or label. No match shows every ring. */
+  focusRing?: string;
 }
 
 export function PanelView({
@@ -130,8 +132,14 @@ export function PanelView({
   display = DEFAULT_DISPLAY,
   source,
   focused = false,
+  focusRing,
 }: PanelViewProps): JSX.Element {
   const seriesColour = useSeriesColours();
+  const onlyRing =
+    focused && focusRing
+      ? panel.rings.filter(r => r.id === focusRing || r.label.toLowerCase() === focusRing)
+      : [];
+  const shownRings = onlyRing.length > 0 ? onlyRing : panel.rings;
   // Every row link goes to a Headlamp route or is dropped. This is the one place that decides it.
   const resolveLink = useResolveLink();
   const sourceId = source?.id;
@@ -271,7 +279,7 @@ export function PanelView({
                     : { display: 'flex', flexWrap: 'wrap', gap: 2, justifyContent: 'center' }
                 }
               >
-                {panel.rings.map(ring => (
+                {shownRings.map(ring => (
                   <Box
                     key={ring.id}
                     data-ring={ring.id}

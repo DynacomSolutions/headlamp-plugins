@@ -43,6 +43,7 @@ export function PanelWidget({
   editing,
   kiosk,
   focused,
+  focusRing,
   cache,
 }: WidgetProps<PanelConfig>): JSX.Element {
   const sourceId = sourceOf(config);
@@ -95,6 +96,7 @@ export function PanelWidget({
             panel={state.panel}
             kiosk={kiosk}
             focused={focused}
+            focusRing={focusRing}
             editing={editing}
             display={display}
             source={source}

@@ -51,6 +51,8 @@ interface ViewProps {
 /** The height of the heading above a ring in the focus view, in px. */
 const FOCUS_HEAD = 20;
 const FOCUS_GAP = 4;
+/** The share of the radius for the centre disc of a ring that shows alone. */
+const SINGLE_CENTRE = 0.4;
 
 /**
  * The ring size and the layout of the focus view: side by side or stacked, whichever gives the
@@ -65,14 +67,31 @@ export function focusRingLayout(width: number, height: number): { size: number; 
     : { size: Math.max(0, Math.floor(stack)), stacked: true };
 }
 
+/** The ring size for one ring alone: the biggest circle in the box, under its heading. */
+export function focusSingleSize(width: number, height: number): number {
+  if (width <= 0 || height <= 0) return 0;
+  return Math.max(0, Math.floor(Math.min(width, height - FOCUS_HEAD - FOCUS_GAP)));
+}
+
 /**
  * The focus view (a small screen): only the two rings, as big as the box allows. No filters, no
  * buttons, no summary. The rings show the whole view at the root, with no zoom and no selection.
  */
-function FocusedRings({ data, rings }: { data: NodesData; rings: number }): JSX.Element {
+function FocusedRings({
+  data,
+  rings,
+  only,
+}: {
+  data: NodesData;
+  rings: number;
+  /** The one ring to show (`ring=` in the URL). Without it both rings show. */
+  only?: Resource;
+}): JSX.Element {
   const { cpu, mem } = useNodeTrees(data, [], []);
   const box = useBoxSize<HTMLDivElement>();
-  const { size, stacked } = focusRingLayout(box.width, box.height);
+  const pair = focusRingLayout(box.width, box.height);
+  const size = only ? focusSingleSize(box.width, box.height) : pair.size;
+  const stacked = pair.stacked;
   const subject = React.useMemo(() => detailFor(cpu, mem, []).focus, [cpu, mem]);
   const chart = (resource: Resource, tree: NodeTree) => (
     <Box
@@ -90,6 +109,8 @@ function FocusedRings({ data, rings }: { data: NodesData; rings: number }): JSX.
         rings={rings}
         subject={{ label: subject.label, icon: subject.icon }}
         quiet
+        // One ring alone is big, so its centre disc is bigger and the centre text reads.
+        centre={only ? SINGLE_CENTRE : undefined}
       />
     </Box>
   );
@@ -111,8 +132,8 @@ function FocusedRings({ data, rings }: { data: NodesData; rings: number }): JSX.
           pointerEvents: 'none',
         }}
       >
-        {size > 0 && chart('cpu', cpu)}
-        {size > 0 && chart('memory', mem)}
+        {size > 0 && (!only || only === 'cpu') && chart('cpu', cpu)}
+        {size > 0 && (!only || only === 'memory') && chart('memory', mem)}
       </Box>
     </Box>
   );
@@ -179,8 +200,10 @@ export function UsageRings(props: {
   kiosk: boolean;
   /** The focus view of a small screen: only the rings, as big as the box allows. */
   focused?: boolean;
+  /** In the focus view, the one ring to show. */
+  focusRing?: Resource;
 }): JSX.Element {
-  const { config, refreshSignal, reportRefreshed, kiosk, focused = false } = props;
+  const { config, refreshSignal, reportRefreshed, kiosk, focused = false, focusRing } = props;
   const manual = React.useMemo(
     () => ({ signal: refreshSignal, onLoaded: reportRefreshed }),
     [refreshSignal, reportRefreshed]
@@ -218,7 +241,7 @@ export function UsageRings(props: {
           </Alert>
         ))}
         {focused ? (
-          <FocusedRings data={data} rings={ringsOf(config.rings)} />
+          <FocusedRings data={data} rings={ringsOf(config.rings)} only={focusRing} />
         ) : (
           <RingsView key={ringsOf(config.rings)} data={data} config={config} kiosk={kiosk} />
         )}
