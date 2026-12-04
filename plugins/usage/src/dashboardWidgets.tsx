@@ -406,6 +406,7 @@ function UsageDashboardRingsWidget({
   refreshSignal,
   reportRefreshed,
   kiosk,
+  focused,
 }: WidgetProps<UsageRingsConfig>): JSX.Element {
   return (
     <UsageRings
@@ -413,6 +414,7 @@ function UsageDashboardRingsWidget({
       refreshSignal={refreshSignal}
       reportRefreshed={reportRefreshed}
       kiosk={kiosk}
+      focused={focused}
     />
   );
 }

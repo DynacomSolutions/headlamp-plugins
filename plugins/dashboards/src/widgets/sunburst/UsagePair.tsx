@@ -46,13 +46,42 @@ export interface UsagePairProps {
   first: PairRing;
   second: PairRing;
   kiosk?: boolean;
+  /**
+   * The focus view: draw only the two rings, as big as the box allows, with the category key under
+   * them. No node table and no scroll area.
+   */
+  focused?: boolean;
+}
+
+/** The height of the category key line in the focused view, in px. */
+const FOCUS_KEY = 20;
+const FOCUS_GAP = 4;
+
+/** The ring size and the layout of the focused view: side by side or stacked, whichever is bigger. */
+export function focusLayout(
+  width: number,
+  height: number,
+  key = FOCUS_KEY
+): { stacked: boolean; ring: number } {
+  if (width <= 0 || height <= 0) return { stacked: false, ring: 0 };
+  const room = height - key - FOCUS_GAP;
+  const side = Math.min((width - FOCUS_GAP) / 2, room);
+  const stack = Math.min(width, (room - FOCUS_GAP) / 2);
+  return side >= stack
+    ? { stacked: false, ring: Math.max(0, Math.floor(side)) }
+    : { stacked: true, ring: Math.max(0, Math.floor(stack)) };
 }
 
 /** Rows of one grid, so the head and every node line line up. */
 const GRID = 'minmax(0, 0.8fr) minmax(0, 1.5fr) minmax(0, 1.5fr)';
 const BAR_HEIGHT = 6;
 
-export function UsagePair({ first, second, kiosk = false }: UsagePairProps): JSX.Element {
+export function UsagePair({
+  first,
+  second,
+  kiosk = false,
+  focused = false,
+}: UsagePairProps): JSX.Element {
   const [active, setActive] = React.useState<string | null>(null);
   const [picked, setPicked] = React.useState<string | null>(null);
   const box = useElementSize<HTMLDivElement>();
@@ -223,6 +252,99 @@ export function UsagePair({ first, second, kiosk = false }: UsagePairProps): JSX
             <SunburstChart data={r.data} title={r.title} format={r.format} kiosk={kiosk} />
           </Box>
         ))}
+      </Box>
+    );
+  }
+
+  if (focused) {
+    const f = focusLayout(box.size.width, box.size.height);
+    const keyChips = (
+      <Box
+        data-legend-key
+        sx={{
+          display: 'flex',
+          flexWrap: 'nowrap',
+          justifyContent: 'center',
+          columnGap: '10px',
+          flex: 'none',
+          height: FOCUS_KEY,
+          alignItems: 'center',
+          overflow: 'hidden',
+          fontSize: 11,
+          whiteSpace: 'nowrap',
+        }}
+      >
+        {legend.categories.map(c => (
+          <Box
+            key={c.key}
+            component="span"
+            data-legend-chip={c.key}
+            sx={{ display: 'inline-flex', alignItems: 'center', gap: '4px', minWidth: 0 }}
+          >
+            <LegendSwatch colour={colours.baseColour(c.key)} />
+            {c.label}
+          </Box>
+        ))}
+        {legend.hasFree && (
+          <Box
+            component="span"
+            data-legend-chip={FREE_SEGMENT}
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '4px',
+              color: 'text.secondary',
+            }}
+          >
+            <LegendSwatch hatched />
+            Free
+          </Box>
+        )}
+      </Box>
+    );
+    return (
+      <Box
+        ref={box.ref}
+        data-usage-pair
+        data-layout="focused"
+        sx={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: `${FOCUS_GAP}px`,
+          // Fill the box that the parent gives. It does not depend on a percentage height.
+          position: 'absolute',
+          inset: 0,
+          overflow: 'hidden',
+        }}
+      >
+        <Box
+          sx={{
+            display: 'flex',
+            flexDirection: f.stacked ? 'column' : 'row',
+            gap: `${FOCUS_GAP}px`,
+            flex: 'none',
+            alignItems: 'center',
+          }}
+        >
+          {f.ring > 0 &&
+            rings.map((r, i) => (
+              <NodeRing
+                key={r.title}
+                data={ordered[i]}
+                format={r.format}
+                title={r.title}
+                colours={colours}
+                kiosk
+                shown={null}
+                onActive={() => undefined}
+                onPick={() => undefined}
+                size={f.ring}
+              />
+            ))}
+        </Box>
+        {keyChips}
       </Box>
     );
   }
