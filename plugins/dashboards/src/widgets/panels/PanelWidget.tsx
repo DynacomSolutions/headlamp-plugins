@@ -42,6 +42,7 @@ export function PanelWidget({
   reportRefreshed,
   editing,
   kiosk,
+  focused,
   cache,
 }: WidgetProps<PanelConfig>): JSX.Element {
   const sourceId = sourceOf(config);
@@ -93,6 +94,7 @@ export function PanelWidget({
           <PanelView
             panel={state.panel}
             kiosk={kiosk}
+            focused={focused}
             editing={editing}
             display={display}
             source={source}

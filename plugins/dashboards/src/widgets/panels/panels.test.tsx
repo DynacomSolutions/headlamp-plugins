@@ -85,6 +85,20 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('PanelView', () => {
+  it('lets the rings fill the box in the focus view, and keeps their fixed size otherwise', () => {
+    const ring = (c: Element) => c.querySelector('[data-ring]') as HTMLElement;
+    const normal = render(
+      wrap(<PanelView panel={parsePanel(PANEL)} kiosk={false} editing={false} />)
+    );
+    expect(getComputedStyle(ring(normal.container)).height).toBe('300px');
+    cleanup();
+    const focused = render(
+      wrap(<PanelView panel={parsePanel(PANEL)} kiosk editing={false} focused />)
+    );
+    expect(ring(focused.container)).not.toBeNull();
+    expect(getComputedStyle(ring(focused.container)).height).not.toBe('300px');
+    expect(getComputedStyle(ring(focused.container)).flexGrow).toBe('1');
+  });
   it('draws status, tiles, rows with bars and links, sparklines and a sunburst', () => {
     const { container } = render(
       wrap(<PanelView panel={parsePanel(PANEL)} kiosk={false} editing={false} />)
