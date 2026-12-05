@@ -1,5 +1,5 @@
 import { createTheme, ThemeProvider } from '@mui/material/styles';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -92,6 +92,21 @@ describe('usage sunburst widget', () => {
     expect(fetchUsage).toHaveBeenCalledWith('1h', { live: false, labelKey: undefined });
     expect(queryMetrics).toHaveBeenCalledWith('sum(kube_node_status_allocatable{resource="cpu"})');
     expect(container.querySelector('[data-sunburst-centre]')?.textContent).toContain('3.00 cores');
+  });
+  it('clears the selection on a tap of the centre', async () => {
+    const p = props({ resource: 'cpu', groupBy: 'namespace', labelKey: '' });
+    const { container } = view(<Component {...p} />);
+    await act(async () => {});
+    const centre = () => container.querySelector('[data-centre-tap]');
+    const text = () => container.querySelector('[data-sunburst-centre]')?.textContent ?? '';
+    expect(centre()).toBeNull();
+    const top = text();
+    fireEvent.click(container.querySelector('[data-arc="category"]') as Element);
+    expect(text()).not.toBe(top);
+    expect(centre()?.getAttribute('aria-label')).toBe('Clear the selection');
+    fireEvent.keyDown(centre() as Element, { key: 'Enter' });
+    expect(text()).toBe(top);
+    expect(centre()).toBeNull();
   });
   it('refetches on a refresh signal and when the range changes, not otherwise', async () => {
     const p = props({ resource: 'cpu', groupBy: 'namespace', labelKey: '' });

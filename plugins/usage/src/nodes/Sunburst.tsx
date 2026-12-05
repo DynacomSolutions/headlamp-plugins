@@ -2,7 +2,7 @@
  * One node's CPU or memory sunburst as SVG, for a touch screen: pointer events only, no hover,
  * no tooltips. A tap on an arc selects it (it grows and gets an outline; a second tap or a tap
  * beside the chart clears it); a double click or double tap on an arc opens it (`onOpen`); a tap on
- * the centre disc goes up one level. Zoomed below a node, the centre names the whole node and its
+ * the centre disc clears the selection, or goes up one level when nothing is selected. Zoomed below a node, the centre names the whole node and its
  * capacity, and the focus and its ancestors are thin rings at the node's capacity scale. Empty space (unused
  * capacity, unattributed) is an arc with a faint crosshatch fill that can be selected too. Labels and project
  * icons sit inside the arcs where they fit, and the centre disc describes the focus.
@@ -13,6 +13,7 @@ import { Icon } from '@iconify/react';
 import { lighten, useTheme } from '@mui/material/styles';
 import { arc as d3arc } from 'd3-shape';
 import React from 'react';
+import { centreAction, centreActionLabel, runCentreTap } from '../centreTap';
 import { formatBytes, formatCores, formatPercent } from '../units';
 import {
   ARC_ICON,
@@ -123,7 +124,7 @@ export function Sunburst(props: {
   focus: string[];
   size: number;
   rings?: number;
-  /** Called with the parent path when the centre is tapped (go up one level). */
+  /** Called with the parent path when the centre is tapped and nothing is selected (go up one level). */
   onFocus?: (path: string[]) => void;
   /** The selected path from the root, the same in both charts. */
   selected?: string[] | null;
@@ -213,6 +214,15 @@ export function Sunburst(props: {
   // This chart has no data for the focus when its tree resolves a shorter path.
   const missing = shown.length < focus.length;
   const up = focus.length ? focus.slice(0, -1) : null;
+  // A tap on the centre clears a selection first. With none, it goes up one level (see `centreTap.tsx`).
+  const hasSelection = selected !== null && selected.length > 0;
+  const centreTap = centreAction(hasSelection, up !== null);
+  const tapCentre = () =>
+    runCentreTap(
+      centreTap,
+      () => onSelect?.(null),
+      () => up && onFocus?.(up)
+    );
 
   const shape = d3arc<ArcDatum>()
     .startAngle(a => a.x0)
@@ -527,18 +537,18 @@ export function Sunburst(props: {
         r={centreR}
         fill={theme.palette.background.paper}
         stroke={theme.palette.divider}
-        style={{ cursor: !compact && up ? 'pointer' : undefined }}
-        {...(!compact && up
+        style={{ cursor: !compact && centreTap !== 'none' ? 'pointer' : undefined }}
+        {...(!compact && centreTap !== 'none'
           ? {
               role: 'button',
               tabIndex: 0,
-              'aria-label': `${centreText}. Up one level`,
+              'aria-label': `${centreText}. ${centreActionLabel(centreTap)}`,
             }
           : {})}
         {...handlers(
           'centre',
-          up ? () => onFocus?.(up) : null,
-          up ? () => onFocus?.(up) : null,
+          centreTap !== 'none' ? tapCentre : null,
+          centreTap !== 'none' ? tapCentre : null,
           true
         )}
       />

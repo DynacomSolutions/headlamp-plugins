@@ -82,7 +82,14 @@ describe('Sunburst', () => {
     const onSelect = vi.fn();
     const onOpen = vi.fn();
     const { container } = render(
-      <Sunburst tree={tree} resource="cpu" focus={[]} size={400} onSelect={onSelect} onOpen={onOpen} />
+      <Sunburst
+        tree={tree}
+        resource="cpu"
+        focus={[]}
+        size={400}
+        onSelect={onSelect}
+        onOpen={onOpen}
+      />
     );
     const arc = container.querySelector('path[data-key="p:x"]') as Element;
     tap(arc);
@@ -133,7 +140,14 @@ describe('Sunburst', () => {
     const onOpen = vi.fn();
     const onSelect = vi.fn();
     const { container } = render(
-      <Sunburst tree={tree} resource="cpu" focus={[]} size={400} onOpen={onOpen} onSelect={onSelect} />
+      <Sunburst
+        tree={tree}
+        resource="cpu"
+        focus={[]}
+        size={400}
+        onOpen={onOpen}
+        onSelect={onSelect}
+      />
     );
     const gap = container.querySelector('path[data-key="root/~unused"]') as Element;
     tap(gap);
@@ -505,5 +519,104 @@ describe('Sunburst', () => {
     const fullSize = Number(full.container.querySelector('text')?.getAttribute('font-size'));
     expect(full.container.querySelector('text')?.textContent).toBe('100%');
     expect(fullSize).toBeLessThan(halfSize);
+  });
+
+  describe('the centre tap', () => {
+    const chosen = ['t3', 'p:x'];
+    it('clears a selection first, even when zoomed in, and does not go up', () => {
+      const onFocus = vi.fn();
+      const onSelect = vi.fn();
+      const { container } = render(
+        <Sunburst
+          tree={tree}
+          resource="cpu"
+          focus={['t3']}
+          selected={chosen}
+          size={400}
+          onFocus={onFocus}
+          onSelect={onSelect}
+        />
+      );
+      const centre = container.querySelector('circle[data-centre]') as Element;
+      expect(centre.getAttribute('aria-label')).toMatch(/Clear the selection$/);
+      tap(centre);
+      expect(onSelect).toHaveBeenCalledWith(null);
+      expect(onFocus).not.toHaveBeenCalled();
+    });
+    it('clears a selection at the root', () => {
+      const onSelect = vi.fn();
+      const { container } = render(
+        <Sunburst
+          tree={tree}
+          resource="cpu"
+          focus={[]}
+          selected={chosen}
+          size={400}
+          onSelect={onSelect}
+        />
+      );
+      tap(container.querySelector('circle[data-centre]') as Element);
+      expect(onSelect).toHaveBeenCalledWith(null);
+    });
+    it('goes up one level with no selection, and an empty path is no selection', () => {
+      const onFocus = vi.fn();
+      const onSelect = vi.fn();
+      const { container } = render(
+        <Sunburst
+          tree={tree}
+          resource="cpu"
+          focus={['t3', 'p:x']}
+          selected={[]}
+          size={400}
+          onFocus={onFocus}
+          onSelect={onSelect}
+        />
+      );
+      const centre = container.querySelector('circle[data-centre]') as Element;
+      expect(centre.getAttribute('aria-label')).toMatch(/Up one level$/);
+      tap(centre);
+      expect(onFocus).toHaveBeenCalledWith(['t3']);
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+    it('does nothing at the root with no selection, and is not a button', () => {
+      const onFocus = vi.fn();
+      const onSelect = vi.fn();
+      const { container } = render(
+        <Sunburst
+          tree={tree}
+          resource="cpu"
+          focus={[]}
+          size={400}
+          onFocus={onFocus}
+          onSelect={onSelect}
+        />
+      );
+      const centre = container.querySelector('circle[data-centre]') as Element;
+      expect(centre.getAttribute('role')).toBeNull();
+      expect(centre.getAttribute('tabindex')).toBeNull();
+      tap(centre);
+      fireEvent.keyDown(centre, { key: 'Enter' });
+      expect(onFocus).not.toHaveBeenCalled();
+      expect(onSelect).not.toHaveBeenCalled();
+    });
+    it('works with the keyboard (Enter and Space)', () => {
+      const onSelect = vi.fn();
+      const { container } = render(
+        <Sunburst
+          tree={tree}
+          resource="cpu"
+          focus={[]}
+          selected={chosen}
+          size={400}
+          onSelect={onSelect}
+        />
+      );
+      const centre = container.querySelector('circle[data-centre]') as Element;
+      expect(centre.getAttribute('tabindex')).toBe('0');
+      fireEvent.keyDown(centre, { key: 'Enter' });
+      fireEvent.keyDown(centre, { key: ' ' });
+      expect(onSelect).toHaveBeenCalledTimes(2);
+      expect(onSelect).toHaveBeenCalledWith(null);
+    });
   });
 });

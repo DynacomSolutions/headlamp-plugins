@@ -7,6 +7,7 @@
  */
 import { useTheme } from '@mui/material/styles';
 import React from 'react';
+import { centreAction,CentreTapTarget } from './centreTap';
 import {
   arcPath,
   CENTRE,
@@ -167,6 +168,10 @@ export interface NodeRingProps {
   shown: string | null;
   onActive: (id: string | null) => void;
   onPick: (id: string) => void;
+  /** Whether an arc is selected (picked), so a tap on the centre clears it. */
+  hasPick?: boolean;
+  /** Clears the selection. The centre tap calls it (see `centreTap.tsx`). */
+  onClear?: () => void;
   /** The side of the square in px. 0 fills the box. */
   size?: number;
   /** What the values count, for example `agents`. A count has no capacity to fill. */
@@ -199,6 +204,8 @@ export function NodeRing({
   shown,
   onActive,
   onPick,
+  hasPick = false,
+  onClear,
   size = 0,
   unit,
   labelIcon,
@@ -515,6 +522,13 @@ export function NodeRing({
           </text>
         ))}
       </g>
+      {onClear && (
+        <CentreTapTarget
+          r={RADIUS * CENTRE - 1.5}
+          action={centreAction(hasPick)}
+          onClear={onClear}
+        />
+      )}
     </svg>
   );
 }

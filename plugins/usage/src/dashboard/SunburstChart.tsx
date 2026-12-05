@@ -11,6 +11,7 @@ import ButtonBase from '@mui/material/ButtonBase';
 import { useTheme } from '@mui/material/styles';
 import Typography from '@mui/material/Typography';
 import React from 'react';
+import { centreAction,CentreTapTarget } from '../centreTap';
 import { colourAt } from '../palette';
 import {
   arcPath,
@@ -232,6 +233,11 @@ export function SunburstChart({
               {centreSub}
             </text>
           </g>
+          <CentreTapTarget
+            r={RADIUS * CENTRE - 1.5}
+            action={centreAction(picked !== null)}
+            onClear={() => setPicked(null)}
+          />
         </svg>
       </Box>
       {!hideLegend && data.categories.length > 0 && (
