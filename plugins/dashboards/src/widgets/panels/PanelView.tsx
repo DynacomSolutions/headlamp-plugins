@@ -13,6 +13,7 @@ import React from 'react';
 import type { FocusRingName } from '../../components/RingFocusButton';
 import { RingFocusButton } from '../../components/RingFocusButton';
 import { ScrollArea } from '../../components/ScrollArea';
+import { iconForArc } from '../../icons/arcIcons';
 import { useResolveLink } from '../../links';
 import { isAisSource, labelLogo, ProviderIcon, providerLogoIn } from '../ais/providerIcon';
 import { WidgetFooter } from '../footer';
@@ -304,7 +305,9 @@ export function PanelView({
                       title={ring.label}
                       format={ringFormat(ring)}
                       kiosk={kiosk}
+                      focused={focused}
                       labelIcon={aisSource ? labelLogo : undefined}
+                      arcIcon={aisSource ? undefined : iconForArc}
                     />
                   </Box>
                 ))}

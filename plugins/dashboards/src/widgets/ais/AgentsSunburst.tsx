@@ -19,12 +19,15 @@ export function AgentsSunburst({
   swap,
   kiosk,
   fillRound = false,
+  focused = false,
 }: {
   agents: PanelModel | null | undefined;
   swap: PanelModel | null | undefined;
   kiosk: boolean;
   /** The round focus view: only the rings and the total, no caption. */
   fillRound?: boolean;
+  /** The focus view on any screen: no legend, no caption and no text on the arcs. */
+  focused?: boolean;
 }): JSX.Element {
   const data = React.useMemo(() => agentsToSunburst(agents, swap), [agents, swap]);
   const idleCount = React.useMemo(() => idleUnassignedCount(agents), [agents]);
@@ -76,8 +79,9 @@ export function AgentsSunburst({
         legendChildren
         tooltip
         fillRound={fillRound}
+        focused={focused}
       />
-      {caption !== '' && !fillRound && (
+      {caption !== '' && !fillRound && !focused && (
         <Typography variant="caption" color="text.secondary" component="p">
           {caption}
         </Typography>

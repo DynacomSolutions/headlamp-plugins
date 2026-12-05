@@ -9,6 +9,11 @@ import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import { useTheme } from '@mui/material/styles';
 import React from 'react';
+import type { AppIcon } from '../../icons/appIcons';
+import { ArcIcon } from '../../icons/ArcIcon';
+import type { IconArc } from '../../icons/arcIcons';
+import { InlineIcon } from '../../icons/InlineIcon';
+import { inkOn } from '../ais/contrast';
 import { useElementSize } from '../promql/useElementSize';
 import { centreAction,CentreTapTarget } from './centreTap';
 import {
@@ -24,6 +29,7 @@ import {
 import type { ArcPaint, ArcRef } from './NodeRing';
 import { NodeSunburstChart } from './NodeSunburstChart';
 import { childShade, colourAt } from './palette';
+import { estimateMeasure, fitRingLabel } from './ringFit';
 import { clip, percent, RADIUS, ROUND_MARGIN, VIEW } from './shared';
 
 export interface SunburstChartProps {
@@ -54,6 +60,16 @@ export interface SunburstChartProps {
     kind?: ArcRef['kind'],
     onFill?: string
   ) => JSX.Element | null;
+  /**
+   * The icon of an arc, from its keys (see `iconForArc`). It shows on the arc where it fits, and in
+   * front of the name in the legend.
+   */
+  arcIcon?: (arc: IconArc) => AppIcon | undefined;
+  /**
+   * The focus view, on any screen: no legend, and the arcs show icons only. A tap on an arc shows its
+   * name in the centre. `fillRound` implies it.
+   */
+  focused?: boolean;
   /** The fill and the ink of an arc (node-first data only). Arcs it gives nothing for keep the default. */
   paint?: (arc: ArcRef) => ArcPaint | undefined;
   /** Node-first data: the text between the parts of a path in a tooltip, for example ` > `. */
@@ -70,6 +86,9 @@ export interface SunburstChartProps {
    */
   fillRound?: boolean;
 }
+
+/** The least size of an icon on an arc, in px. A smaller icon does not show. */
+const ICON_PX = 10;
 
 const arcId = (a: Pick<ArcShape, 'level' | 'categoryKey' | 'key'>): string =>
   `${a.level}\u0000${a.categoryKey}\u0000${a.key}`;
@@ -94,6 +113,8 @@ function CategorySunburstChart({
   hideLegend = false,
   showChildren = true,
   fillRound = false,
+  arcIcon,
+  focused = false,
 }: SunburstChartProps): JSX.Element {
   const theme = useTheme();
   const mode = theme.palette.mode === 'dark' ? 'dark' : 'light';
@@ -162,7 +183,7 @@ function CategorySunburstChart({
   const sorted = [...data.categories]
     .filter(c => c.value > 0)
     .sort((a, b) => b.value - a.value || a.key.localeCompare(b.key));
-  const legend = !hideLegend && !fillRound && sorted.length > 0;
+  const legend = !hideLegend && !fillRound && !focused && sorted.length > 0;
   const ringSize = fillRound
     ? Math.max(0, Math.min(bw, bh) - 2 * ROUND_MARGIN)
     : !legend
@@ -171,6 +192,11 @@ function CategorySunburstChart({
     ? Math.min(bh, bw * 0.55)
     : Math.min(bw, bh * 0.6);
   const number = (v: number): string => format(v).split(' ')[0];
+  // The icon of a legend row, before its name, or nothing.
+  const legendIcon = (a: Omit<IconArc, 'nodeKey'>): JSX.Element | null => {
+    const icon = arcIcon?.({ ...a, nodeKey: '' });
+    return icon ? <InlineIcon icon={icon} size={13} /> : null;
+  };
 
   return (
     <Box
@@ -248,6 +274,55 @@ function CategorySunburstChart({
             </path>
           );
         })}
+        {arcIcon &&
+          arcs.map(a => {
+            const icon = arcIcon({
+              kind: a.level === 1 ? 'category' : 'child',
+              nodeKey: '',
+              categoryKey: a.categoryKey,
+              key: a.key,
+              label: a.label,
+            });
+            if (!icon) return null;
+            // Only the icon: this chart names its arcs in the legend. It shows where it fits.
+            const fit = fitRingLabel(
+              { inner: a.inner, outer: a.outer, start: a.start, end: a.end },
+              {
+                text: '',
+                hasIcon: true,
+                weight: 500,
+                maxFont: 0,
+                minFont: 0,
+                maxIcon: 16,
+                minIcon: ICON_PX / (ringSize > 0 ? ringSize / VIEW : 2.4),
+                measure: estimateMeasure,
+              }
+            );
+            if (!fit) return null;
+            const mid = (a.start + a.end) / 2;
+            const r = (a.inner + a.outer) / 2;
+            const id = arcId(a);
+            return (
+              <g
+                key={`icon-${id}`}
+                data-arc-icon={a.key}
+                transform={`translate(${(r * Math.sin(mid) - fit.icon / 2).toFixed(3)} ${(
+                  -r * Math.cos(mid) -
+                  fit.icon / 2
+                ).toFixed(3)})`}
+                style={{
+                  pointerEvents: 'none',
+                  opacity: shown !== null && shown !== id && a.categoryKey !== shownArc?.categoryKey ? 0.35 : 1,
+                }}
+              >
+                <ArcIcon
+                  icon={icon}
+                  size={fit.icon}
+                  color={inkOn(baseColour(a.categoryKey))}
+                />
+              </g>
+            );
+          })}
         <g
           data-sunburst-centre
           clipPath={`url(#${centreClipId})`}
@@ -354,6 +429,7 @@ function CategorySunburstChart({
                       bgcolor: baseColour(c.key),
                     }}
                   />
+                  {legendIcon({ kind: 'category', categoryKey: c.key, key: c.key, label: c.label })}
                   <Box
                     component="span"
                     sx={{
@@ -416,6 +492,12 @@ function CategorySunburstChart({
                             minWidth: 0,
                           }}
                         >
+                          {legendIcon({
+                            kind: 'child',
+                            categoryKey: c.key,
+                            key: k.key,
+                            label: k.label,
+                          })}
                           {k.label}
                         </Box>
                         <Box component="span" sx={{ fontVariantNumeric: 'tabular-nums' }}>

@@ -10,6 +10,8 @@
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
 import React from 'react';
+import type { AppIcon } from '../../icons/appIcons';
+import { InlineIcon } from '../../icons/InlineIcon';
 import { useElementSize } from '../promql/useElementSize';
 import { freeKey, layoutNodeArcs, nodeSpan, SunburstNode } from './geometry';
 import { LegendSwatch } from './LegendSwatch';
@@ -65,12 +67,14 @@ export function NodeSunburstChart({
   hideLegend = false,
   unit,
   labelIcon,
+  arcIcon,
   paint,
   pathSeparator,
   ringLabels = false,
   legendChildren = false,
   tooltip = false,
   fillRound = false,
+  focused = false,
 }: SunburstChartProps): JSX.Element {
   const [active, setActive] = React.useState<string | null>(null);
   const [picked, setPicked] = React.useState<string | null>(null);
@@ -132,7 +136,7 @@ export function NodeSunburstChart({
   const bw = box.size.width;
   const bh = box.size.height;
   const side = bw > 0 && bh > 0 && bw / bh > 1.15;
-  const legend = !hideLegend && !fillRound && nodes.length > 0;
+  const legend = !hideLegend && !fillRound && !focused && nodes.length > 0;
   // Under the ring the legend is as tall as its rows need. The ring takes all the rest, so a tall
   // box shows a big ring and a tight legend, never a small ring with a gap under it.
   const underColumns = bw >= 330 ? 2 : 1;
@@ -159,6 +163,7 @@ export function NodeSunburstChart({
       muted?: boolean;
       dataKey: string;
       kind?: 'node' | 'category' | 'child';
+      icon?: AppIcon;
     }
   ): JSX.Element => (
     <ButtonBase
@@ -185,6 +190,7 @@ export function NodeSunburstChart({
       }}
     >
       {mark}
+      {opts.icon && <InlineIcon icon={opts.icon} size={13} />}
       {opts.kind ? labelIcon?.(label, 12, undefined, opts.kind) : labelIcon?.(label, 12)}
       <Box
         component="span"
@@ -300,9 +306,11 @@ export function NodeSunburstChart({
         size={ringSize}
         unit={unit}
         labelIcon={labelIcon}
+        arcIcon={arcIcon}
         paint={paint}
         pathSeparator={pathSeparator}
         ringLabels={ringLabels}
+        labelStyle={focused || fillRound ? 'icons' : 'text'}
         customTooltip={tooltip}
       />
       {legend && (
@@ -348,7 +356,18 @@ export function NodeSunburstChart({
                   ),
                   n.label,
                   Math.max(0, n.used),
-                  { bold: true, dataKey: n.key, kind: 'node' }
+                  {
+                    bold: true,
+                    dataKey: n.key,
+                    kind: 'node',
+                    icon: arcIcon?.({
+                      kind: 'node',
+                      nodeKey: n.key,
+                      categoryKey: '',
+                      key: n.key,
+                      label: n.label,
+                    }),
+                  }
                 )}
                 {cats.map(c => {
                   const catPaint = paint?.({
@@ -370,7 +389,18 @@ export function NodeSunburstChart({
                         <LegendSwatch colour={catPaint?.fill ?? baseColour(c.key)} />,
                         c.label,
                         c.value,
-                        { indent: 12, dataKey: `${n.key}/${c.key}`, kind: 'category' }
+                        {
+                          indent: 12,
+                          dataKey: `${n.key}/${c.key}`,
+                          kind: 'category',
+                          icon: arcIcon?.({
+                            kind: 'category',
+                            nodeKey: n.key,
+                            categoryKey: c.key,
+                            key: c.key,
+                            label: c.label,
+                          }),
+                        }
                       )}
                       {kids.map(k => {
                         const kidPaint = paint?.({
@@ -390,6 +420,13 @@ export function NodeSunburstChart({
                             muted: true,
                             dataKey: `${n.key}/${c.key}/${k.key}`,
                             kind: 'child',
+                            icon: arcIcon?.({
+                              kind: 'child',
+                              nodeKey: n.key,
+                              categoryKey: c.key,
+                              key: k.key,
+                              label: k.label,
+                            }),
                           }
                         );
                       })}

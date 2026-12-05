@@ -42,6 +42,7 @@
   },
   "devDependencies": {
     "@iconify-json/mdi": "^1.2.3",
+    "@iconify-json/simple-icons": "^1.2.103",
     "@kinvolk/headlamp-plugin": "^0.14.0",
     "@types/react-grid-layout": "^1.3.5"
   },

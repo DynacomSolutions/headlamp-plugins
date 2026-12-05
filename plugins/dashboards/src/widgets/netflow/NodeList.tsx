@@ -6,6 +6,8 @@
 import Box from '@mui/material/Box';
 import React from 'react';
 import { ScrollArea } from '../../components/ScrollArea';
+import { GENERIC } from '../../icons/appIcons';
+import { InlineIcon } from '../../icons/InlineIcon';
 import type { PanelStatus } from '../panels/model';
 import { StatusMark } from '../panels/StatusMark';
 import { cellStatus } from '../promql/matrix';
@@ -133,6 +135,7 @@ export function NodeList({
               title={h.name}
               sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
             >
+              <InlineIcon icon={GENERIC.node} />
               {h.name}
             </Box>
             {GROUPS.map(g => (

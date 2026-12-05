@@ -7,7 +7,11 @@
  */
 import { useTheme } from '@mui/material/styles';
 import React from 'react';
-import { centreAction,CentreTapTarget } from './centreTap';
+import type { AppIcon } from '../../icons/appIcons';
+import { ArcIcon } from '../../icons/ArcIcon';
+import type { IconArc } from '../../icons/arcIcons';
+import { inkOn } from '../ais/contrast';
+import { centreAction, CentreTapTarget } from './centreTap';
 import {
   arcPath,
   CENTRE,
@@ -33,6 +37,8 @@ const NODE_FONT = 7.5;
 const RING_FONT = 6.5;
 /** The largest logo that stands alone on an arc, in viewBox units. */
 const MAX_ICON = 10;
+/** The largest app icon that stands alone on an arc. It is larger, so a big ring reads from afar. */
+const MAX_ARC_ICON = 16;
 /**
  * The smallest text and logo that show, in CSS pixels. Under the text minimum the text goes and the
  * logo stays. Under the logo minimum the logo goes too. The arc keeps its tooltip and its label for
@@ -185,6 +191,17 @@ export interface NodeRingProps {
     /** The fill that the logo sits on, so the logo can keep its contrast with it. */
     onFill?: string
   ) => JSX.Element | null;
+  /**
+   * The icon of an arc, from its keys (see `iconForArc`). An arc with an icon shows it on the ring
+   * where it fits, with its name beside it when the name fits too. It goes before `labelIcon`.
+   */
+  arcIcon?: (arc: IconArc) => AppIcon | undefined;
+  /**
+   * What an arc shows. `text` (default): the name of a node, with its icon, and the names of the
+   * other arcs when `ringLabels` is set. `icons`: icons only and no text on any arc. The name of a
+   * tapped arc then shows in the centre. The focus view uses `icons`.
+   */
+  labelStyle?: 'text' | 'icons';
   /** The fill and the ink of an arc. An arc that it gives nothing for keeps the default colours. */
   paint?: (arc: ArcRef) => ArcPaint | undefined;
   /** The text between the parts of a path in an arc label. Default ` / `. */
@@ -209,6 +226,8 @@ export function NodeRing({
   size = 0,
   unit,
   labelIcon,
+  arcIcon,
+  labelStyle = 'text',
   paint,
   pathSeparator,
   ringLabels = false,
@@ -301,29 +320,40 @@ export function NodeRing({
     const measure = canvasMeasure(family);
     const minFont = MIN_TEXT_PX / pxPerUnit;
     const minIcon = MIN_ICON_PX / pxPerUnit;
-    const out: Array<{ arc: NodeArcShape; fit: FittedLabel }> = [];
+    const out: Array<{ arc: NodeArcShape; fit: FittedLabel; icon?: AppIcon }> = [];
     for (const a of arcs) {
       const kind = a.kind === 'node' || a.kind === 'category' || a.kind === 'child' ? a.kind : null;
-      if (!kind || (kind !== 'node' && !ringLabels)) continue;
+      if (!kind) continue;
+      const appIcon = arcIcon?.({
+        kind,
+        nodeKey: a.nodeKey,
+        categoryKey: a.categoryKey,
+        key: a.key,
+        label: a.label,
+      });
+      const hasIcon = appIcon !== undefined || !!labelIcon?.(a.label, ICON, undefined, kind);
+      // Only a node shows its name unless `ringLabels` is set. The icons-only style shows no name.
+      const named = labelStyle === 'text' && (kind === 'node' || ringLabels);
+      if (!named && !hasIcon) continue;
       const fit = fitRingLabel(
         { inner: a.inner, outer: a.outer, start: a.start, end: a.end },
         {
-          text: a.label,
-          hasIcon: !!labelIcon?.(a.label, ICON, undefined, kind),
+          text: named ? a.label : '',
+          hasIcon,
           weight: kind === 'node' ? 600 : 500,
           maxFont: kind === 'node' ? NODE_FONT : RING_FONT,
           minFont,
-          maxIcon: MAX_ICON,
+          maxIcon: appIcon ? MAX_ARC_ICON : MAX_ICON,
           minIcon,
           measure,
         }
       );
-      if (fit) out.push({ arc: a, fit });
+      if (fit) out.push({ arc: a, fit, icon: appIcon });
     }
     return out;
     // `fontsLoaded` only asks for a new measure when a font arrives.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [arcs, ringLabels, labelIcon, pxPerUnit, family, fontsLoaded]);
+  }, [arcs, ringLabels, labelIcon, arcIcon, labelStyle, pxPerUnit, family, fontsLoaded]);
 
   // The centre text. It stays inside the hole: it shrinks to the minimum size, breaks into two
   // lines when it can, and leaves out the lines that do not fit (the tooltip names the arc).
@@ -437,14 +467,14 @@ export function NodeRing({
           </path>
         );
       })}
-      {labels.map(({ arc: a, fit }) => {
+      {labels.map(({ arc: a, fit, icon: appIcon }) => {
         const kind = a.kind as ArcRef['kind'];
         const mid = (a.start + a.end) / 2;
         const r = (a.inner + a.outer) / 2;
         const x = r * Math.sin(mid);
         const y = -r * Math.cos(mid);
         // Turn the label with the arc and keep it upright. Along the tangent the text runs round
-        // the ring. Along the radius it runs out from the centre.
+        // the ring. Along the radius it runs out from the centre. An icon alone stays upright.
         const deg = (mid * 180) / Math.PI;
         const turn =
           fit.along === 'tangent'
@@ -454,14 +484,26 @@ export function NodeRing({
             : Math.sin(mid) < 0
             ? deg + 90
             : deg - 90;
+        const iconOnly = fit.text === '';
         // The logo goes before the text. Together they are centred on the middle of the arc.
         const left = x - fit.length / 2;
         const painted = paint?.(a);
+        // An app icon sits on the colour of its category, so its ink follows that colour.
+        const ink =
+          painted?.ink ??
+          (appIcon && kind !== 'node'
+            ? inkOn(baseColour(a.categoryKey))
+            : theme.palette.text.primary);
         const icon =
-          fit.icon > 0
-            ? labelIcon?.(a.label, fit.icon, { x: left, y: y - fit.icon / 2 }, kind, painted?.fill)
-            : null;
-        const ink = painted?.ink ?? theme.palette.text.primary;
+          fit.icon > 0 ? (
+            appIcon ? (
+              <g transform={`translate(${left.toFixed(3)} ${(y - fit.icon / 2).toFixed(3)})`}>
+                <ArcIcon icon={appIcon} size={fit.icon} color={ink} />
+              </g>
+            ) : (
+              labelIcon?.(a.label, fit.icon, { x: left, y: y - fit.icon / 2 }, kind, painted?.fill)
+            )
+          ) : null;
         const id = arcId(a);
         return (
           <g
@@ -470,7 +512,10 @@ export function NodeRing({
             data-label-arc={a.kind}
             data-label-key={a.key}
             data-label-node={a.nodeKey}
-            transform={`rotate(${turn.toFixed(2)} ${x.toFixed(3)} ${y.toFixed(3)})`}
+            data-label-icon-only={iconOnly ? 'true' : undefined}
+            transform={
+              iconOnly ? undefined : `rotate(${turn.toFixed(2)} ${x.toFixed(3)} ${y.toFixed(3)})`
+            }
             // The label dims with its arc, so a dimmed arc never keeps a full-strength label.
             style={{ pointerEvents: 'none', opacity: shown !== null && !related(a) ? 0.4 : 1 }}
           >
