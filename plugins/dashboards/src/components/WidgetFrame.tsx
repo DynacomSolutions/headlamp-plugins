@@ -200,7 +200,7 @@ function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
         data-focus-widget
         sx={{ height: '100%', display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}
       >
-        {focusView.showTitle && !(focusView.round && def?.roundChart) && (
+        {focusView.showTitle && !focusView.ring && !(focusView.round && def?.roundChart) && (
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, flex: 'none', pb: 0.5 }}>
             <Typography component="h3" noWrap sx={{ fontSize: 15, minWidth: 0, flex: 1 }}>
               {shownTitle}
