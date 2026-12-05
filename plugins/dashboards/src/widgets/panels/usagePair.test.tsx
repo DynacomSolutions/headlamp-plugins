@@ -155,7 +155,7 @@ describe('focusLayout', () => {
     expect(focusLayout(472, 312).stacked).toBe(false);
     expect(focusLayout(300, 700).stacked).toBe(true);
   });
-  it('keeps both rings and the key line inside the box', () => {
+  it('keeps both rings inside the box', () => {
     for (const [w, h] of [
       [472, 312],
       [318, 318],
@@ -163,7 +163,7 @@ describe('focusLayout', () => {
     ]) {
       const f = focusLayout(w, h);
       const across = f.stacked ? f.ring : 2 * f.ring;
-      const down = (f.stacked ? 2 * f.ring : f.ring) + 20;
+      const down = f.stacked ? 2 * f.ring : f.ring;
       expect(across).toBeLessThanOrEqual(w);
       expect(down).toBeLessThanOrEqual(h);
     }
@@ -171,11 +171,11 @@ describe('focusLayout', () => {
 });
 
 describe('focusLayout with one ring', () => {
-  it('uses the shorter side, less the key line', () => {
-    expect(focusLayout(318, 318, 20, true).ring).toBe(318 - 20 - 4);
-    expect(focusLayout(472, 312, 20, true).ring).toBe(312 - 20 - 4);
-    expect(focusLayout(100, 600, 20, true).ring).toBe(100);
-    expect(focusLayout(472, 312, 20, true).ring).toBeGreaterThan(focusLayout(472, 312).ring);
+  it('uses the shorter side of the box: there is no key line', () => {
+    expect(focusLayout(318, 318, true).ring).toBe(318);
+    expect(focusLayout(472, 312, true).ring).toBe(312);
+    expect(focusLayout(100, 600, true).ring).toBe(100);
+    expect(focusLayout(472, 312, true).ring).toBeGreaterThan(focusLayout(472, 312).ring);
   });
 });
 
@@ -573,20 +573,49 @@ describe('UsagePair', () => {
       expect(getComputedStyle(root).flexDirection).toBe('column');
     });
 
-    it('draws only the rings and the colour key in the focus view of a landscape screen', () => {
+    it('draws only the rings, with no colour key, in the focus view of a landscape screen', () => {
       sized(472, 312);
       const { container } = render(wrap(<UsagePair first={cpu} second={mem} kiosk focused />));
       const root = container.querySelector('[data-usage-pair]') as HTMLElement;
       expect(root.getAttribute('data-layout')).toBe('focused');
       const rings = Array.from(container.querySelectorAll('svg[data-ring]')) as SVGElement[];
       expect(rings.map(r => r.getAttribute('data-ring'))).toEqual(['CPU', 'Memory']);
-      // Side by side, each as big as the height allows after the key line.
+      // Side by side, each as big as the height allows.
       expect(parseInt(rings[0].style.width, 10)).toBeGreaterThan(200);
       expect(getComputedStyle(rings[0].parentElement as HTMLElement).flexDirection).toBe('row');
       expect(container.querySelector('[data-usage-legend]')).toBeNull();
       expect(container.querySelectorAll('[data-legend-node]')).toHaveLength(0);
       expect(container.querySelector('ul')).toBeNull();
+      expect(container.querySelector('[data-legend-key]')).toBeNull();
+      expect(container.querySelector('[data-legend-chip]')).toBeNull();
+    });
+
+    it.each([
+      ['landscape both rings', 472, 312, undefined],
+      ['landscape cpu ring', 480, 320, 0],
+      ['landscape memory ring', 480, 320, 1],
+      ['tall both rings', 300, 600, undefined],
+    ] as const)('has no key chips and no text on any arc in the focus view: %s', (_n, w, h, only) => {
+      sized(w, h);
+      const { container } = render(
+        wrap(<UsagePair first={cpu} second={mem} kiosk focused focusOnly={only} />)
+      );
+      expect(container.querySelector('[data-legend-key]')).toBeNull();
+      expect(container.querySelector('[data-legend-chip]')).toBeNull();
+      // The only text in a ring is the centre: no arc has a name drawn on it.
+      const texts = Array.from(container.querySelectorAll('svg text'));
+      expect(texts.every(t => t.closest('[data-sunburst-centre]') !== null)).toBe(true);
+      expect(container.querySelector('text[data-node-label]')).toBeNull();
+      expect(container.querySelector('[data-ring-label]')).toBeNull();
+      // Icons stay: a node and a category arc each have theirs.
+      expect(container.querySelector('[data-node-icon]')).not.toBeNull();
+    });
+
+    it('keeps the key and the arc names in the normal view', () => {
+      sized(900, 500);
+      const { container } = render(wrap(<UsagePair first={cpu} second={mem} />));
       expect(container.querySelector('[data-legend-key]')).not.toBeNull();
+      expect(container.querySelector('text[data-node-label]')).not.toBeNull();
     });
 
     it('selects an arc with a tap in the focus view, shows it in the centre, and clears it with a second tap', () => {
