@@ -74,6 +74,7 @@ function AgentsWidget({
   refreshSignal,
   reportRefreshed,
   kiosk,
+  focused,
   focusRound,
 }: WidgetProps<AisConfig>): JSX.Element {
   const sourceId = sourceOf(config);
@@ -110,6 +111,7 @@ function AgentsWidget({
         swap={swap.panel}
         kiosk={kiosk}
         fillRound={focusRound}
+        focused={focused}
       />
     </Frame>
   );
@@ -120,6 +122,7 @@ function GatewayWidget({
   refreshSignal,
   reportRefreshed,
   kiosk,
+  focused,
   focusRound,
 }: WidgetProps<AisConfig>): JSX.Element {
   const sourceId = sourceOf(config);
@@ -153,6 +156,7 @@ function GatewayWidget({
           kiosk={kiosk}
           labelIcon={labelLogo}
           fillRound={focusRound}
+          focused={focused}
         />
       ) : (
         <Typography variant="body2" color="text.secondary">

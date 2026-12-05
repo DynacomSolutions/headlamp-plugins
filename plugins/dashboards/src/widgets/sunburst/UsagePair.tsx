@@ -52,8 +52,9 @@ export interface UsagePairProps {
   second: PairRing;
   kiosk?: boolean;
   /**
-   * The focus view: draw only the two rings, as big as the box allows, with the category key under
-   * them. No node table and no scroll area.
+   * The focus view: draw only the two rings, as big as the box allows. No colour key, no node table,
+   * no scroll area and no text on the arcs: the arcs show icons only and a tap shows the name in the
+   * centre.
    */
   focused?: boolean;
   /**
@@ -62,27 +63,27 @@ export interface UsagePairProps {
    */
   focusOnly?: 0 | 1;
   /**
-   * With `focused`: the focus view on a round screen. No category key. The ring (or both rings)
-   * fills the circle (see `roundFocusLayout`).
+   * With `focused`: the focus view on a round screen. The ring (or both rings) fills the circle (see
+   * `roundFocusLayout`).
    */
   fillRound?: boolean;
   /** Opens the focus view of one ring. Set in view mode only: a button then sits by each ring title. */
   openFocus?: (ring: FocusRingName) => void;
 }
 
-/** The height of the category key line in the focused view, in px. */
-const FOCUS_KEY = 20;
 const FOCUS_GAP = 4;
 
-/** The ring size and the layout of the focused view: side by side or stacked, whichever is bigger. */
+/**
+ * The ring size and the layout of the focused view: side by side or stacked, whichever is bigger.
+ * The focused view has no colour key and no text under the rings, so the rings have the whole box.
+ */
 export function focusLayout(
   width: number,
   height: number,
-  key = FOCUS_KEY,
   only = false
 ): { stacked: boolean; ring: number } {
   if (width <= 0 || height <= 0) return { stacked: false, ring: 0 };
-  const room = height - key - FOCUS_GAP;
+  const room = height;
   if (only) return { stacked: false, ring: Math.max(0, Math.floor(Math.min(width, room))) };
   const side = Math.min((width - FOCUS_GAP) / 2, room);
   const stack = Math.min(width, (room - FOCUS_GAP) / 2);
@@ -298,51 +299,7 @@ export function UsagePair({
   if (focused) {
     const f = fillRound
       ? roundFocusLayout(box.size.width, box.size.height, focusOnly !== undefined)
-      : focusLayout(box.size.width, box.size.height, FOCUS_KEY, focusOnly !== undefined);
-    const keyChips = (
-      <Box
-        data-legend-key
-        sx={{
-          display: 'flex',
-          flexWrap: 'nowrap',
-          justifyContent: 'center',
-          columnGap: '10px',
-          flex: 'none',
-          height: FOCUS_KEY,
-          alignItems: 'center',
-          overflow: 'hidden',
-          fontSize: 11,
-          whiteSpace: 'nowrap',
-        }}
-      >
-        {legend.categories.map(c => (
-          <Box
-            key={c.key}
-            component="span"
-            data-legend-chip={c.key}
-            sx={{ display: 'inline-flex', alignItems: 'center', gap: '4px', minWidth: 0 }}
-          >
-            <LegendSwatch colour={colours.baseColour(c.key)} />
-            {c.label}
-          </Box>
-        ))}
-        {legend.hasFree && (
-          <Box
-            component="span"
-            data-legend-chip={FREE_SEGMENT}
-            sx={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '4px',
-              color: 'text.secondary',
-            }}
-          >
-            <LegendSwatch hatched />
-            Free
-          </Box>
-        )}
-      </Box>
-    );
+      : focusLayout(box.size.width, box.size.height, focusOnly !== undefined);
     return (
       <Box
         ref={box.ref}
@@ -386,11 +343,11 @@ export function UsagePair({
                   onClear={() => setPicked(null)}
                   size={f.ring}
                   arcIcon={iconForArc}
+                  labelStyle="icons"
                 />
               )
             )}
         </Box>
-        {!fillRound && keyChips}
       </Box>
     );
   }

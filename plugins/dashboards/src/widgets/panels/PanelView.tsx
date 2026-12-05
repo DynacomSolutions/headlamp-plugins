@@ -305,6 +305,7 @@ export function PanelView({
                       title={ring.label}
                       format={ringFormat(ring)}
                       kiosk={kiosk}
+                      focused={focused}
                       labelIcon={aisSource ? labelLogo : undefined}
                       arcIcon={aisSource ? undefined : iconForArc}
                     />

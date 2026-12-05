@@ -37,6 +37,7 @@ function RingWidget({
   reportRefreshed,
   kiosk,
   cache,
+  focused,
   focusRound,
 }: WidgetProps<RingConfig>): JSX.Element {
   const sourceId = sourceOf(config);
@@ -99,6 +100,7 @@ function RingWidget({
             format={ringFormat(ring)}
             kiosk={kiosk}
             fillRound={focusRound}
+            focused={focused}
             arcIcon={iconForArc}
           />
         </Box>

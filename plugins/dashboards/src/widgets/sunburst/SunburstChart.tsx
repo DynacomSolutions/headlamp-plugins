@@ -65,6 +65,11 @@ export interface SunburstChartProps {
    * front of the name in the legend.
    */
   arcIcon?: (arc: IconArc) => AppIcon | undefined;
+  /**
+   * The focus view, on any screen: no legend, and the arcs show icons only. A tap on an arc shows its
+   * name in the centre. `fillRound` implies it.
+   */
+  focused?: boolean;
   /** The fill and the ink of an arc (node-first data only). Arcs it gives nothing for keep the default. */
   paint?: (arc: ArcRef) => ArcPaint | undefined;
   /** Node-first data: the text between the parts of a path in a tooltip, for example ` > `. */
@@ -109,6 +114,7 @@ function CategorySunburstChart({
   showChildren = true,
   fillRound = false,
   arcIcon,
+  focused = false,
 }: SunburstChartProps): JSX.Element {
   const theme = useTheme();
   const mode = theme.palette.mode === 'dark' ? 'dark' : 'light';
@@ -177,7 +183,7 @@ function CategorySunburstChart({
   const sorted = [...data.categories]
     .filter(c => c.value > 0)
     .sort((a, b) => b.value - a.value || a.key.localeCompare(b.key));
-  const legend = !hideLegend && !fillRound && sorted.length > 0;
+  const legend = !hideLegend && !fillRound && !focused && sorted.length > 0;
   const ringSize = fillRound
     ? Math.max(0, Math.min(bw, bh) - 2 * ROUND_MARGIN)
     : !legend

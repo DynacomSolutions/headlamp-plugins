@@ -116,3 +116,42 @@ describe('the round focus view of a sunburst', () => {
     expect(container.querySelector('ul')).not.toBeNull();
   });
 });
+
+describe('the focus view of a sunburst on a landscape screen', () => {
+  const landscape = () => {
+    box = { w: 480, h: 320 };
+  };
+  it('node first: has no legend, no caption and no text on the arcs', () => {
+    landscape();
+    const { container } = render(
+      <ThemeProvider theme={theme}>
+        <AgentsSunburst agents={agents} swap={null} kiosk focused />
+      </ThemeProvider>
+    );
+    expect(container.querySelector('ul')).toBeNull();
+    expect(container.querySelector('[data-legend-row]')).toBeNull();
+    expect(container.textContent).not.toMatch(/running on all cluster nodes/);
+    expect(container.querySelector('text[data-node-label]')).toBeNull();
+    expect(container.querySelector('[data-ring-label]')).toBeNull();
+  });
+  it('category first: has no legend', () => {
+    landscape();
+    const { container } = render(
+      <ThemeProvider theme={theme}>
+        <SunburstChart data={category} title="CPU" format={v => String(v)} kiosk focused />
+      </ThemeProvider>
+    );
+    expect(container.querySelector('ul')).toBeNull();
+    expect(container.querySelector('[data-legend-group]')).toBeNull();
+  });
+  it('keeps the legend in the normal view', () => {
+    landscape();
+    const { container } = render(
+      <ThemeProvider theme={theme}>
+        <SunburstChart data={category} title="CPU" format={v => String(v)} kiosk />
+      </ThemeProvider>
+    );
+    expect(container.querySelector('[data-legend-group]')).not.toBeNull();
+  });
+});
+
