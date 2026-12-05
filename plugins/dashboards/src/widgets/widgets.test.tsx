@@ -218,6 +218,38 @@ describe('widget frame', () => {
     expect(container.querySelectorAll('[data-widget-summary]')).toHaveLength(1);
   });
 
+  it('hides the focus title when a ring is focused and shows it otherwise', () => {
+    const def: WidgetDefinition = {
+      type: 'test.focus',
+      title: 'Focus probe',
+      icon: 'mdi:cube-outline',
+      category: 'Other',
+      defaultSize: { w: 2, h: 2 },
+      defaultConfig: {},
+      Component: () => <span>body</span>,
+    };
+    getRegistry().registerWidget(def);
+    const frame = (focusView: { showTitle: boolean; ring?: 'cpu' | 'memory' }) => (
+      <DashboardContext.Provider value={ctxValue()}>
+        <WidgetFrame
+          sectionId="s"
+          id="w1"
+          type="test.focus"
+          title="Focus probe"
+          config={{}}
+          selfScroll={undefined}
+          actions={actions}
+          focusView={focusView}
+        />
+      </DashboardContext.Provider>
+    );
+    const ring = render(frame({ showTitle: true, ring: 'cpu' }));
+    expect(ring.container.querySelector('h3')).toBeNull();
+    ring.unmount();
+    const plain = render(frame({ showTitle: true }));
+    expect(plain.container.querySelector('h3')?.textContent).toBe('Focus probe');
+  });
+
   it('passes config merged over defaults, the filters, the signal and the report callback to a widget', () => {
     const seen: any[] = [];
     const def: WidgetDefinition = {
