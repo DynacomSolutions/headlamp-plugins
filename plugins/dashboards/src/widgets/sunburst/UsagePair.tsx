@@ -378,6 +378,8 @@ export function UsagePair({
                   shown={picked}
                   onActive={setActive}
                   onPick={select}
+                  hasPick={picked !== null}
+                  onClear={() => setPicked(null)}
                   size={f.ring}
                 />
               )
@@ -427,6 +429,8 @@ export function UsagePair({
               shown={shown}
               onActive={setActive}
               onPick={select}
+              hasPick={picked !== null}
+              onClear={() => setPicked(null)}
               size={layout.ring}
             />
             <RingFocusButton ring={r.title} openFocus={openFocus} />

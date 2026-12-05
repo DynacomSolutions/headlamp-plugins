@@ -10,6 +10,7 @@ import ButtonBase from '@mui/material/ButtonBase';
 import { useTheme } from '@mui/material/styles';
 import React from 'react';
 import { useElementSize } from '../promql/useElementSize';
+import { centreAction,CentreTapTarget } from './centreTap';
 import {
   arcPath,
   ArcShape,
@@ -277,6 +278,11 @@ function CategorySunburstChart({
             {centreSub}
           </text>
         </g>
+        <CentreTapTarget
+          r={RADIUS * CENTRE - 1.5}
+          action={centreAction(picked !== null)}
+          onClear={() => setPicked(null)}
+        />
       </svg>
       {legend && (
         <Box

@@ -295,6 +295,8 @@ export function NodeSunburstChart({
         shown={shown}
         onActive={setActive}
         onPick={select}
+        hasPick={picked !== null}
+        onClear={() => setPicked(null)}
         size={ringSize}
         unit={unit}
         labelIcon={labelIcon}
