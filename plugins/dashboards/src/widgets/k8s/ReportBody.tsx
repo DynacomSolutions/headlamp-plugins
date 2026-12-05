@@ -7,6 +7,8 @@ import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import React from 'react';
+import type { AppIcon } from '../../icons/appIcons';
+import { iconForField, InlineIcon } from '../../icons/InlineIcon';
 import { chartData } from './chart';
 import type { ReportConfig } from './config';
 import { GridColumn, GridLine, GridSort, GridTable } from './GridTable';
@@ -204,8 +206,16 @@ export function ReportBody(props: ReportBodyProps): JSX.Element {
  * The name cell is plain text. A row never links to the Headlamp page of its resource: a link in a
  * dashboard stays inside the dashboard and never exits kiosk mode (see ../../links.tsx).
  */
-function rowCells(row: RowView): React.ReactNode[] {
-  return row.cells.map((cell, i) => <span key={i} title={cell.text}>{cell.text}</span>);
+function rowCells(row: RowView, fields: string[] = []): React.ReactNode[] {
+  return row.cells.map((cell, i) => {
+    const icon = iconForField(fields[i] ?? '', cell.text);
+    return (
+      <span key={i} title={cell.text}>
+        {icon && <InlineIcon icon={icon} />}
+        {cell.text}
+      </span>
+    );
+  });
 }
 
 function isNumericField(report: { rows?: RowView[] }, i: number): boolean {
@@ -239,7 +249,10 @@ function TabularTable(props: {
       return {
         key: row.key,
         kind: 'row',
-        cells: rowCells(row),
+        cells: rowCells(
+          row,
+          report.columns.map(c => c.field)
+        ),
       };
     },
     [report]
@@ -316,6 +329,9 @@ function SummaryTable(props: {
   const groupLabel = (g: Group, open: boolean, hasBody: boolean) => (
     <span style={{ paddingLeft: g.depth * 18 }}>
       {chevron(open, hasBody)} {withRows ? `${fieldHeader(config, g.field)}: ` : ''}
+      {g.label !== NONE_LABEL && iconForField(g.field, g.label) && (
+        <InlineIcon icon={iconForField(g.field, g.label) as AppIcon} />
+      )}
       {g.label === NONE_LABEL ? <em>{g.label}</em> : g.label}
     </span>
   );
@@ -327,7 +343,10 @@ function SummaryTable(props: {
         return {
           key: `r:${item.row.key}`,
           kind: 'row',
-          cells: rowCells(item.row),
+          cells: rowCells(
+            item.row,
+            report.columns.map(c => c.field)
+          ),
         };
       }
       if (item.kind === 'total') {

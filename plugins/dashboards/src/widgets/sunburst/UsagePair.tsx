@@ -17,7 +17,9 @@ import ButtonBase from '@mui/material/ButtonBase';
 import Tooltip from '@mui/material/Tooltip';
 import React from 'react';
 import { FocusRingName, RingFocusButton } from '../../components/RingFocusButton';
-import { iconForArc } from '../../icons/arcIcons';
+import { AppIcon, GENERIC } from '../../icons/appIcons';
+import { iconForArc, iconForCategory } from '../../icons/arcIcons';
+import { InlineIcon } from '../../icons/InlineIcon';
 import { useElementSize } from '../promql/useElementSize';
 import { SunburstData } from './geometry';
 import { LegendSwatch } from './LegendSwatch';
@@ -259,6 +261,7 @@ export function UsagePair({
             '&.Mui-focusVisible': { outline: kiosk ? 'none' : undefined },
           }}
         >
+          <InlineIcon icon={GENERIC.node} size={13} />
           <Box
             component="span"
             sx={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
@@ -473,6 +476,9 @@ export function UsagePair({
               sx={{ display: 'inline-flex', alignItems: 'center', gap: '4px', minWidth: 0 }}
             >
               <LegendSwatch colour={colours.baseColour(c.key)} />
+              {iconForCategory(c.key) && (
+                <InlineIcon icon={iconForCategory(c.key) as AppIcon} size={13} />
+              )}
               {c.label}
             </Box>
           ))}

@@ -9,6 +9,7 @@ import CircularProgress from '@mui/material/CircularProgress';
 import Typography from '@mui/material/Typography';
 import React from 'react';
 import type { WidgetDefinition, WidgetProps } from '../../contract';
+import { iconForArc } from '../../icons/arcIcons';
 import { useReportStale } from '../../resilience/stale';
 import { SettingsForm } from '../SettingsForm';
 import { SunburstChart } from '../sunburst/SunburstChart';
@@ -98,6 +99,7 @@ function RingWidget({
             format={ringFormat(ring)}
             kiosk={kiosk}
             fillRound={focusRound}
+            arcIcon={iconForArc}
           />
         </Box>
       )}

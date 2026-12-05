@@ -5,7 +5,7 @@
  *
  *   node                         server
  *   category `k8s`               Kubernetes logo       `system`  cog
- *   category `t3`, other orchestrators  robot          `herdr`   console
+ *   category `t3`                robot                  `herdr`   console
  *   category `scope:<unit>`      folder
  *   child `k8s/ns:<name>`        the app of the namespace, else a grid
  *   child `.../pod:<name>`       the app of the pod, else a box
@@ -52,8 +52,9 @@ export function iconForCategory(key: string): AppIcon | undefined {
   if (key === 'system') return mdi('cog');
   if (key === 'herdr' || /herdr/i.test(key)) return mdi('console');
   if (key.startsWith('scope:')) return GENERIC.project;
-  // An orchestrator of coding agents (T3 Code and others).
-  return mdi('robot');
+  if (key === 't3') return mdi('robot');
+  // The key of any other orchestrator is its own name: the data does not say that it is one.
+  return undefined;
 }
 
 /** The part of `key` after the last `marker`, or undefined when the key has no such part. */
