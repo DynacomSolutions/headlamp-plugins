@@ -17,6 +17,7 @@ import ButtonBase from '@mui/material/ButtonBase';
 import Tooltip from '@mui/material/Tooltip';
 import React from 'react';
 import { FocusRingName, RingFocusButton } from '../../components/RingFocusButton';
+import { iconForArc } from '../../icons/arcIcons';
 import { useElementSize } from '../promql/useElementSize';
 import { SunburstData } from './geometry';
 import { LegendSwatch } from './LegendSwatch';
@@ -381,6 +382,7 @@ export function UsagePair({
                   hasPick={picked !== null}
                   onClear={() => setPicked(null)}
                   size={f.ring}
+                  arcIcon={iconForArc}
                 />
               )
             )}
@@ -432,6 +434,8 @@ export function UsagePair({
               hasPick={picked !== null}
               onClear={() => setPicked(null)}
               size={layout.ring}
+              arcIcon={iconForArc}
+              ringLabels
             />
             <RingFocusButton ring={r.title} openFocus={openFocus} />
           </Box>
