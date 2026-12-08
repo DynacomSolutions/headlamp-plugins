@@ -5,8 +5,8 @@ on:
     paths-ignore: [TASKS.md]
   schedule:
     - cron: '0 6 * * 1'
+  # The required job must report a result even for a board-only PR.
   pull_request:
-    paths-ignore: [TASKS.md]
 permissions:
   contents: read
 concurrency:
@@ -17,6 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
+      board_only: ${{ steps.detect.outputs.board_only }}
       matrix: ${{ steps.detect.outputs.matrix }}
       has_changes: ${{ steps.detect.outputs.has_changes }}
       android: ${{ steps.detect.outputs.android }}
@@ -27,12 +28,15 @@ jobs:
         shell: bash
         run: |
           event="${{ github.event_name }}"
+          board_only=false
           if [ "$event" = pull_request ]; then
             base="$(git merge-base "${{ github.event.pull_request.base.sha }}" HEAD)"
-            changed="$(git diff --name-only "$base" HEAD)"
+            changed="$(git diff --no-renames --name-only "$base" HEAD)"
+            if [ "$changed" = TASKS.md ]; then board_only=true; fi
           else
             changed=''
           fi
+          echo "board_only=$board_only" >> "$GITHUB_OUTPUT"
           shared=0
           android=0
           while IFS= read -r path; do
@@ -53,6 +57,9 @@ jobs:
           if [ "$matrix" = '[]' ]; then has_changes=false; else has_changes=true; fi
           echo "has_changes=$has_changes" >> "$GITHUB_OUTPUT"
   generic-checks:
+    needs: changes
+    # If detection fails, run the checks.
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.board_only != 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -73,6 +80,7 @@ jobs:
         run: node scripts/check-dashboard-links.mjs && node --test scripts/check-dashboard-links.test.mjs
   private-identifiers:
     needs: changes
+    if: needs.changes.outputs.board_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -172,7 +180,7 @@ jobs:
           fi
       - run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug bundleRelease
   gate:
-    if: always()
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.board_only != 'true')
     needs: [changes, generic-checks, private-identifiers, plugin, agent, android]
     runs-on: ubuntu-latest
     timeout-minutes: 5
