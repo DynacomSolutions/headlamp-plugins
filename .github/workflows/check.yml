@@ -2,9 +2,11 @@ name: check
 on:
   push:
     branches: [main]
+    paths-ignore: [TASKS.md]
   schedule:
     - cron: '0 6 * * 1'
   pull_request:
+    paths-ignore: [TASKS.md]
 permissions:
   contents: read
 concurrency:
