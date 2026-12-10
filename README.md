@@ -12,6 +12,7 @@ you need; each has its own release archive and configuration.
 | [Disk health](#disk-health) | Compare SMART health, free space and disk performance across nodes | [Configuration and metrics](plugins/disk-health/README.md) |
 | [GitHub Runners](#github-runners) | See runner capacity, active jobs and ARC resources together | [Resources and optional enrichment](plugins/github-runners/README.md) |
 | [GPU Queue](plugins/gpu-queue/README.md) | Inspect GPU nodes, active GPU pods and queued AgentSessions, with cancel and yield actions | [Settings and actions](plugins/gpu-queue/README.md) |
+| [Browser Profiles](plugins/browser-profiles/README.md) | Manage on-demand browser profiles, VPN exits, active leases, human-attention prompts and live VNC sessions | [Settings, API and VNC](plugins/browser-profiles/README.md) |
 | [Sites](#sites) | Find an application's URL and the Mappings behind it | [Hostname suffixes and access](plugins/sites/README.md) |
 | [Alerting](#alerting) | Configure notification channels, routes and test delivery | [CRDs, web push and GitOps](plugins/alerting/README.md) |
 | [Agent resources](#agent-resources) | Inspect and set T3 agent memory limits, pressure and recent kernel events | [Backend and permissions](plugins/agent-resource/README.md) |
