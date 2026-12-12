@@ -32,6 +32,8 @@ export interface AisConfig {
    * When omitted, Overview starts minimised and Console tab starts expanded.
    */
   minimisePools?: boolean;
+  /** Small inline count pairs on top instead of the stat tiles, for a box of 2 by 10 cells. */
+  compact?: boolean;
 }
 
 /** The panel ids that the AIS source serves. */
@@ -132,6 +134,7 @@ export function AisWidget({
             focused={focused}
             editing={editing}
             view={config.view}
+            compact={config.compact}
             minimisePools={config.minimisePools ?? config.view !== 'console'}
           />
         </Box>

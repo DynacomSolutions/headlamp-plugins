@@ -151,6 +151,25 @@ describe('network flow widget', () => {
     expect(window.location.search).toBe('');
   });
 
+  it('fit: a low graph and thin rows in a small box, and the default stays as before', async () => {
+    request.mockImplementation(async (url: string) => answer(url));
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      value: 140,
+    });
+    const plain = renderIt();
+    await waitFor(() =>
+      expect(plain.container.querySelectorAll('[data-flow-pair]').length).toBe(3)
+    );
+    expect(plain.container.querySelector('[data-flow-graph] svg')?.getAttribute('height')).toBe(
+      '110'
+    );
+    cleanup();
+    const fit = renderIt(props({ config: { ...DEFAULT_NET_FLOW, fit: true } }));
+    await waitFor(() => expect(fit.container.querySelectorAll('[data-flow-pair]').length).toBe(3));
+    expect(fit.container.querySelector('[data-flow-graph] svg')?.getAttribute('height')).toBe('64');
+  });
+
   it('lists every node with its shares and shows no data as a dash', async () => {
     request.mockImplementation(async (url: string) => answer(url));
     const { container } = renderIt();

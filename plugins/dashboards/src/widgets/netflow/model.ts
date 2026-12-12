@@ -347,8 +347,16 @@ export function lineWidth(rate: number | null, maxRate: number, min = 1, max = 5
 }
 
 /** The summary line: "15 pairs, tailnet 15 lan 0 public 0 with data, 1 above 2%, worst a to b 2.4%". */
-export function summaryText(view: FlowView, critAbove: number): string {
+export function summaryText(view: FlowView, critAbove: number, short = false): string {
   const s = view.summary;
+  if (short) {
+    return s.worst
+      ? `Worst ${s.worst.from} to ${s.worst.to} ${formatValue(s.worst.loss, 'ratio')}`
+      : `${s.pairs} ${s.pairs === 1 ? 'pair' : 'pairs'}, ${s.above} above ${formatValue(
+          critAbove,
+          'ratio'
+        )}`;
+  }
   const parts = [
     `${s.pairs} ${s.pairs === 1 ? 'pair' : 'pairs'}`,
     `with data: ${NETWORKS.map(n => `${n.label} ${s.withData[n.id]}`).join(', ')}`,
@@ -411,6 +419,15 @@ export function ringLayout(count: number, cx: number, cy: number, rx: number, ry
  * The height of the graph. It takes about 58% of the room that the chips leave, never more than the
  * width allows, never less than the minimum, and it leaves room for at least two list rows.
  */
+/**
+ * The height of the graph in a small box (`fit`): about 45% of the room that the chips leave, never
+ * less than 64 px, so the list under it keeps its header and a row or two.
+ */
+export function fitGraphHeight(height: number, chipsHeight = 30): number {
+  const room = Math.max(0, height - chipsHeight);
+  return Math.round(Math.max(64, room * 0.45));
+}
+
 export function graphHeight(width: number, height: number, chipsHeight = 30): number {
   const room = Math.max(0, height - chipsHeight);
   const wanted = Math.min(room * 0.58, width * 0.75);

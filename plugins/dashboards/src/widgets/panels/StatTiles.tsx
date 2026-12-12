@@ -72,9 +72,59 @@ export function StatTiles(props: {
   columns?: number;
   /** Smaller numerals and a tighter chip, so the row needs less height. */
   compact?: boolean;
+  /** Small inline pairs (number, then label) that wrap, for a box with very little height. */
+  inline?: boolean;
 }): JSX.Element {
   const { stats, width, textTiles = [], sizeFrom, weights: shares, columns, compact } = props;
   const tk = useTokens();
+  if (props.inline) {
+    const worstIndex = worstStat(stats);
+    return (
+      <Box
+        data-stats
+        data-stats-inline
+        sx={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', flex: 'none', minWidth: 0 }}
+      >
+        {stats.map((s, i) => {
+          const zero = isZero(s);
+          const hot = i === worstIndex && (s.status === 'warn' || s.status === 'crit');
+          return (
+            <Box
+              key={`${s.label}-${i}`}
+              data-stat
+              data-stat-worst={i === worstIndex ? '' : undefined}
+              title={`${s.label}: ${s.value}`}
+              sx={{
+                display: 'inline-flex',
+                alignItems: 'baseline',
+                gap: '4px',
+                minWidth: 0,
+                maxWidth: '100%',
+                whiteSpace: 'nowrap',
+                fontSize: 12,
+                lineHeight: 1.3,
+                color: zero ? tk.mut : tk.fg2,
+              }}
+            >
+              <Box
+                component="span"
+                sx={{
+                  fontSize: 15,
+                  fontVariantNumeric: 'tabular-nums',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  color: zero ? tk.mut : hot ? tk.status[s.status] : tk.fg,
+                }}
+              >
+                {s.value}
+              </Box>
+              <span data-stat-chip>{s.label}</span>
+            </Box>
+          );
+        })}
+      </Box>
+    );
+  }
   const weight = (i: number): number => shares?.[i] ?? (textTiles.includes(i) ? 2 : 1);
   const weights = stats.reduce((n, _s, i) => n + weight(i), 0);
   const narrow = columns === undefined && width > 0 && width / Math.max(1, weights) < NARROW;

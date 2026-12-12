@@ -1,0 +1,149 @@
+{
+  "version": 3,
+  "title": "Operations",
+  "tabPosition": "left",
+  "refreshSeconds": 60,
+  "filters": {
+    "namespaces": [],
+    "nodes": [],
+    "labelSelector": "",
+    "range": "24h"
+  },
+  "tabs": [
+    {
+      "id": "overview",
+      "label": "Overview",
+      "icon": "mdi:view-dashboard-outline",
+      "sections": [
+        {
+          "id": "sec-g",
+          "title": "Content",
+          "showTitle": false,
+          "mode": "self-scroll",
+          "height": 866,
+          "widgets": [
+            {
+              "id": "w-1",
+              "type": "agent.usage-pair",
+              "title": "CPU and memory",
+              "config": {
+                "source": "agent",
+                "panel": "usage-dashboard",
+                "first": "cpu",
+                "second": "memory"
+              },
+              "x": 0,
+              "y": 0,
+              "w": 3,
+              "h": 23
+            },
+            {
+              "id": "w-3",
+              "type": "uptime.targets",
+              "title": "",
+              "config": {
+                "groupBy": "auto",
+                "expanded": false,
+                "range": "24h",
+                "onlyFailing": false
+              },
+              "x": 9,
+              "y": 8,
+              "w": 3,
+              "h": 15
+            },
+            {
+              "id": "w-issues",
+              "type": "agent.issues",
+              "title": "Alerts and incidents",
+              "config": {
+                "source": "agent"
+              },
+              "x": 9,
+              "y": 0,
+              "w": 3,
+              "h": 8
+            },
+            {
+              "id": "w-rp",
+              "type": "runners.overview",
+              "title": "Runner pools and queue",
+              "config": {
+                "source": "runners"
+              },
+              "x": 3,
+              "y": 8,
+              "w": 3,
+              "h": 15
+            },
+            {
+              "id": "w-hoard",
+              "type": "hoarddb.engines",
+              "title": "HoardDB",
+              "config": {
+                "source": "hoarddb"
+              },
+              "x": 3,
+              "y": 0,
+              "w": 3,
+              "h": 8
+            },
+            {
+              "id": "w-tail",
+              "type": "network.flow",
+              "title": "Network loss",
+              "config": {
+                "lossQuery": "max by (source, target, network) (avg_over_time(net_ping_loss_ratio[5m]))"
+              },
+              "x": 6,
+              "y": 15,
+              "w": 3,
+              "h": 8
+            },
+            {
+              "id": "w-ais",
+              "type": "ais.limits",
+              "title": "AIS",
+              "config": {
+                "source": "ais-console"
+              },
+              "x": 6,
+              "y": 0,
+              "w": 3,
+              "h": 15
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "uptime",
+      "label": "Uptime",
+      "icon": "mdi:heart-pulse",
+      "sections": [
+        {
+          "id": "sec-u",
+          "title": "Targets",
+          "showTitle": true,
+          "mode": "flow",
+          "height": 400,
+          "widgets": [
+            {
+              "id": "u-1",
+              "type": "uptime.targets",
+              "title": "Targets",
+              "config": {
+                "range": "7d"
+              },
+              "x": 0,
+              "y": 0,
+              "w": 12,
+              "h": 8
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "views": []
+}

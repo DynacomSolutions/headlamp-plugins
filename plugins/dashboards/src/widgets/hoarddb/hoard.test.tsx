@@ -160,18 +160,47 @@ describe('sectionsOf', () => {
 
 function view(
   model: ReturnType<typeof joinHoard>,
-  targets = { base: '', dashboard: 'ops', tabs: ['hoarddb'] }
+  targets = { base: '', dashboard: 'ops', tabs: ['hoarddb'] },
+  vertical = false
 ) {
   return render(
     <ThemeProvider theme={createTheme({ palette: { mode: 'dark' } })}>
       <MemoryRouter>
         <LinkContext.Provider value={targets}>
-          <HoardView model={model} source={undefined} sourceId="hoarddb" editing={false} />
+          <HoardView
+            model={model}
+            source={undefined}
+            sourceId="hoarddb"
+            editing={false}
+            vertical={vertical}
+          />
         </LinkContext.Provider>
       </MemoryRouter>
     </ThemeProvider>
   );
 }
+
+describe('HoardView vertical layout', () => {
+  const model = joinHoard({ engines: engines(), clusters: clusters(), replication: replication() });
+
+  it('stacks the rings in one column with name, count and footer, and no legend', () => {
+    const { container } = view(model, undefined, true);
+    const grid = container.querySelector('[data-hoard-grid]') as HTMLElement;
+    expect(grid.style.gridTemplateColumns || getComputedStyle(grid).gridTemplateColumns).toMatch(
+      /^1fr$|^\d+(\.\d+)?px$/
+    );
+    expect(container.querySelectorAll('[data-engine]')).toHaveLength(3);
+    expect(container.querySelectorAll('[data-engine-label]')).toHaveLength(3);
+    expect(container.querySelectorAll('[data-engine-count]')).toHaveLength(3);
+    expect(container.querySelector('[data-legend]')).toBeNull();
+    expect(container.querySelector('[data-hoard-summary]')).not.toBeNull();
+  });
+
+  it('keeps the legend and the wrapping grid by default', () => {
+    const { container } = view(model);
+    expect(container.querySelector('[data-legend]')).not.toBeNull();
+  });
+});
 
 describe('HoardView', () => {
   const model = joinHoard({
@@ -505,7 +534,9 @@ describe('HoardView with the live fields', () => {
     expect(icon?.textContent).toContain('db-3, node node-c, role standby, status recovering');
     expect(icon?.textContent).not.toContain('reason: recovering');
     expect(
-      container.querySelector('[data-engine="postgres"] svg[role="img"]')?.getAttribute('aria-label')
+      container
+        .querySelector('[data-engine="postgres"] svg[role="img"]')
+        ?.getAttribute('aria-label')
     ).toContain('postgres: Recovering.');
     expect(container.querySelector('[data-hoard-summary]')?.textContent).toBe(
       '1 of 2 engines healthy, 14 databases. Worst: postgres recovering'
