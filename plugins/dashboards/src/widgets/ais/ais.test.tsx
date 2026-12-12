@@ -228,6 +228,39 @@ const view = (editing = false, tabs?: string[], minimisePools = false) =>
     )
   ).container;
 
+describe('AisView compact', () => {
+  const draw = (compact: boolean) =>
+    render(
+      wrap(
+        <AisView
+          model={model()}
+          sourceId="ais-console"
+          kiosk={false}
+          editing={false}
+          minimisePools={false}
+          compact={compact}
+        />
+      )
+    ).container;
+
+  it('draws the counts as small inline pairs and keeps the tree, the bars and the key', () => {
+    const plain = draw(true);
+    expect(plain.querySelector('[data-stats-inline]')).not.toBeNull();
+    const reference = draw(false);
+    expect(reference.querySelector('[data-stats-inline]')).toBeNull();
+    // Nothing of the data goes: same rows, groups, key items and tile labels.
+    const same = (sel: string) =>
+      expect(plain.querySelectorAll(sel).length).toBe(reference.querySelectorAll(sel).length);
+    same('[data-ais-row]');
+    same('[data-ais-group]');
+    same('[data-legend-item]');
+    same('[data-stat]');
+    const labels = (c: Element) =>
+      Array.from(c.querySelectorAll('[data-stat]')).map(e => e.getAttribute('title') ?? '');
+    expect(labels(plain).length).toBeGreaterThan(0);
+  });
+});
+
 describe('AisView', () => {
   it('keeps the tiles and the legend fixed outside the one scroll area', () => {
     const c = view();

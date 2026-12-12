@@ -66,6 +66,11 @@ export const LINE_HEIGHT = 24;
 export const PROVIDER_LINE_HEIGHT = 36;
 export const POOL_LINE_HEIGHT = 42;
 const GROUP_HEIGHT = 27;
+/** The compact box (2 columns by 10 rows): a narrow name column, no countdown column, lower lines. */
+const COMPACT_NAME = 96;
+const COMPACT_LINE = 22;
+const COMPACT_PROVIDER_LINE = 28;
+const COMPACT_POOL_LINE = 32;
 /** The most px of one bar, and of one lane (the bar and its countdown text) in a line. */
 const BAR_MAX = 6;
 const LANE_MAX = 12;
@@ -170,7 +175,12 @@ export function focusTiles(stats: ReadonlyArray<Stat>, width: number): Stat[] {
 export const legendWidth = (names: ReadonlyArray<string>): number =>
   names.reduce((n, name) => n + 23 + Math.ceil(name.length * 6.6) + 12, 0);
 
-function Legend(props: { limits: string[]; wide: boolean; oneLine?: boolean }): JSX.Element {
+function Legend(props: {
+  limits: string[];
+  wide: boolean;
+  oneLine?: boolean;
+  tight?: boolean;
+}): JSX.Element {
   const tk = useTokens();
   const colours = React.useMemo(() => limitColours(props.limits, tk.mode), [props.limits, tk.mode]);
   return (
@@ -182,9 +192,9 @@ function Legend(props: { limits: string[]; wide: boolean; oneLine?: boolean }): 
         display: 'flex',
         flexWrap: props.oneLine ? 'nowrap' : 'wrap',
         overflow: props.oneLine ? 'hidden' : undefined,
-        gap: props.oneLine ? '0 12px' : '2px 20px',
+        gap: props.oneLine ? '0 12px' : props.tight ? '0 10px' : '2px 20px',
         alignItems: 'center',
-        fontSize: props.oneLine ? 12 : 12.5,
+        fontSize: props.oneLine ? 12 : props.tight ? 11 : 12.5,
         color: tk.fg2,
         flex: 'none',
       }}
@@ -201,7 +211,7 @@ function Legend(props: { limits: string[]; wide: boolean; oneLine?: boolean }): 
             <Box
               data-swatch={c?.colour}
               sx={{
-                width: 18,
+                width: props.tight ? 12 : 18,
                 height: 6,
                 borderRadius: '3px',
                 flex: 'none',
@@ -373,6 +383,8 @@ function IdentityLine(props: {
   indent?: 0 | 1 | 2;
   /** The focus view: text of at least 12 px, a flexible name column. */
   focused?: boolean;
+  /** The compact box: see `COMPACT_NAME`. The countdowns stay in the tooltip. */
+  compact?: boolean;
 }): JSX.Element {
   const {
     identity,
@@ -386,14 +398,25 @@ function IdentityLine(props: {
     poolProvider,
     indent,
     focused = false,
+    compact = false,
   } = props;
-  const countdownWidth = focused ? FOCUS_COUNTDOWN_WIDTH : COUNTDOWN_WIDTH;
+  const countdownWidth = focused ? FOCUS_COUNTDOWN_WIDTH : compact ? 0 : COUNTDOWN_WIDTH;
   const percentWidth = focused ? FOCUS_PERCENT_WIDTH : PERCENT_WIDTH;
   const laneFont = focused ? FOCUS_FONT : LANE_FONT;
   const tk = useTokens();
   const isJoint = pool !== undefined || poolProvider !== undefined;
   const joint = pool?.joint ?? poolProvider?.provider.joint;
-  const baseHeight = pool ? POOL_LINE_HEIGHT : poolProvider ? PROVIDER_LINE_HEIGHT : LINE_HEIGHT;
+  const baseHeight = compact
+    ? pool
+      ? COMPACT_POOL_LINE
+      : poolProvider
+      ? COMPACT_PROVIDER_LINE
+      : COMPACT_LINE
+    : pool
+    ? POOL_LINE_HEIGHT
+    : poolProvider
+    ? PROVIDER_LINE_HEIGHT
+    : LINE_HEIGHT;
   // The focus view grows a line so that every lane has room for 12 px text.
   const height = focused ? Math.max(baseHeight, windows.length * FOCUS_LANE + 6) : baseHeight;
   const indentLevel = indent ?? (poolProvider ? 1 : 0);
@@ -448,16 +471,16 @@ function IdentityLine(props: {
         data-not-allowed={notAllowed ? '' : undefined}
         sx={{
           display: 'grid',
-          gridTemplateColumns: `${focused ? 'minmax(60px, 34%)' : `${nameColumn(wide)}px`} minmax(${
-            TRACK_MIN + countdownWidth + percentWidth
-          }px, 1fr)`,
-          columnGap: '10px',
+          gridTemplateColumns: `${
+            focused ? 'minmax(60px, 34%)' : `${compact ? COMPACT_NAME : nameColumn(wide)}px`
+          } minmax(${TRACK_MIN + countdownWidth + percentWidth}px, 1fr)`,
+          columnGap: compact ? '6px' : '10px',
           alignItems: 'center',
           height,
           flex: 'none',
           minWidth: 0,
-          pl: 1.5,
-          pr: 1.5,
+          pl: compact ? 0.5 : 1.5,
+          pr: compact ? 0.5 : 1.5,
           ...(isJoint ? { gridColumn: '1 / -1' } : {}),
           opacity: notAllowed ? 0.72 : undefined,
           bgcolor: loginProblem && login ? tk.fill[login.status] : 'transparent',
@@ -643,27 +666,29 @@ function IdentityLine(props: {
                       />
                     )}
                   </Box>
-                  <Box
-                    data-countdown={text === '' ? undefined : laneName}
-                    data-countdown-past={past ? '' : undefined}
-                    sx={{
-                      // A fixed width with a gap on the left: the tracks of all lines end in
-                      // the same column and the text never touches the bar.
-                      flex: 'none',
-                      width: countdownWidth,
-                      boxSizing: 'border-box',
-                      pl: '4px',
-                      overflow: 'hidden',
-                      textAlign: 'right',
-                      whiteSpace: 'nowrap',
-                      fontSize: laneFont,
-                      lineHeight: `${lane}px`,
-                      fontVariantNumeric: 'tabular-nums',
-                      color: past ? tk.mut : tk.fg2,
-                    }}
-                  >
-                    {text !== '' && <span data-countdown-text>{text}</span>}
-                  </Box>
+                  {!compact && (
+                    <Box
+                      data-countdown={text === '' ? undefined : laneName}
+                      data-countdown-past={past ? '' : undefined}
+                      sx={{
+                        // A fixed width with a gap on the left: the tracks of all lines end in
+                        // the same column and the text never touches the bar.
+                        flex: 'none',
+                        width: countdownWidth,
+                        boxSizing: 'border-box',
+                        pl: '4px',
+                        overflow: 'hidden',
+                        textAlign: 'right',
+                        whiteSpace: 'nowrap',
+                        fontSize: laneFont,
+                        lineHeight: `${lane}px`,
+                        fontVariantNumeric: 'tabular-nums',
+                        color: past ? tk.mut : tk.fg2,
+                      }}
+                    >
+                      {text !== '' && <span data-countdown-text>{text}</span>}
+                    </Box>
+                  )}
                   <Box
                     data-percent={limit ? laneName : undefined}
                     data-status={limit?.status}
@@ -757,8 +782,10 @@ export function AisView(props: {
   minimisePools?: boolean;
   /** The focus view: the stat tiles, then only the whole lines that fit, then "+N more". */
   focused?: boolean;
+  /** Inline count pairs and a tighter key, so the whole tree fits a small box. Off by default. */
+  compact?: boolean;
 }): JSX.Element {
-  const { model, sourceId, editing, focused = false } = props;
+  const { model, sourceId, editing, focused = false, compact = false } = props;
   const consoleView = props.view === 'console';
   const minimisePools = props.minimisePools ?? !consoleView;
   const tk = useTokens();
@@ -814,6 +841,7 @@ export function AisView(props: {
           editing={editing}
           wide={wideRow}
           focused={focused}
+          compact={compact}
           pool={{
             joint: pool.joint,
             sub: poolSub(pool.joint, providers.length),
@@ -848,6 +876,7 @@ export function AisView(props: {
             editing={editing}
             wide={wideRow}
             focused={focused}
+            compact={compact}
             poolProvider={{
               provider,
               poolTitle: pool.title,
@@ -871,6 +900,7 @@ export function AisView(props: {
                 editing={editing}
                 wide={wideRow}
                 focused={focused}
+                compact={compact}
                 indent={2}
               />
             );
@@ -888,6 +918,7 @@ export function AisView(props: {
             editing={editing}
             wide={wideRow}
             focused={focused}
+            compact={compact}
             indent={pool !== undefined ? 1 : 0}
           />
         );
@@ -949,9 +980,12 @@ export function AisView(props: {
           textTiles={focused ? [] : model.textTiles}
           columns={stacked && !focused ? STACK_TILE_COLUMNS : undefined}
           compact={focused}
+          inline={compact && !focused}
         />
       )}
-      {!focused && model.limits.length > 0 && <Legend limits={model.limits} wide={wide} />}
+      {!focused && model.limits.length > 0 && (
+        <Legend limits={model.limits} wide={wide} tight={compact} />
+      )}
       {focusKey.length > 0 && <Legend limits={focusKey} wide={false} oneLine />}
       {focused ? (
         <FitRows label="Limits by pool and identity" rows={rows} onShown={setShown} />
