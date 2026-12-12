@@ -183,6 +183,17 @@ describe('work in flight: sources', () => {
     await expect(c.json('/x')).rejects.toThrow(/rate limit/);
   });
 
+  it('never sends the token to a host other than the API host', async () => {
+    const urls: string[] = [];
+    const fetchFn = (async (u: string) => {
+      urls.push(u);
+      return new Response('[]', { status: 200, headers: { link: '<https://evil.example.com/x?page=2>; rel="next"' } });
+    }) as unknown as typeof fetch;
+    const c = new GithubClient({ token: () => 't', fetch: fetchFn });
+    await expect(c.json('https://evil.example.com/x')).rejects.toThrow(/leaves the API host/);
+    expect(urls).toEqual([]);
+  });
+
   it('reads the work settings from the environment', () => {
     const w = loadConfig({ WORK_OWNERS: 'a, b', WORK_THREADS_URL: 'http://t.example.svc/x', WORK_CACHE_SECONDS: '10' } as NodeJS.ProcessEnv).work;
     expect(w.owners).toEqual(['a', 'b']);

@@ -67,6 +67,8 @@ export class GithubClient {
   private async request(path: string, accept: string): Promise<Entry> {
     if (this.callsLeft <= this.reserve) throw new GithubError('GitHub rate limit nearly used up', 429);
     const url = path.startsWith('http') ? path : this.base + path;
+    // The token goes only to the configured API host, also for a `next` link from a response.
+    if (!url.startsWith(this.base + '/')) throw new GithubError('GitHub link leaves the API host');
     const cached = this.etags.get(url + accept);
     let res: Response;
     try {
