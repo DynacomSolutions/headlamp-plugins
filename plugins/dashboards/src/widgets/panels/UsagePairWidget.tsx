@@ -10,6 +10,8 @@ import Typography from '@mui/material/Typography';
 import React from 'react';
 import type { WidgetDefinition, WidgetProps } from '../../contract';
 import { useReportStale } from '../../resilience/stale';
+import { bandRingIds, BandView } from '../band/BandView';
+import { useBandData } from '../band/data';
 import { SettingsForm } from '../SettingsForm';
 import { UsagePair } from '../sunburst/UsagePair';
 import { useListGate, usePanel, usePanelList } from './data';
@@ -24,6 +26,13 @@ export interface UsagePairConfig extends SourcePanelConfig {
   first: string;
   /** The ring id of the second chart. Default `memory`. */
   second: string;
+  /**
+   * `band`: the full-width band of the Operations Overview: the node list on the left and the rings
+   * of `rings` on the right. Without it the widget draws the pair of rings and its legend.
+   */
+  layout?: 'band';
+  /** With `layout: "band"`: the rings to draw, from `cpu`, `memory`, `storage` and `gpu`. Default all four. */
+  rings?: string[];
 }
 
 const RING_OPTIONS = [
@@ -40,6 +49,7 @@ const prepare = (ring: PanelRing) => ({
 
 function UsagePairWidgetView({
   config,
+  filters,
   refreshSignal,
   reportRefreshed,
   kiosk,
@@ -66,6 +76,8 @@ function UsagePairWidgetView({
   React.useEffect(() => settleList(state), [state, settleList]);
   // A failed refresh keeps the last panel. The card then says since when the data is old.
   useReportStale(state.staleSince, !!state.cached && !state.error);
+  const band = config.layout === 'band';
+  const bandData = useBandData(band, filters, refreshSignal, reportRefreshed);
   const rings = state.panel?.rings ?? [];
   const a = rings.find(r => r.id === config.first) ?? rings[0];
   const b = rings.find(r => r.id === config.second) ?? rings.find(r => r !== a);
@@ -100,12 +112,27 @@ function UsagePairWidgetView({
             : `Could not load the panel: ${state.error}`}
         </Alert>
       )}
-      {state.panel && !pair && (
+      {state.panel && !pair && !band && (
         <Typography variant="body2" color="text.secondary">
           This panel needs two rings.
         </Typography>
       )}
-      {pair && (
+      {band && (
+        <Box sx={{ flex: '1 1 0', minHeight: 0, position: 'relative' }}>
+          <BandView
+            cpu={rings.find(r => r.id === 'cpu')}
+            memory={rings.find(r => r.id === 'memory')}
+            rings={bandRingIds(config.rings)}
+            data={bandData.data}
+            loading={bandData.loading}
+            kiosk={kiosk}
+            focused={focused}
+            focusRing={focusRing}
+            fillRound={focusRound}
+          />
+        </Box>
+      )}
+      {pair && !band && (
         <Box sx={{ flex: '1 1 0', minHeight: 0, position: 'relative' }}>
           <UsagePair
             first={pair[0]}
