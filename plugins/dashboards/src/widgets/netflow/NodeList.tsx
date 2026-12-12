@@ -15,6 +15,8 @@ import type { Ink } from '../promql/palette';
 import { formatShare, GROUPS, NodeHealth } from './model';
 
 const COLUMNS = 'minmax(0, 1.25fr) repeat(4, minmax(0, 1fr))';
+/** A small box: a fixed node column, so the four headers keep their room. */
+const COLUMNS_DENSE = '50px repeat(4, minmax(0, 1fr))';
 
 export function NodeList({
   health,
@@ -23,6 +25,7 @@ export function NodeList({
   colours,
   nodeWarnAbove,
   nodeCritAbove,
+  dense = false,
 }: {
   health: NodeHealth[];
   ink: Ink;
@@ -30,6 +33,8 @@ export function NodeList({
   colours: Record<PanelStatus, string>;
   nodeWarnAbove: number;
   nodeCritAbove: number;
+  /** Thinner rows, for a small box. */
+  dense?: boolean;
 }): JSX.Element {
   const value = (v: number | null, status: PanelStatus) => (
     <Box
@@ -52,7 +57,7 @@ export function NodeList({
   const head = {
     color: ink.secondary,
     fontSize: 11,
-    fontWeight: 600,
+    fontWeight: dense ? 500 : 600,
     textAlign: 'right',
     whiteSpace: 'nowrap',
     overflow: 'hidden',
@@ -66,11 +71,11 @@ export function NodeList({
       <Box
         sx={{
           display: 'grid',
-          gridTemplateColumns: COLUMNS,
-          columnGap: 0.75,
+          gridTemplateColumns: dense ? COLUMNS_DENSE : COLUMNS,
+          columnGap: dense ? '4px' : 0.75,
           alignItems: 'center',
-          pl: '18px',
-          pr: '8px',
+          pl: dense ? '16px' : '18px',
+          pr: dense ? '2px' : '8px',
           py: '2px',
           borderBottom: `1px solid ${line}`,
           flex: 'none',
@@ -105,13 +110,13 @@ export function NodeList({
             data-status={h.status}
             sx={{
               display: 'grid',
-              gridTemplateColumns: COLUMNS,
-              columnGap: 0.75,
+              gridTemplateColumns: dense ? COLUMNS_DENSE : COLUMNS,
+              columnGap: dense ? '4px' : 0.75,
               alignItems: 'center',
               position: 'relative',
-              pl: '18px',
-              pr: '8px',
-              minHeight: 22,
+              pl: dense ? '16px' : '18px',
+              pr: dense ? '2px' : '8px',
+              minHeight: dense ? 18 : 22,
               fontSize: 12,
               color: ink.primary,
               borderBottom: `1px solid ${line}`,
@@ -135,7 +140,7 @@ export function NodeList({
               title={h.name}
               sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
             >
-              <InlineIcon icon={GENERIC.node} />
+              {!dense && <InlineIcon icon={GENERIC.node} />}
               {h.name}
             </Box>
             {GROUPS.map(g => (

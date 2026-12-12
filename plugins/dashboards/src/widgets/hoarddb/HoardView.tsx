@@ -95,8 +95,12 @@ export const engineTitle = (engine: HoardEngine): string =>
     }),
   ].join('\n');
 
-function EngineRing(props: { engine: HoardEngine; source: PanelSource | undefined }): JSX.Element {
-  const { engine, source } = props;
+function EngineRing(props: {
+  engine: HoardEngine;
+  source: PanelSource | undefined;
+  maxSize?: number;
+}): JSX.Element {
+  const { engine, source, maxSize = 72 } = props;
   const tk = useTokens();
   const url = useRowIconUrl(source, engine.icon);
   const sections = sectionsOf(engine);
@@ -104,7 +108,13 @@ function EngineRing(props: { engine: HoardEngine; source: PanelSource | undefine
   return (
     <Box
       data-hoard-ring
-      sx={{ position: 'relative', width: '100%', maxWidth: 72, aspectRatio: '1 / 1', mx: 'auto' }}
+      sx={{
+        position: 'relative',
+        width: '100%',
+        maxWidth: maxSize,
+        aspectRatio: '1 / 1',
+        mx: 'auto',
+      }}
     >
       <svg
         viewBox="-50 -50 100 100"
@@ -189,8 +199,9 @@ function EngineTile(props: {
   source: PanelSource | undefined;
   link?: string;
   editing: boolean;
+  vertical?: boolean;
 }): JSX.Element {
-  const { engine, source, link, editing } = props;
+  const { engine, source, link, editing, vertical } = props;
   const tk = useTokens();
   const count = engine.countText;
   const body = (
@@ -204,15 +215,16 @@ function EngineTile(props: {
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        gap: '3px',
+        gap: vertical ? '2px' : '3px',
+        ...(vertical ? { justifyContent: 'center', height: '100%', boxSizing: 'border-box' } : {}),
         minWidth: 0,
-        p: '6px 2px',
+        p: vertical ? '3px 2px' : '6px 2px',
         borderRadius: '8px',
         bgcolor: engine.status === 'ok' ? 'transparent' : tk.fill[engine.status],
         '&:hover': { bgcolor: tk.hover },
       }}
     >
-      <EngineRing engine={engine} source={source} />
+      <EngineRing engine={engine} source={source} maxSize={vertical ? 56 : undefined} />
       <Box
         data-engine-label
         sx={{
@@ -291,8 +303,10 @@ export function HoardView(props: {
   source: PanelSource | undefined;
   sourceId: string;
   editing: boolean;
+  /** One column of stacked rings, for a tall narrow box. */
+  vertical?: boolean;
 }): JSX.Element {
-  const { model, source, sourceId, editing } = props;
+  const { model, source, sourceId, editing, vertical } = props;
   const resolveLink = useResolveLink();
   return (
     <Box
@@ -312,9 +326,11 @@ export function HoardView(props: {
           data-hoard-grid
           sx={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(68px, 1fr))',
+            gridTemplateColumns: vertical ? '1fr' : 'repeat(auto-fill, minmax(68px, 1fr))',
             gap: '4px',
-            alignContent: 'start',
+            // A vertical box spreads its tiles over the whole height, in rows of equal height.
+            alignContent: vertical ? 'stretch' : 'start',
+            ...(vertical ? { gridAutoRows: '1fr', height: '100%' } : {}),
             minWidth: 0,
           }}
         >
@@ -325,14 +341,15 @@ export function HoardView(props: {
               source={source}
               link={resolveLink(engine.link, { panelId: 'hoarddb', sourceId })}
               editing={editing}
+              vertical={vertical}
             />
           ))}
         </Box>
       </ScrollArea>
-      {model.nodes.length > 0 && <Legend model={model} />}
+      {!vertical && model.nodes.length > 0 && <Legend model={model} />}
       <WidgetFooter status={model.status}>
         <span data-hoard-summary title={model.summaryTitle}>
-          {model.summary}
+          {vertical ? `${model.healthy} of ${model.engines.length} ok` : model.summary}
         </span>
       </WidgetFooter>
     </Box>

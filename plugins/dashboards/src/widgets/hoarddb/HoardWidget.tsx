@@ -21,6 +21,8 @@ import { joinHoard } from './join';
 export interface HoardConfig {
   /** The id of the HoardDB panel source. */
   source: string;
+  /** `vertical`: one column of stacked rings. Unset: the grid that wraps. */
+  layout?: 'vertical';
 }
 
 /** The panel ids that the HoardDB source serves for this widget. */
@@ -111,7 +113,13 @@ export function HoardWidget({
       )}
       {!none && (
         <Box sx={{ flex: '1 1 0', minHeight: 0, minWidth: 0 }}>
-          <HoardView model={model} source={source} sourceId={sourceId} editing={editing} />
+          <HoardView
+            model={model}
+            source={source}
+            sourceId={sourceId}
+            editing={editing}
+            vertical={config.layout === 'vertical'}
+          />
         </Box>
       )}
     </Box>
@@ -132,7 +140,7 @@ function HoardSettings(props: WidgetSettingsProps<HoardConfig>): JSX.Element {
         label="Source"
         value={sourceId}
         helperText="The panel source that serves the engines, clusters, replication and failback panels."
-        onChange={e => onChange({ source: e.target.value })}
+        onChange={e => onChange({ ...config, source: e.target.value })}
       >
         {!source && (
           <MenuItem value={sourceId}>

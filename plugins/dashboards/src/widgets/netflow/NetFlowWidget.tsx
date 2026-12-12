@@ -27,6 +27,7 @@ import {
 import { FlowGraph } from './FlowGraph';
 import {
   buildFlow,
+  fitGraphHeight,
   FlowModel,
   graphHeight,
   GROUPS,
@@ -181,7 +182,9 @@ function NetFlowWidget({
   if (model.nodes.length === 0)
     return notice(<Notice kind="empty">The queries returned no network data.</Notice>);
 
-  const gh = graphHeight(size.width, size.height, CHIPS_HEIGHT);
+  const gh = config.fit
+    ? fitGraphHeight(size.height, CHIPS_HEIGHT)
+    : graphHeight(size.width, size.height, CHIPS_HEIGHT);
   return frame(
     <Box
       data-net-flow
@@ -225,9 +228,12 @@ function NetFlowWidget({
         colours={tokens.status}
         nodeWarnAbove={config.nodeWarnAbove}
         nodeCritAbove={config.nodeCritAbove}
+        dense={config.fit}
       />
       <WidgetFooter status={view.status} footer={footer} wrap>
-        <span data-flow-summary>{summaryText(view, config.critAbove)}</span>
+        <span data-flow-summary title={summaryText(view, config.critAbove)}>
+          {summaryText(view, config.critAbove, config.fit)}
+        </span>
       </WidgetFooter>
     </Box>
   );

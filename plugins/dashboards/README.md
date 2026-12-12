@@ -1054,3 +1054,14 @@ When the file changes here, copy it again. Argo CD owns the ConfigMap, so edits 
   every Headlamp user who can open the dashboard (owner decision, 2 December 2026).
 - **Guard.** `src/spec/gitopsMomento.test.ts` checks that the file is a valid spec, uses built-in PromQL widgets,
   filters every metric on the job and uses no instance or pod label.
+
+## Compact kiosk layout options
+
+Three widgets have an opt-in setting for a small box. A dashboard that does not set it draws as before.
+
+- `hoarddb.engines` with `layout: "vertical"`: one column of rings with the name and count under each, and a short footer such as "5 of 6 ok". It fits a box of 1 column by 15 rows.
+- `ais.limits` with `compact: true`: the counts show as small inline pairs on top. The tree, every limit bar, every countdown (such as "1d4h") and the full key stay. The text is at least 11 px, the name column is narrower, and the key uses short names for the model windows (such as "Fable wk"). It fits 2 columns by 10 rows.
+- `network.flow` with `fit: true`: a lower graph and thinner list rows, so the graph and the node list fill a box of 2 columns by 5 rows. The list headers keep their full names and the footer shows only the worst pair.
+
+`gitops/operations-overview-t.mjs` moves the Overview tab of an operations dashboard to this layout (12 by 23 grid). Run `node gitops/operations-overview-t.mjs <dashboard.json> [out.json]`. It accepts the spec or the whole ConfigMap, fails when the Overview tab does not hold the expected widgets, and a second run changes nothing. Other tabs stay unchanged.
+
