@@ -9,6 +9,8 @@ import { mask, maskText } from './mask.js';
 import { buildLocalStatus } from '../../plugins/github-runners/src/model.js';
 import * as registryModel from '../../plugins/registry/src/model.js';
 import * as vmModel from '../../plugins/vm-images/src/model.js';
+import { workBody } from './work/model.js';
+import type { WorkSource } from './work/source.js';
 
 export type PanelStatus = 'ok' | 'warn' | 'crit' | 'unknown';
 
@@ -110,6 +112,8 @@ export interface PanelDeps {
   /** The old endpoint (the namespace agent-memory), tried when agentResourceUrl fails. Optional. */
   agentResourceFallbackUrl?: string;
   registryCatalogueUrl: string;
+  /** The sources of the work-in-flight panel. Absent: every section has no data. */
+  work?: WorkSource;
   query: URLSearchParams;
   now: Date;
 }
@@ -795,6 +799,13 @@ async function vmImages(d: PanelDeps): Promise<PanelBody> {
   };
 }
 
+// ---------- work in flight ----------
+
+async function workInFlight(d: PanelDeps): Promise<PanelBody> {
+  const body = workBody(d.work ? await d.work.get() : { threads: null, prs: null, boards: null });
+  return { status: body.status, summary: body.summary, stats: body.stats, rows: body.rows.map(r => ({ ...r })) };
+}
+
 // ---------- registry of panels ----------
 
 const REFRESH = 900;
@@ -812,6 +823,7 @@ export const PANELS: PanelDefinition[] = [
   { id: 'github-runners', title: 'GitHub runners', description: 'Runner sets, running and pending runners.', plugin: 'github-runners', link: '/c/{cluster}/github-runners', refreshSeconds: 300, build: githubRunners },
   { id: 'registry', title: 'Registry', description: 'Repositories, tags and size of the registry.', plugin: 'registry', link: '/c/{cluster}/registry', refreshSeconds: 3600, build: registry },
   { id: 'vm-images', title: 'VM images', description: 'VM images, disk imports and virtual machines.', plugin: 'vm-images', link: '/c/{cluster}/vm-images', refreshSeconds: 900, build: vmImages },
+  { id: 'work-in-flight', title: 'Work in flight', description: 'Agent threads that wait or failed, pull requests that are green but not merged or failing, and board rows blocked on the owner.', plugin: 'dashboards', link: '/c/{cluster}/dashboards', refreshSeconds: 300, build: workInFlight },
   { id: 'agent-resource', title: 'Agent resources', description: 'Memory use and warnings of the coding agents.', plugin: 'agent-resource', link: '/c/{cluster}/agent-resource', refreshSeconds: 300, build: agentResource },
 ];
 

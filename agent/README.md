@@ -145,7 +145,7 @@ reads its own settings `job` and `slowSeconds` for `uptime_response_times`.
 read-only, need no auth and answer from the same tools as MCP, with the same
 masking. The Headlamps phone app reads them through the Headlamp service proxy.
 Panels: `uptime`, `usage`, `usage-dashboard`, `alerts`, `disks`, `hardware`, `sites`, `updates`,
-`incidents`, `github-runners`, `registry`, `vm-images` and `agent-resource` (the old id `agent-memory` still answers with the same panel, for installed apps; it is not in the list). An unknown id gives 404 and a failing backend
+`incidents`, `github-runners`, `registry`, `vm-images`, `work-in-flight` and `agent-resource` (the old id `agent-memory` still answers with the same panel, for installed apps; it is not in the list). An unknown id gives 404 and a failing backend
 gives 502 with a short reason. The `sites` panel takes `?q=<text>`.
 
 The `usage-dashboard` panel adds a typed `rings` field (at most two rings, CPU
@@ -164,6 +164,22 @@ and memory). It uses the same numbers as the usage nodes dashboard. Each ring is
   and over what time, for example `node exporter, 1 min average`. The ring has no
   `source` when no node has a CPU figure or when the nodes use different sources.
   An older agent sends none, so a client must treat it as absent.
+
+The `work-in-flight` panel feeds the Work in flight dashboard widget. It has four tiles (waiting
+threads, failed threads, green pull requests, board rows blocked on the owner) and three sections,
+each with a header row (`meta.kind = section`, `meta.counts` joined by `|`) and item rows
+(`meta.kind = item`, `meta.since` is the ISO time), oldest first. A source that fails gives
+`meta.state = nodata` and an empty count, never 0. Settings come from the environment:
+
+- `WORK_OWNERS`: GitHub users or organisations whose repositories are read (comma separated).
+- `WORK_GITHUB_TOKEN_FILE` (or `WORK_GITHUB_TOKEN`): a read-only GitHub token with read access to
+  contents, pull requests, checks and commit statuses. Without it the pull request and board
+  sections show no data. The agent calls the GitHub REST API only (GET), keeps ETags so a repeat
+  call costs nothing against the rate limit, and stops when fewer than 100 calls are left.
+- `WORK_THREADS_URL`: in-cluster URL (`*.svc`) that answers
+  `{"threads": [{"id", "title", "state": "running|waiting|failed|idle", "reason", "since"}]}`.
+  Without it the threads section shows no data.
+- `WORK_CACHE_SECONDS`: how long a result is kept (default and minimum 300 and 60).
 
 Panels never cut their output to a top N. Every panel returns every row, and the
 rings return every segment and child, each at its real size. Rows are sorted
