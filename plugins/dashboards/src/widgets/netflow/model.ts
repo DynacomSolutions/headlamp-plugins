@@ -411,6 +411,15 @@ export function ringLayout(count: number, cx: number, cy: number, rx: number, ry
  * The height of the graph. It takes about 58% of the room that the chips leave, never more than the
  * width allows, never less than the minimum, and it leaves room for at least two list rows.
  */
+/**
+ * The height of the graph in a small box (`fit`): about 60% of the room that the chips leave, never
+ * less than 64 px, so the list under it keeps its header and a row or two.
+ */
+export function fitGraphHeight(height: number, chipsHeight = 30): number {
+  const room = Math.max(0, height - chipsHeight);
+  return Math.round(Math.max(64, room * 0.6));
+}
+
 export function graphHeight(width: number, height: number, chipsHeight = 30): number {
   const room = Math.max(0, height - chipsHeight);
   const wanted = Math.min(room * 0.58, width * 0.75);

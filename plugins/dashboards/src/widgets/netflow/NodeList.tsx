@@ -23,6 +23,7 @@ export function NodeList({
   colours,
   nodeWarnAbove,
   nodeCritAbove,
+  dense = false,
 }: {
   health: NodeHealth[];
   ink: Ink;
@@ -30,6 +31,8 @@ export function NodeList({
   colours: Record<PanelStatus, string>;
   nodeWarnAbove: number;
   nodeCritAbove: number;
+  /** Thinner rows, for a small box. */
+  dense?: boolean;
 }): JSX.Element {
   const value = (v: number | null, status: PanelStatus) => (
     <Box
@@ -111,7 +114,7 @@ export function NodeList({
               position: 'relative',
               pl: '18px',
               pr: '8px',
-              minHeight: 22,
+              minHeight: dense ? 18 : 22,
               fontSize: 12,
               color: ink.primary,
               borderBottom: `1px solid ${line}`,

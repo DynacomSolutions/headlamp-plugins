@@ -3,6 +3,7 @@ import type { Sample } from '../promql/mapping';
 import { DEFAULT_NET_FLOW, groupQueryFor, normaliseConfig, queriesFor } from './config';
 import {
   buildFlow,
+  fitGraphHeight,
   FlowInput,
   FlowOptions,
   formatShare,
@@ -400,5 +401,14 @@ describe('config', () => {
     expect(groupQueryFor({ ...DEFAULT_NET_FLOW, lanDevices: 'x0' }, 'lan')).toContain(
       'device=~"x0"'
     );
+  });
+});
+
+describe('fitGraphHeight', () => {
+  it('takes about 60% of the room under the chips and never less than 64 px', () => {
+    expect(fitGraphHeight(140, 30)).toBe(66);
+    expect(fitGraphHeight(100, 30)).toBe(64);
+    expect(fitGraphHeight(0, 30)).toBe(64);
+    expect(fitGraphHeight(400, 30)).toBe(222);
   });
 });

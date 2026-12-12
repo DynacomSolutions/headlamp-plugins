@@ -27,6 +27,11 @@ export interface NetFlowConfig {
   /** The same two limits for the drop and error share of a node. */
   nodeWarnAbove: number;
   nodeCritAbove: number;
+  /**
+   * Fit a small box (for example 2 columns by 5 rows): a lower graph, so that the node list has room
+   * under it, and thinner list rows. Off by default, so other layouts draw as before.
+   */
+  fit?: boolean;
 }
 
 const LEGACY_LOSS =
@@ -79,6 +84,7 @@ export function normaliseConfig(c: Partial<NetFlowConfig> | undefined): NetFlowC
     critAbove: num(x.critAbove, d.critAbove),
     nodeWarnAbove: num(x.nodeWarnAbove, d.nodeWarnAbove),
     nodeCritAbove: num(x.nodeCritAbove, d.nodeCritAbove),
+    ...(x.fit === true ? { fit: true } : {}),
   };
 }
 
