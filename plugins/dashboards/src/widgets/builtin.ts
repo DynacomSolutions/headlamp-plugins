@@ -13,6 +13,7 @@ import { noteWidget } from './NoteWidget';
 import { PANEL_WIDGETS } from './panels';
 import { PROMQL_WIDGETS } from './promql';
 import { runnersWidget } from './runners/RunnersWidget';
+import { workWidget } from './work/WorkWidget';
 
 export const BUILTIN_WIDGETS = [clockWidget, noteWidget, headerWidget];
 
@@ -24,6 +25,7 @@ export function registerBuiltinWidgets(store: WidgetStore): void {
   store.registerWidget(aisAgentsWidget);
   store.registerWidget(aisGatewayWidget);
   store.registerWidget(runnersWidget);
+  store.registerWidget(workWidget);
   store.registerWidget(hoardWidget);
   store.registerWidget(hoardSummaryWidget);
   store.registerWidget(hoardDetailWidget);

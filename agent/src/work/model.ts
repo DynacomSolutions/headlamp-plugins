@@ -184,7 +184,7 @@ export function workBody(input: WorkInput): WorkBody {
   const status = sections.reduce<WorkRow['status']>((s, x) => (rank[x.header.status] > rank[s] ? x.header.status : s), 'ok');
   return {
     status,
-    summary: missing === 0 ? 'T3 threads, GitHub PRs and TASKS.md boards; oldest first' : `No data from ${missing} of 3 sources; oldest first`,
+    summary: missing === 0 ? 'T3, GitHub and TASKS.md; oldest first' : `No data from ${missing} of 3 sources; oldest first`,
     stats: [tile('Waiting', waiting, 'warn'), tile('Failed', failed, 'crit'), tile('Green PRs', green, 'warn'), tile('On you', onYou, 'warn')],
     rows: sections.flatMap(s => [s.header, ...s.rows]),
   };
