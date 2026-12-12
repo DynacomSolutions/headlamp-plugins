@@ -4,6 +4,7 @@ import { DEFAULT_NET_FLOW, groupQueryFor, normaliseConfig, queriesFor } from './
 import {
   buildFlow,
   fitGraphHeight,
+  fitShowsList,
   FlowInput,
   FlowOptions,
   formatShare,
@@ -405,10 +406,16 @@ describe('config', () => {
 });
 
 describe('fitGraphHeight', () => {
-  it('takes about 45% of the room under the chips and never less than 64 px', () => {
-    expect(fitGraphHeight(140, 30)).toBe(64);
-    expect(fitGraphHeight(100, 30)).toBe(64);
-    expect(fitGraphHeight(0, 30)).toBe(64);
+  it('takes about 45% of the room when the list fits, never less than 64 px', () => {
     expect(fitGraphHeight(400, 30)).toBe(167);
+    expect(fitGraphHeight(180, 30)).toBe(68);
+    expect(fitGraphHeight(0, 30)).toBe(64);
+  });
+
+  it('gives the graph all the room when the box is too small for the list', () => {
+    expect(fitGraphHeight(137, 30)).toBe(107);
+    expect(fitGraphHeight(100, 30)).toBe(70);
+    expect(fitShowsList(137, 30)).toBe(false);
+    expect(fitShowsList(180, 30)).toBe(true);
   });
 });

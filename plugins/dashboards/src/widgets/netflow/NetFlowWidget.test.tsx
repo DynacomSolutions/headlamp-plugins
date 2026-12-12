@@ -151,7 +151,7 @@ describe('network flow widget', () => {
     expect(window.location.search).toBe('');
   });
 
-  it('fit: a low graph and thin rows in a small box, and the default stays as before', async () => {
+  it('fit: a small box gives the graph all the room, the default stays as before', async () => {
     request.mockImplementation(async (url: string) => answer(url));
     Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
       configurable: true,
@@ -167,7 +167,11 @@ describe('network flow widget', () => {
     cleanup();
     const fit = renderIt(props({ config: { ...DEFAULT_NET_FLOW, fit: true } }));
     await waitFor(() => expect(fit.container.querySelectorAll('[data-flow-pair]').length).toBe(3));
-    expect(fit.container.querySelector('[data-flow-graph] svg')?.getAttribute('height')).toBe('64');
+    // 140 px leaves 110 px under the chips: too small for the list, so the graph takes it all.
+    expect(fit.container.querySelector('[data-flow-graph] svg')?.getAttribute('height')).toBe(
+      '110'
+    );
+    expect(fit.container.querySelector('[data-flow-list]')).toBeNull();
   });
 
   it('lists every node with its shares and shows no data as a dash', async () => {

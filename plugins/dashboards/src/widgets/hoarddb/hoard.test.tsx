@@ -189,6 +189,8 @@ describe('HoardView vertical layout', () => {
     expect(grid.style.gridTemplateColumns || getComputedStyle(grid).gridTemplateColumns).toMatch(
       /^1fr$|^\d+(\.\d+)?px$/
     );
+    // Rows may shrink below the tile content, so the column never overflows its box.
+    expect(getComputedStyle(grid).gridAutoRows).toBe('minmax(0, 1fr)');
     expect(container.querySelectorAll('[data-engine]')).toHaveLength(3);
     expect(container.querySelectorAll('[data-engine-label]')).toHaveLength(3);
     expect(container.querySelectorAll('[data-engine-count]')).toHaveLength(3);
