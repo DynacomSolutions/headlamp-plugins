@@ -28,6 +28,7 @@ import { FlowGraph } from './FlowGraph';
 import {
   buildFlow,
   fitGraphHeight,
+  fitShowsList,
   FlowModel,
   graphHeight,
   GROUPS,
@@ -185,6 +186,9 @@ function NetFlowWidget({
   const gh = config.fit
     ? fitGraphHeight(size.height, CHIPS_HEIGHT)
     : graphHeight(size.width, size.height, CHIPS_HEIGHT);
+  // A small fitted box (2 x 5 on the kiosk) keeps the graph readable and drops the node list.
+  // The node dots keep their health colour, and the focus view shows the full list.
+  const showList = !config.fit || size.height === 0 || fitShowsList(size.height, CHIPS_HEIGHT);
   return frame(
     <Box
       data-net-flow
@@ -221,15 +225,17 @@ function NetFlowWidget({
           colours={tokens.status}
         />
       )}
-      <NodeList
-        health={model.health}
-        ink={ink}
-        line={tokens.line}
-        colours={tokens.status}
-        nodeWarnAbove={config.nodeWarnAbove}
-        nodeCritAbove={config.nodeCritAbove}
-        dense={config.fit}
-      />
+      {showList && (
+        <NodeList
+          health={model.health}
+          ink={ink}
+          line={tokens.line}
+          colours={tokens.status}
+          nodeWarnAbove={config.nodeWarnAbove}
+          nodeCritAbove={config.nodeCritAbove}
+          dense={config.fit}
+        />
+      )}
       <WidgetFooter status={view.status} footer={footer} wrap>
         <span data-flow-summary title={summaryText(view, config.critAbove)}>
           {summaryText(view, config.critAbove, config.fit)}

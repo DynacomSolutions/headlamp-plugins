@@ -423,9 +423,18 @@ export function ringLayout(count: number, cx: number, cy: number, rx: number, ry
  * The height of the graph in a small box (`fit`): about 45% of the room that the chips leave, never
  * less than 64 px, so the list under it keeps its header and a row or two.
  */
+/** Room under the chips (px) below which a fitted box drops the node list for the graph. */
+export const FIT_LIST_MIN_ROOM = 150;
+
 export function fitGraphHeight(height: number, chipsHeight = 30): number {
   const room = Math.max(0, height - chipsHeight);
+  if (room < FIT_LIST_MIN_ROOM) return Math.round(Math.max(64, room));
   return Math.round(Math.max(64, room * 0.45));
+}
+
+/** A fitted box shows the node list only when the room under the chips holds it. */
+export function fitShowsList(height: number, chipsHeight = 30): boolean {
+  return Math.max(0, height - chipsHeight) >= FIT_LIST_MIN_ROOM;
 }
 
 export function graphHeight(width: number, height: number, chipsHeight = 30): number {
