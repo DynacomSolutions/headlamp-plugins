@@ -31,7 +31,7 @@ describe('panel list', () => {
   it('lists the v1 panels with the contract fields', () => {
     const { version, panels } = listPanels();
     expect(version).toBe(1);
-    expect(panels.map(p => p.id)).toEqual(['uptime', 'usage', 'usage-dashboard', 'alerts', 'disks', 'hardware', 'sites', 'updates', 'incidents', 'github-runners', 'registry', 'vm-images', 'agent-resource']);
+    expect(panels.map(p => p.id)).toEqual(['uptime', 'usage', 'usage-dashboard', 'alerts', 'disks', 'hardware', 'sites', 'updates', 'incidents', 'github-runners', 'registry', 'vm-images', 'work-in-flight', 'agent-resource']);
     for (const p of panels) {
       expect(p.title).toBeTruthy();
       expect(p.description).toBeTruthy();

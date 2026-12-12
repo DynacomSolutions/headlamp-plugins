@@ -32,6 +32,8 @@ import { Reconciler, readVmalert } from './reconcile.js';
 import { AutomaticInvestigations } from './settings.js';
 import { ACP_PATH, AcpEndpoint } from './acp-endpoint.js';
 import { tokensFromFile } from './auth/scopes.js';
+import { GithubClient, tokenFromFile as githubTokenFromFile } from './work/github.js';
+import { WorkSource } from './work/source.js';
 
 const MAX_BODY = 1024 * 1024;
 
@@ -501,6 +503,13 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
   const store = deps.store ?? (await openDiagnosisStore(config.databaseUrl, config.dataDir, (message, extra) => log('info', message, extra)));
   const launchStore = new LaunchStore(config.dataDir, config.maxLaunches);
   const runtime = new Runtime(config, store, launchStore);
+  // The work-in-flight panel reads GitHub with one read-only token. Without a token its GitHub sections show no data.
+  const githubToken = config.work.githubTokenFile ? githubTokenFromFile(config.work.githubTokenFile) : config.work.githubToken ? () => config.work.githubToken : null;
+  const work = new WorkSource({
+    config: { owners: config.work.owners, threadsUrl: config.work.threadsUrl, cacheSeconds: config.work.cacheSeconds },
+    github: githubToken ? new GithubClient({ token: githubToken }) : null,
+    serviceGet,
+  });
   const push = new PushService({
     store: store.pushStore(),
     keys: config.push.publicKey && config.push.privateKey ? { publicKey: config.push.publicKey, privateKey: config.push.privateKey, subject: config.push.subject } : undefined,
@@ -767,6 +776,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
             agentResourceUrl: config.agentResourceUrl,
             agentResourceFallbackUrl: config.agentResourceFallbackUrl,
             registryCatalogueUrl: config.registryCatalogueUrl,
+            work,
             query: url.searchParams,
             now: new Date(),
           });
