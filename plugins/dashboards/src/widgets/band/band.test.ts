@@ -14,7 +14,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
 }));
 
 import { BAND_QUERIES, samplesOf } from './data';
-import { gpuModel, gpuQuantity, podGpus } from './gpu';
+import { gpuModel, gpuQuantity, gpuQueueTrack, podGpus } from './gpu';
 import { bandOrder, nodeLines } from './lines';
 import { ipv4Capacity, nodeIpCapacity, podsModel } from './pods';
 import {
@@ -220,6 +220,13 @@ describe('gpu', () => {
     expect(m.nodes).toHaveLength(1);
     expect(m).toMatchObject({ total: 2, held: 1, queued: 1 });
     expect(m.nodes[0].holders).toEqual([{ pod: 'a', namespace: 'work', count: 1 }]);
+    expect(gpuQueueTrack(m, '#fff')).toEqual({ fraction: 0.5, colour: '#fff', label: '1 pod waits for a GPU' });
+  });
+  it('gives no queue track without a queue, and a full one when the queue is larger than the GPUs', () => {
+    const base = { nodes: [], total: 2, held: 0 };
+    expect(gpuQueueTrack({ ...base, queued: 0 }, '#fff')).toBeUndefined();
+    expect(gpuQueueTrack({ ...base, queued: 5 }, '#fff')?.fraction).toBe(1);
+    expect(gpuQueueTrack({ ...base, total: 0, queued: 1 }, '#fff')?.fraction).toBe(1);
   });
 });
 

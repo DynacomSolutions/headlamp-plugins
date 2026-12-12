@@ -19,7 +19,7 @@ import { LegendSwatch } from '../sunburst/LegendSwatch';
 import { NodeColours, NodeRing, useNodeColours } from '../sunburst/NodeRing';
 import { inOrder } from '../sunburst/pairModel';
 import { BandData } from './data';
-import { gpuSunburst } from './gpu';
+import { gpuQueueTrack, gpuSunburst } from './gpu';
 import { bandOrder, Line, NodeLines, nodeLines, Seg } from './lines';
 import {
   formatRate,
@@ -46,6 +46,8 @@ interface RingSpec {
   data?: SunburstData;
   format: (v: number) => string;
   extra?: string;
+  /** The thin outer track, for example the GPU queue. */
+  track?: { fraction: number; colour: string; label: string };
   /** The text of an empty ring: no data yet, or none of this kind. */
   empty: string;
 }
@@ -306,6 +308,7 @@ export function BandView({
           data: data.gpu && data.gpu.nodes.length > 0 ? gpuSunburst(data.gpu, nodeKey) : undefined,
           format: v => `${Math.round(v)}`,
           extra: data.gpu ? `${data.gpu.queued} queued` : undefined,
+          track: data.gpu ? gpuQueueTrack(data.gpu, PENDING) : undefined,
           empty: data.gpu ? 'No GPUs' : 'No data',
         });
       }
@@ -367,6 +370,7 @@ export function BandView({
         arcIcon={iconForArc}
         labelStyle={focused ? 'icons' : 'text'}
         centreExtra={spec.extra}
+        outerTrack={spec.track}
       />
     ) : (
       <Box

@@ -111,3 +111,17 @@ export function gpuSunburst(model: GpuModel, nodeKey: (name: string) => string):
   }));
   return { capacity: model.total, categories: nodes.flatMap(n => n.categories), nodes };
 }
+
+/**
+ * The outer queue track of the GPU ring: the pods that wait for a GPU, as a part of all GPUs. One
+ * queued pod on a 3-GPU cluster fills a third of the circle. No queue gives no track.
+ */
+export function gpuQueueTrack(
+  model: GpuModel,
+  colour: string
+): { fraction: number; colour: string; label: string } | undefined {
+  if (model.queued <= 0) return undefined;
+  const fraction = model.total > 0 ? Math.min(1, model.queued / model.total) : 1;
+  const label = `${model.queued} ${model.queued === 1 ? 'pod waits' : 'pods wait'} for a GPU`;
+  return { fraction, colour, label };
+}

@@ -215,6 +215,11 @@ export interface NodeRingProps {
    * the first line to go when the hole is small.
    */
   centreExtra?: string;
+  /**
+   * A thin track outside the ring, for example the queued GPU work. `fraction` is the part of the
+   * full circle (0 to 1, clamped). The track starts at the top and runs clockwise.
+   */
+  outerTrack?: { fraction: number; colour: string; label: string };
 }
 
 export function NodeRing({
@@ -238,6 +243,7 @@ export function NodeRing({
   ringLabels = false,
   customTooltip = false,
   centreExtra,
+  outerTrack,
 }: NodeRingProps): JSX.Element {
   const theme = useTheme();
   const instanceId = React.useRef(++patternCounter).current;
@@ -575,6 +581,15 @@ export function NodeRing({
           </text>
         ))}
       </g>
+      {outerTrack && outerTrack.fraction > 0 && (
+        <path
+          data-outer-track
+          d={arcPath(RADIUS + 1, VIEW / 2, 0, Math.min(1, outerTrack.fraction) * Math.PI * 2)}
+          fill={outerTrack.colour}
+        >
+          <title>{outerTrack.label}</title>
+        </path>
+      )}
       {onClear && (
         <CentreTapTarget
           r={RADIUS * CENTRE - 1.5}
