@@ -869,6 +869,34 @@ It is sized for 6 columns and 8 rows (`w` 6, `h` 8). Options: `first` and `secon
   never overlaps the Memory heading. An older agent sends none, and then no caption shows.
 - Without per-node data from the agent, the widget draws two category-first charts, each with its own legend.
 
+#### Band layout (`layout: "band"`)
+
+An opt-in layout for a full-width band, for example 12 columns and 8 rows on the Operations Overview. Set
+`layout` to `band` and, if needed, `rings` to a list from `cpu`, `memory`, `storage` and `gpu` (default: all
+four). Without `layout` the widget draws exactly as before.
+
+- Left: the colour key (Kubernetes, System, Free, Pending, Read, Write) and one row for each node. A row has
+  the node name, a short sub line (cores and memory) and five thin lines with the value right aligned: CPU,
+  memory, disk, pods and temperature. The disk line has two thin lines under it for read and write. The pods
+  line has a thin line under it for pod IPs, when the node has an IPv4 pod CIDR. An amber triangle before a
+  node name shows an IO stall of 10 % or more. A figure with no data shows "No data", never 0.
+- Right: one sunburst for each ring. CPU and memory come from the agent panel, as in the pair. The storage ring
+  shows the distinct filesystems of each node (one per node and device, so bind mounts count once, and the
+  volumes of one APFS container count once as `/dev/diskN`). Read-only APFS containers, pseudo filesystems
+  (`tmpfs`, `overlay`, `squashfs`, `nsfs`, `ramfs`, `devtmpfs`, `autofs`, `fuse.*`, `nfs.*`, `cifs`) and
+  size 0 are left out. Blue is Kubernetes data (kubelet, Rancher, local-path), amber is the system. The
+  centre shows used, total and the total read and write rate. The disk rates leave out `loop`, `ram`, `zram`,
+  `dm-`, `md`, `zd`, `sr` and `nbd` devices. The GPU ring shows GPUs held against GPUs on each node, with the
+  holder pods as arcs and the number of queued pods (Pending, no node) in the centre.
+- Data: the panel from the agent, the metrics service (`node_filesystem_*`, `node_disk_*`,
+  `node_pressure_io_stalled_seconds_total`, `node_hwmon_temp_celsius`) and the Kubernetes API (nodes and
+  pods, through the same proxy as the other widgets). Each part loads on its own. A part that fails keeps its
+  last value, and the footer names it.
+- Pods count against `status.allocatable.pods`. A Pending pod with a node counts on that node. A Pending pod
+  with no node is counted apart, in the footer. Pod IP capacity is `2^(32-prefix) - 3` for each IPv4 pod CIDR,
+  and host-network pods do not use an IP.
+- The focus view draws only the rings, as large as the box allows. `ring=` names one of them.
+
 ### The sunburst component
 
 `src/widgets/sunburst/SunburstChart.tsx` is a reusable two-level sunburst: the inner ring has one arc per
