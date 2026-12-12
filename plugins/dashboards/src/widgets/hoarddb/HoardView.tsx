@@ -216,7 +216,15 @@ function EngineTile(props: {
         flexDirection: 'column',
         alignItems: 'center',
         gap: vertical ? '2px' : '3px',
-        ...(vertical ? { justifyContent: 'center', height: '100%', boxSizing: 'border-box' } : {}),
+        ...(vertical
+          ? {
+              justifyContent: 'center',
+              height: '100%',
+              boxSizing: 'border-box',
+              minHeight: 0,
+              overflow: 'hidden',
+            }
+          : {}),
         minWidth: 0,
         p: vertical ? '3px 2px' : '6px 2px',
         borderRadius: '8px',
@@ -224,7 +232,7 @@ function EngineTile(props: {
         '&:hover': { bgcolor: tk.hover },
       }}
     >
-      <EngineRing engine={engine} source={source} maxSize={vertical ? 56 : undefined} />
+      <EngineRing engine={engine} source={source} maxSize={vertical ? 48 : undefined} />
       <Box
         data-engine-label
         sx={{
@@ -329,8 +337,10 @@ export function HoardView(props: {
             gridTemplateColumns: vertical ? '1fr' : 'repeat(auto-fill, minmax(68px, 1fr))',
             gap: '4px',
             // A vertical box spreads its tiles over the whole height, in rows of equal height.
+            // `minmax(0, 1fr)` lets a row go below the tile's content height, so six engines
+            // fit a 1 x 15 kiosk box without a scrollbar.
             alignContent: vertical ? 'stretch' : 'start',
-            ...(vertical ? { gridAutoRows: '1fr', height: '100%' } : {}),
+            ...(vertical ? { gridAutoRows: 'minmax(0, 1fr)', height: '100%' } : {}),
             minWidth: 0,
           }}
         >
