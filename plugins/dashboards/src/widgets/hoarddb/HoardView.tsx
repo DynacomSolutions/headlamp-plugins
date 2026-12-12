@@ -215,7 +215,8 @@ function EngineTile(props: {
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        gap: vertical ? '1px' : '3px',
+        gap: vertical ? '2px' : '3px',
+        ...(vertical ? { justifyContent: 'center', height: '100%', boxSizing: 'border-box' } : {}),
         minWidth: 0,
         p: vertical ? '3px 2px' : '6px 2px',
         borderRadius: '8px',
@@ -223,7 +224,7 @@ function EngineTile(props: {
         '&:hover': { bgcolor: tk.hover },
       }}
     >
-      <EngineRing engine={engine} source={source} maxSize={vertical ? 46 : undefined} />
+      <EngineRing engine={engine} source={source} maxSize={vertical ? 56 : undefined} />
       <Box
         data-engine-label
         sx={{
@@ -327,7 +328,9 @@ export function HoardView(props: {
             display: 'grid',
             gridTemplateColumns: vertical ? '1fr' : 'repeat(auto-fill, minmax(68px, 1fr))',
             gap: '4px',
-            alignContent: 'start',
+            // A vertical box spreads its tiles over the whole height, in rows of equal height.
+            alignContent: vertical ? 'stretch' : 'start',
+            ...(vertical ? { gridAutoRows: '1fr', height: '100%' } : {}),
             minWidth: 0,
           }}
         >

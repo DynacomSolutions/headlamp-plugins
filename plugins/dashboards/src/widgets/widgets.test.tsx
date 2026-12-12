@@ -85,13 +85,13 @@ describe('note widget', () => {
     const { container } = render(
       <MemoryRouter initialEntries={['/dashboards/ops?kiosk=1']}>
         <LinkContext.Provider value={{ base: '', dashboard: 'ops', tabs: ['hoarddb'] }}>
-        <NoteView
-          config={{
-            markdown:
-              '# Title\n\n**bold** <script>x</script> [ok](/dashboards/ops/hoarddb) [page](/c/main/nodes) [web](https://example.com) [bad](javascript:alert(1))',
-            align: 'left',
-          }}
-        />
+          <NoteView
+            config={{
+              markdown:
+                '# Title\n\n**bold** <script>x</script> [ok](/dashboards/ops/hoarddb) [page](/c/main/nodes) [web](https://example.com) [bad](javascript:alert(1))',
+              align: 'left',
+            }}
+          />
         </LinkContext.Provider>
       </MemoryRouter>
     );

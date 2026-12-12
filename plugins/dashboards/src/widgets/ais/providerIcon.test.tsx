@@ -244,9 +244,9 @@ describe('logos in the AIS widget', () => {
     expect((pool as Element).querySelector('[data-provider-icon]')).toBeNull();
     expect(c.querySelectorAll('[data-group-kind="pool"] [data-provider-icon]')).toHaveLength(0);
     expect(
-      c.querySelector('[data-pool-provider="pool:pool-one:anthropic"] [data-provider-icon]')?.getAttribute(
-        'data-provider-icon'
-      )
+      c
+        .querySelector('[data-pool-provider="pool:pool-one:anthropic"] [data-provider-icon]')
+        ?.getAttribute('data-provider-icon')
     ).toBe('claude');
     expect(
       c.querySelectorAll('[data-group-kind="provider"] [data-provider-icon]').length

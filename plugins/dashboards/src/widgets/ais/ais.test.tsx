@@ -18,6 +18,7 @@ import { LinkContext } from '../../links';
 import { parsePanel } from '../panels/model';
 import {
   AisView,
+  compactKeyName,
   COUNTDOWN_WIDTH,
   focusTiles,
   isStacked,
@@ -889,10 +890,11 @@ describe('reset countdown', () => {
     withReset('Anthropic / blue', 'Weekly', 0.4, iso(-HOUR)),
     lim('Anthropic / blue', '5-hour', 0.2),
   ];
-  const draw = () =>
+  const draw = (compact = false) =>
     render(
       wrap(
         <AisView
+          compact={compact}
           model={joinAis({
             limits: parsePanel({
               version: 1,
@@ -910,6 +912,32 @@ describe('reset countdown', () => {
         />
       )
     ).container;
+  it('keeps every countdown and percentage in the compact box, with no gap inside a countdown', () => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const plain = draw(true);
+    const reference = draw(false);
+    const count = (c: Element, sel: string) => c.querySelectorAll(sel).length;
+    expect(count(plain, '[data-countdown]')).toBeGreaterThan(0);
+    expect(count(plain, '[data-countdown]')).toBe(count(reference, '[data-countdown]'));
+    expect(count(plain, '[data-percent]')).toBe(count(reference, '[data-percent]'));
+    const text = Array.from(plain.querySelectorAll('[data-countdown-text]')).map(
+      e => e.textContent
+    );
+    expect(text).toContain('5h12m');
+    expect(text).toContain('3d4h');
+    for (const t of text) expect(t).not.toMatch(/\s/);
+  });
+
+  it('shortens only the names of the compact key', () => {
+    vi.useFakeTimers({ now: NOW, toFake: ['Date', 'setInterval', 'clearInterval'] });
+    expect(compactKeyName('Weekly (Fable)')).toBe('Fable wk');
+    expect(compactKeyName('Weekly (Third-party)')).toBe('3rd-party wk');
+    expect(compactKeyName('5-hour')).toBe('5-hour');
+    const item = draw(true).querySelector('[data-legend-item="Weekly (Fable)"]');
+    expect(item?.getAttribute('title')).toBe('Weekly (Fable)');
+    expect(item?.textContent).toBe('Fable wk');
+  });
+
   const texts = (row: Element): Record<string, string> =>
     Object.fromEntries(
       Array.from(row.querySelectorAll('[data-countdown]')).map(e => [

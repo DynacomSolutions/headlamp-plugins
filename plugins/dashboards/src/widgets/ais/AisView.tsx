@@ -66,11 +66,25 @@ export const LINE_HEIGHT = 24;
 export const PROVIDER_LINE_HEIGHT = 36;
 export const POOL_LINE_HEIGHT = 42;
 const GROUP_HEIGHT = 27;
-/** The compact box (2 columns by 10 rows): a narrow name column, no countdown column, lower lines. */
-const COMPACT_NAME = 96;
+/**
+ * The compact box (2 columns by 10 rows, about 290 by 430 px): a narrower name column, a lower line
+ * and 11 px text in every lane. A lane is 12 px high, so a line is as high as its windows need.
+ * No countdown and no percentage is dropped: the columns only get narrower.
+ */
+const COMPACT_NAME = 150;
 const COMPACT_LINE = 22;
-const COMPACT_PROVIDER_LINE = 28;
-const COMPACT_POOL_LINE = 32;
+const COMPACT_PROVIDER_LINE = 34;
+const COMPACT_INDENT = 6;
+const COMPACT_POOL_LINE = 44;
+const COMPACT_FONT = 11;
+const COMPACT_LANE = 11;
+const COMPACT_COUNTDOWN_WIDTH = 46;
+const COMPACT_PERCENT_WIDTH = 32;
+/** The short name of a window in the compact key; the full name stays in the tooltip. */
+export const compactKeyName = (name: string): string => {
+  const m = /^Weekly \((.+)\)$/.exec(name);
+  return m ? `${m[1].replace(/^Third-party$/, '3rd-party')} wk` : name;
+};
 /** The most px of one bar, and of one lane (the bar and its countdown text) in a line. */
 const BAR_MAX = 6;
 const LANE_MAX = 12;
@@ -192,7 +206,7 @@ function Legend(props: {
         display: 'flex',
         flexWrap: props.oneLine ? 'nowrap' : 'wrap',
         overflow: props.oneLine ? 'hidden' : undefined,
-        gap: props.oneLine ? '0 12px' : props.tight ? '0 10px' : '2px 20px',
+        gap: props.oneLine ? '0 12px' : props.tight ? '0 8px' : '2px 20px',
         alignItems: 'center',
         fontSize: props.oneLine ? 12 : props.tight ? 11 : 12.5,
         color: tk.fg2,
@@ -206,12 +220,18 @@ function Legend(props: {
             key={name}
             role="listitem"
             data-legend-item={name}
-            sx={{ display: 'inline-flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap' }}
+            title={props.tight ? name : undefined}
+            sx={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: props.tight ? '3px' : '5px',
+              whiteSpace: 'nowrap',
+            }}
           >
             <Box
               data-swatch={c?.colour}
               sx={{
-                width: props.tight ? 12 : 18,
+                width: props.tight ? 10 : 18,
                 height: 6,
                 borderRadius: '3px',
                 flex: 'none',
@@ -219,7 +239,7 @@ function Legend(props: {
                 opacity: c?.opacity,
               }}
             />
-            {name}
+            {props.tight ? compactKeyName(name) : name}
           </Box>
         );
       })}
@@ -383,7 +403,7 @@ function IdentityLine(props: {
   indent?: 0 | 1 | 2;
   /** The focus view: text of at least 12 px, a flexible name column. */
   focused?: boolean;
-  /** The compact box: see `COMPACT_NAME`. The countdowns stay in the tooltip. */
+  /** The compact box: see `COMPACT_NAME`. */
   compact?: boolean;
 }): JSX.Element {
   const {
@@ -400,9 +420,17 @@ function IdentityLine(props: {
     focused = false,
     compact = false,
   } = props;
-  const countdownWidth = focused ? FOCUS_COUNTDOWN_WIDTH : compact ? 0 : COUNTDOWN_WIDTH;
-  const percentWidth = focused ? FOCUS_PERCENT_WIDTH : PERCENT_WIDTH;
-  const laneFont = focused ? FOCUS_FONT : LANE_FONT;
+  const countdownWidth = focused
+    ? FOCUS_COUNTDOWN_WIDTH
+    : compact
+    ? COMPACT_COUNTDOWN_WIDTH
+    : COUNTDOWN_WIDTH;
+  const percentWidth = focused
+    ? FOCUS_PERCENT_WIDTH
+    : compact
+    ? COMPACT_PERCENT_WIDTH
+    : PERCENT_WIDTH;
+  const laneFont = focused ? FOCUS_FONT : compact ? COMPACT_FONT : LANE_FONT;
   const tk = useTokens();
   const isJoint = pool !== undefined || poolProvider !== undefined;
   const joint = pool?.joint ?? poolProvider?.provider.joint;
@@ -418,7 +446,11 @@ function IdentityLine(props: {
     ? PROVIDER_LINE_HEIGHT
     : LINE_HEIGHT;
   // The focus view grows a line so that every lane has room for 12 px text.
-  const height = focused ? Math.max(baseHeight, windows.length * FOCUS_LANE + 6) : baseHeight;
+  const height = focused
+    ? Math.max(baseHeight, windows.length * FOCUS_LANE + 6)
+    : compact
+    ? Math.max(baseHeight, windows.length * COMPACT_LANE + 2)
+    : baseHeight;
   const indentLevel = indent ?? (poolProvider ? 1 : 0);
   const laneTrack = tk.mode === 'dark' ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.07)';
   const login = identity.login;
@@ -435,13 +467,15 @@ function IdentityLine(props: {
   // countdown and its percentage.
   const lane = focused
     ? FOCUS_LANE
+    : compact
+    ? COMPACT_LANE
     : Math.max(1, Math.min(LANE_MAX, Math.floor(height / Math.max(1, windows.length))));
   const barHeight = Math.max(1, Math.min(isJoint ? 5 : BAR_MAX, lane - 2));
   const name = (
     <Box
       component="span"
       sx={{
-        fontSize: pool ? 14 : 13,
+        fontSize: pool ? 14 : compact ? 12 : 13,
         fontWeight: isJoint ? 600 : undefined,
         color: notAllowed ? tk.mut : undefined,
       }}
@@ -474,7 +508,7 @@ function IdentityLine(props: {
           gridTemplateColumns: `${
             focused ? 'minmax(60px, 34%)' : `${compact ? COMPACT_NAME : nameColumn(wide)}px`
           } minmax(${TRACK_MIN + countdownWidth + percentWidth}px, 1fr)`,
-          columnGap: compact ? '6px' : '10px',
+          columnGap: compact ? '4px' : '10px',
           alignItems: 'center',
           height,
           flex: 'none',
@@ -500,8 +534,8 @@ function IdentityLine(props: {
                   display: 'flex',
                   flexDirection: 'column',
                   justifyContent: 'center',
-                  ml: `${MEMBER_INDENT * indentLevel}px`,
-                  pl: indentLevel === 1 ? '8px' : '10px',
+                  ml: `${(compact ? COMPACT_INDENT : MEMBER_INDENT) * indentLevel}px`,
+                  pl: compact ? '5px' : indentLevel === 1 ? '8px' : '10px',
                   borderLeft: `2px solid ${tk.line2}`,
                 }
               : {}),
@@ -586,9 +620,10 @@ function IdentityLine(props: {
               sx={{
                 display: 'block',
                 pl: '21px',
-                fontSize: focused ? FOCUS_FONT : 11.5,
+                fontSize: focused ? FOCUS_FONT : compact ? COMPACT_FONT : 11.5,
                 color: tk.mut,
-                whiteSpace: 'nowrap',
+                // The compact name column is narrow: the note wraps instead of a cut.
+                whiteSpace: compact ? 'normal' : 'nowrap',
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
               }}
@@ -627,7 +662,11 @@ function IdentityLine(props: {
               );
               const c = colours.get(laneName);
               const f = clamp(limit?.fraction ?? 0);
-              const text = limit ? formatCountdown(limit.resetsAt, now) : '';
+              const text = limit
+                ? compact
+                  ? formatCountdown(limit.resetsAt, now).replace(' ', '')
+                  : formatCountdown(limit.resetsAt, now)
+                : '';
               const past = text === COUNTDOWN_PAST;
               return (
                 <Box
@@ -666,7 +705,7 @@ function IdentityLine(props: {
                       />
                     )}
                   </Box>
-                  {!compact && (
+                  {
                     <Box
                       data-countdown={text === '' ? undefined : laneName}
                       data-countdown-past={past ? '' : undefined}
@@ -688,7 +727,7 @@ function IdentityLine(props: {
                     >
                       {text !== '' && <span data-countdown-text>{text}</span>}
                     </Box>
-                  )}
+                  }
                   <Box
                     data-percent={limit ? laneName : undefined}
                     data-status={limit?.status}
@@ -958,7 +997,7 @@ export function AisView(props: {
       sx={{
         display: 'flex',
         flexDirection: 'column',
-        gap: focused ? 0.5 : 1,
+        gap: focused || compact ? 0.5 : 1,
         minWidth: 0,
         height: '100%',
         minHeight: 0,

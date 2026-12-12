@@ -595,21 +595,24 @@ describe('UsagePair', () => {
       ['landscape cpu ring', 480, 320, 0],
       ['landscape memory ring', 480, 320, 1],
       ['tall both rings', 300, 600, undefined],
-    ] as const)('has no key chips and no text on any arc in the focus view: %s', (_n, w, h, only) => {
-      sized(w, h);
-      const { container } = render(
-        wrap(<UsagePair first={cpu} second={mem} kiosk focused focusOnly={only} />)
-      );
-      expect(container.querySelector('[data-legend-key]')).toBeNull();
-      expect(container.querySelector('[data-legend-chip]')).toBeNull();
-      // The only text in a ring is the centre: no arc has a name drawn on it.
-      const texts = Array.from(container.querySelectorAll('svg text'));
-      expect(texts.every(t => t.closest('[data-sunburst-centre]') !== null)).toBe(true);
-      expect(container.querySelector('text[data-node-label]')).toBeNull();
-      expect(container.querySelector('[data-ring-label]')).toBeNull();
-      // Icons stay: a node and a category arc each have theirs.
-      expect(container.querySelector('[data-node-icon]')).not.toBeNull();
-    });
+    ] as const)(
+      'has no key chips and no text on any arc in the focus view: %s',
+      (_n, w, h, only) => {
+        sized(w, h);
+        const { container } = render(
+          wrap(<UsagePair first={cpu} second={mem} kiosk focused focusOnly={only} />)
+        );
+        expect(container.querySelector('[data-legend-key]')).toBeNull();
+        expect(container.querySelector('[data-legend-chip]')).toBeNull();
+        // The only text in a ring is the centre: no arc has a name drawn on it.
+        const texts = Array.from(container.querySelectorAll('svg text'));
+        expect(texts.every(t => t.closest('[data-sunburst-centre]') !== null)).toBe(true);
+        expect(container.querySelector('text[data-node-label]')).toBeNull();
+        expect(container.querySelector('[data-ring-label]')).toBeNull();
+        // Icons stay: a node and a category arc each have theirs.
+        expect(container.querySelector('[data-node-icon]')).not.toBeNull();
+      }
+    );
 
     it('keeps the key and the arc names in the normal view', () => {
       sized(900, 500);

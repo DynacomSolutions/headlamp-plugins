@@ -167,7 +167,7 @@ describe('network flow widget', () => {
     cleanup();
     const fit = renderIt(props({ config: { ...DEFAULT_NET_FLOW, fit: true } }));
     await waitFor(() => expect(fit.container.querySelectorAll('[data-flow-pair]').length).toBe(3));
-    expect(fit.container.querySelector('[data-flow-graph] svg')?.getAttribute('height')).toBe('66');
+    expect(fit.container.querySelector('[data-flow-graph] svg')?.getAttribute('height')).toBe('64');
   });
 
   it('lists every node with its shares and shows no data as a dash', async () => {

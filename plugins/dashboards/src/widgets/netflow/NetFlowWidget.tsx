@@ -231,7 +231,9 @@ function NetFlowWidget({
         dense={config.fit}
       />
       <WidgetFooter status={view.status} footer={footer} wrap>
-        <span data-flow-summary>{summaryText(view, config.critAbove)}</span>
+        <span data-flow-summary title={summaryText(view, config.critAbove)}>
+          {summaryText(view, config.critAbove, config.fit)}
+        </span>
       </WidgetFooter>
     </Box>
   );

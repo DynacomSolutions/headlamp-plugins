@@ -104,11 +104,7 @@ export function idleUnassignedCount(agents: PanelModel | null | undefined): numb
  * - A null pool is a direct login only for the route `pin` or a feed with no route. The route `pool`
  *   with a null pool is "Pool not reported". Neither pool nor identity: not placed.
  */
-function placeFields(
-  pool: string | null,
-  identity: string | null,
-  route: string
-): AgentPlacement {
+function placeFields(pool: string | null, identity: string | null, route: string): AgentPlacement {
   // A null pool is a direct login only for the route `pin`, or for a legacy feed with no route. A row
   // with the route `pool` and no pool name is a pool agent whose pool is not known.
   const direct = identity !== null && route !== 'pool';
