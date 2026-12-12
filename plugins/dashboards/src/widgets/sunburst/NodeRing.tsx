@@ -210,6 +210,11 @@ export interface NodeRingProps {
   ringLabels?: boolean;
   /** The ring draws no `<title>` of its own, because the parent shows a tooltip. */
   customTooltip?: boolean;
+  /**
+   * An extra small line under the centre text when nothing is shown, for example `R 12 MB/s`. It is
+   * the first line to go when the hole is small.
+   */
+  centreExtra?: string;
 }
 
 export function NodeRing({
@@ -232,6 +237,7 @@ export function NodeRing({
   pathSeparator,
   ringLabels = false,
   customTooltip = false,
+  centreExtra,
 }: NodeRingProps): JSX.Element {
   const theme = useTheme();
   const instanceId = React.useRef(++patternCounter).current;
@@ -363,8 +369,10 @@ export function NodeRing({
       { id: 'label', text: centreLabel, base: 9.5, weight: 400, canSplit: true, rank: 1 },
       { id: 'sub', text: centreSub, base: 8, weight: 400, canSplit: true, rank: 2 },
     ];
-    // Show the lines in reading order: label, value, sub.
-    const order = ['label', 'value', 'sub'];
+    if (centreExtra && !shownArc)
+      items.push({ id: 'extra', text: centreExtra, base: 8, weight: 400, canSplit: true, rank: 3 });
+    // Show the lines in reading order: label, value, sub, extra.
+    const order = ['label', 'value', 'sub', 'extra'];
     const sorted = items.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
     const hole = RADIUS * CENTRE;
     const minFont = MIN_TEXT_PX / pxPerUnit;
@@ -373,7 +381,7 @@ export function NodeRing({
     if (lines.length > 0 || minFont <= 5) return lines;
     return fitHole(sorted, { hole, minFont: Math.min(minFont, 5), measure });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [centreLabel, centreValue, centreSub, pxPerUnit, family, fontsLoaded]);
+  }, [centreLabel, centreValue, centreSub, centreExtra, pxPerUnit, family, fontsLoaded]);
 
   return (
     <svg

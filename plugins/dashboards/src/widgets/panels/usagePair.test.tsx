@@ -595,21 +595,24 @@ describe('UsagePair', () => {
       ['landscape cpu ring', 480, 320, 0],
       ['landscape memory ring', 480, 320, 1],
       ['tall both rings', 300, 600, undefined],
-    ] as const)('has no key chips and no text on any arc in the focus view: %s', (_n, w, h, only) => {
-      sized(w, h);
-      const { container } = render(
-        wrap(<UsagePair first={cpu} second={mem} kiosk focused focusOnly={only} />)
-      );
-      expect(container.querySelector('[data-legend-key]')).toBeNull();
-      expect(container.querySelector('[data-legend-chip]')).toBeNull();
-      // The only text in a ring is the centre: no arc has a name drawn on it.
-      const texts = Array.from(container.querySelectorAll('svg text'));
-      expect(texts.every(t => t.closest('[data-sunburst-centre]') !== null)).toBe(true);
-      expect(container.querySelector('text[data-node-label]')).toBeNull();
-      expect(container.querySelector('[data-ring-label]')).toBeNull();
-      // Icons stay: a node and a category arc each have theirs.
-      expect(container.querySelector('[data-node-icon]')).not.toBeNull();
-    });
+    ] as const)(
+      'has no key chips and no text on any arc in the focus view: %s',
+      (_n, w, h, only) => {
+        sized(w, h);
+        const { container } = render(
+          wrap(<UsagePair first={cpu} second={mem} kiosk focused focusOnly={only} />)
+        );
+        expect(container.querySelector('[data-legend-key]')).toBeNull();
+        expect(container.querySelector('[data-legend-chip]')).toBeNull();
+        // The only text in a ring is the centre: no arc has a name drawn on it.
+        const texts = Array.from(container.querySelectorAll('svg text'));
+        expect(texts.every(t => t.closest('[data-sunburst-centre]') !== null)).toBe(true);
+        expect(container.querySelector('text[data-node-label]')).toBeNull();
+        expect(container.querySelector('[data-ring-label]')).toBeNull();
+        // Icons stay: a node and a category arc each have theirs.
+        expect(container.querySelector('[data-node-icon]')).not.toBeNull();
+      }
+    );
 
     it('keeps the key and the arc names in the normal view', () => {
       sized(900, 500);
@@ -808,6 +811,48 @@ describe('agent usage pair widget', () => {
     const line = container.querySelector('[data-legend-node="node:a"]')!;
     expect(line.textContent).toContain('50.00 / 100 cores');
     expect(line.textContent).toContain('50.0 / 100 GiB');
+  });
+
+  it('draws the band only when the config asks for it, and says "No data" for the missing parts', async () => {
+    const original = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(private cb: ResizeObserverCallback) {}
+      observe() {
+        this.cb(
+          [{ contentRect: { width: 1440, height: 320 } } as unknown as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const config = {
+        ...usagePairWidget.defaultConfig,
+        layout: 'band' as const,
+        rings: ['cpu', 'memory', 'storage', 'gpu'],
+      };
+      const { container } = render(wrap(<Component {...props()} config={config} />));
+      await flush();
+      await act(async () => {
+        resolvePanel(RAW());
+      });
+      await flush();
+      await flush();
+      expect(container.querySelector('[data-layout="band"]')).not.toBeNull();
+      expect(container.querySelector('[data-usage-legend]')).toBeNull();
+      expect(container.querySelectorAll('svg[data-ring]')).toHaveLength(2);
+      expect(container.querySelector('[data-band-empty="storage"]')?.textContent).toContain(
+        'No data'
+      );
+      expect(container.querySelector('[data-band-empty="gpu"]')?.textContent).toContain('No data');
+      const row = container.querySelector('[data-band-node="node-a"]')!;
+      expect(row.textContent).toContain('50%');
+      expect(row.textContent).toContain('No data');
+      expect(container.querySelector('[data-band-foot]')?.textContent).toContain('Not loaded');
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
   });
 
   it('draws only the rings, with no node table, when focused', async () => {
