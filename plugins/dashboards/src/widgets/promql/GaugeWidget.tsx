@@ -48,7 +48,12 @@ const GAUGE_GLYPH = 0.62;
 const GAUGE_GLYPH_BOLD = 0.7;
 
 /** The largest font size (up to `base`) that keeps `text` inside `maxWidth` viewBox units. */
-export function fitGaugeText(text: string, base: number, maxWidth: number, bold = false): number {
+export function fitGaugeText(
+  text: string,
+  base: number,
+  maxWidth: number,
+  bold = false
+): number {
   const chars = Math.max(1, text.length);
   const glyph = bold ? GAUGE_GLYPH_BOLD : GAUGE_GLYPH;
   return Math.min(base, Math.max(5, maxWidth / (chars * glyph)));

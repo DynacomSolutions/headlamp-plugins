@@ -198,13 +198,7 @@ const summaryPanel = (summary: string, status = 'ok', rows: unknown[] = []) =>
 describe('agentCount, all cluster nodes', () => {
   it('uses the total that the console states, not the rows (the console caps and the sunburst drops idle pods)', () => {
     const p = summaryPanel('31 agents running (sessions with a request in 10 minutes)', 'ok', [
-      {
-        label: 'claude',
-        detail: 'x',
-        value: '1m',
-        status: 'ok',
-        identitySource: 'gateway-session',
-      },
+      { label: 'claude', detail: 'x', value: '1m', status: 'ok', identitySource: 'gateway-session' },
     ]);
     expect(statedTotal(p)).toBe(31);
     expect(agentCount(p)).toBe(31);

@@ -60,13 +60,7 @@ export interface IssuesPanels {
 const RANK: Record<PanelStatus, number> = { crit: 3, warn: 2, unknown: 1, ok: 0 };
 const worse = (a: PanelStatus, b: PanelStatus): PanelStatus => (RANK[b] > RANK[a] ? b : a);
 const STATE_RANK: Record<IssueState, number> = { firing: 0, pending: 1, open: 2, resolved: 3 };
-const AGENT_RANK: Record<AgentState, number> = {
-  working: 4,
-  diagnosed: 3,
-  failed: 2,
-  skipped: 1,
-  none: 0,
-};
+const AGENT_RANK: Record<AgentState, number> = { working: 4, diagnosed: 3, failed: 2, skipped: 1, none: 0 };
 
 interface AlertRec {
   name: string;
@@ -99,11 +93,7 @@ const time = (v: string | undefined): number => {
 };
 
 const asAgent = (v: string | undefined): AgentState | undefined =>
-  v === 'working' || v === 'diagnosed' || v === 'failed' || v === 'skipped'
-    ? v
-    : v === ''
-    ? 'none'
-    : undefined;
+  v === 'working' || v === 'diagnosed' || v === 'failed' || v === 'skipped' ? v : v === '' ? 'none' : undefined;
 
 /** The incident id from a link such as `/c/{cluster}/incidents/abc`. */
 const idFromLink = (link: string | undefined): string => {

@@ -154,3 +154,4 @@ describe('the focus view of a sunburst on a landscape screen', () => {
     expect(container.querySelector('[data-legend-group]')).not.toBeNull();
   });
 });
+

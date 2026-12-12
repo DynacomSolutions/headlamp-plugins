@@ -375,8 +375,7 @@ export function joinAis(panels: AisPanels): AisModel {
   }
 
   // The pool members. Prefer the multi-provider `pools` panel when present, else fall back to `claude-swap`.
-  const poolPanel =
-    panels.pools !== undefined && panels.pools !== null ? panels.pools : panels.swap;
+  const poolPanel = panels.pools !== undefined && panels.pools !== null ? panels.pools : panels.swap;
   const fromPools = panels.pools !== undefined && panels.pools !== null;
   const poolBuckets: PoolBucket[] = [];
   const poolByName = new Map<string, PoolBucket>();
@@ -504,10 +503,7 @@ export function joinAis(panels: AisPanels): AisModel {
     const poolServing = servingRecords.filter(r => canon(r.pool) === canon(pool));
     const providers: AisPoolProvider[] = bucket.providers.map(prov => {
       const matched = poolServing.filter(r => {
-        if (
-          r.providerId !== undefined &&
-          bucket.providers.some(p => p.providerId === r.providerId)
-        ) {
+        if (r.providerId !== undefined && bucket.providers.some(p => p.providerId === r.providerId)) {
           return r.providerId === prov.providerId;
         }
         return prov.members.some(e => canon(e.draft.name) === canon(r.identity));

@@ -516,10 +516,7 @@ describe('gateway apps', () => {
   });
   it('treats a row without group as its own app', () => {
     const apps = gatewayApps(
-      panel('gateway-usage', [
-        row('beta', 'Codex, 7 days', '1M'),
-        row('alpha', 'Claude, 7 days', '2M'),
-      ])
+      panel('gateway-usage', [row('beta', 'Codex, 7 days', '1M'), row('alpha', 'Claude, 7 days', '2M')])
     );
     expect(apps.map(a => a.label)).toEqual(['alpha', 'beta']);
     expect(apps.every(a => a.keys.length === 1)).toBe(true);

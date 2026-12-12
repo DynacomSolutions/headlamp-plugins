@@ -362,18 +362,8 @@ describe('multi-provider pools panel', () => {
     const poolA = m.groups.find(g => g.key === 'pool:pool-a');
     const poolB = m.groups.find(g => g.key === 'pool:pool-b');
     const anthropic = m.groups.find(g => g.key === 'provider:anthropic');
-    expect(poolA?.members[0]).toMatchObject({
-      name: 'shared',
-      pool: 'pool-a',
-      active: true,
-      allowed: true,
-    });
-    expect(poolB?.members[0]).toMatchObject({
-      name: 'shared',
-      pool: 'pool-b',
-      active: false,
-      allowed: false,
-    });
+    expect(poolA?.members[0]).toMatchObject({ name: 'shared', pool: 'pool-a', active: true, allowed: true });
+    expect(poolB?.members[0]).toMatchObject({ name: 'shared', pool: 'pool-b', active: false, allowed: false });
     // `shared` is excluded from standalone Anthropic group; `solo` stays there.
     expect(anthropic?.members.map(x => x.name)).toEqual(['solo']);
     expect(m.identityCount).toBe(2);
@@ -414,20 +404,8 @@ describe('multi-provider pools panel', () => {
           title: 'Agents',
           columns,
           rows: [
-            {
-              pool: 'team',
-              identity: 'alpha',
-              tool: 'claude',
-              identitySource: 'gateway-ledger',
-              age: '1m',
-            },
-            {
-              pool: 'team',
-              identity: 'beta',
-              tool: '',
-              identitySource: 'gateway-ledger',
-              age: '2m',
-            },
+            { pool: 'team', identity: 'alpha', tool: 'claude', identitySource: 'gateway-ledger', age: '1m' },
+            { pool: 'team', identity: 'beta', tool: '', identitySource: 'gateway-ledger', age: '2m' },
           ],
         },
       ],
@@ -448,13 +426,7 @@ describe('multi-provider pools panel', () => {
 
   it('falls back to legacy claude-swap with a single Claude provider entry', () => {
     const swap = panel('claude-swap', [
-      {
-        label: 'legacy / red',
-        detail: 'Active, weekly',
-        value: '50%',
-        fraction: 0.5,
-        status: 'ok',
-      },
+      { label: 'legacy / red', detail: 'Active, weekly', value: '50%', fraction: 0.5, status: 'ok' },
     ]);
     const pool = joinAis({ pools: null, swap }).groups[0];
     expect(pool.providers).toHaveLength(1);

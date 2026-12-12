@@ -15,7 +15,7 @@ import type { IconArc } from '../../icons/arcIcons';
 import { InlineIcon } from '../../icons/InlineIcon';
 import { inkOn } from '../ais/contrast';
 import { useElementSize } from '../promql/useElementSize';
-import { centreAction, CentreTapTarget } from './centreTap';
+import { centreAction,CentreTapTarget } from './centreTap';
 import {
   arcPath,
   ArcShape,
@@ -312,13 +312,14 @@ function CategorySunburstChart({
                 ).toFixed(3)})`}
                 style={{
                   pointerEvents: 'none',
-                  opacity:
-                    shown !== null && shown !== id && a.categoryKey !== shownArc?.categoryKey
-                      ? 0.35
-                      : 1,
+                  opacity: shown !== null && shown !== id && a.categoryKey !== shownArc?.categoryKey ? 0.35 : 1,
                 }}
               >
-                <ArcIcon icon={icon} size={fit.icon} color={inkOn(baseColour(a.categoryKey))} />
+                <ArcIcon
+                  icon={icon}
+                  size={fit.icon}
+                  color={inkOn(baseColour(a.categoryKey))}
+                />
               </g>
             );
           })}
