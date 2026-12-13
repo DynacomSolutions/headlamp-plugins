@@ -1,7 +1,6 @@
 /*
- * The work in flight widget (`work.inflight`): agent threads that wait or failed, pull requests
- * that are green but not merged or failing, and board rows blocked on the owner, each section
- * oldest first. It reads one panel (`work-in-flight`) of an agent source and draws plain text.
+ * The work in flight widget (`work.inflight`): agent threads of all nodes, failed first, then
+ * waiting, then running. It reads one panel (`work-in-flight`) of an agent source and draws plain text.
  * The panel is fetched like the other panel widgets do, never sooner than its `refreshSeconds`.
  */
 import Alert from '@mui/material/Alert';
@@ -60,7 +59,7 @@ export function WorkWidget({
       )}
       {!none && (
         <Box sx={{ flex: '1 1 0', minHeight: 0, minWidth: 0 }}>
-          <WorkView model={model} fit={kiosk || !!focused} focused={focused} />
+          <WorkView model={model} fit={!!kiosk && !focused} focused={focused} />
         </Box>
       )}
     </Box>
@@ -101,7 +100,7 @@ export const workWidget: WidgetDefinition<WorkConfig> = {
   type: 'work.inflight',
   title: 'Work in flight',
   description:
-    'Agent threads that wait or failed, pull requests that are green but not merged or failing, and board rows blocked on you. Oldest first.',
+    'Agent threads of all nodes: failed first, then waiting, then running, the longest first.',
   icon: 'mdi:progress-clock',
   category: 'Monitoring',
   defaultSize: { w: 3, h: 15 },
