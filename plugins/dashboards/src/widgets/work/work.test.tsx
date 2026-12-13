@@ -13,7 +13,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
 }));
 
 import { parsePanel } from '../panels/model';
-import { formatAge, joinWork, rowBudget } from './join';
+import { formatAge, joinWork, visibleRows } from './join';
 import { WorkView } from './WorkView';
 
 afterEach(cleanup);
@@ -24,40 +24,27 @@ const MIN = 60_000;
 const H = 60 * MIN;
 const D = 24 * H;
 
-const head = (section: string, counts: string, state = 'ok') => ({
-  label: section,
-  detail: '',
-  value: '',
-  status: 'ok',
-  meta: { kind: 'section', section, state, counts },
-});
-const item = (section: string, label: string, detail: string, since: string, status = 'warn', value = '') => ({
+const item = (label: string, node: string, detail: string, since: string, status = 'warn') => ({
   label,
   detail,
-  value,
+  value: '',
   status,
-  meta: { kind: 'item', section, state: 'x', since },
+  meta: { kind: 'item', state: 'x', node, since },
 });
 
 const panel = (rows: unknown[], stats: unknown[] = []) =>
-  parsePanel({ version: 1, id: 'work-in-flight', title: 'Work in flight', status: 'warn', summary: 'T3, GitHub and TASKS.md; oldest first', stats, rows });
+  parsePanel({ version: 1, id: 'work-in-flight', title: 'Work in flight', status: 'warn', summary: 'Agent threads', stats, rows });
 
 const FULL = panel(
   [
-    head('threads', '21|10|1'),
-    item('threads', 'Glasshaven browser design', 'failed', ago(10 * H), 'crit'),
-    item('threads', 'Resume stalled board', 'waiting on 2 background tasks', ago(97 * MIN)),
-    head('prs', '126|41|20'),
-    item('prs', 'app #872', 'green, not merged', ago(32 * D)),
-    item('prs', 'app #947', 'CI failing', ago(24 * D), 'crit'),
-    head('boards', '245|64'),
-    item('boards', 'tap', 'lab devices, runner group, +170', '', 'warn', '172'),
+    item('Design review', 'node-a', 'failed', ago(10 * H), 'crit'),
+    item('Resume stalled board', 'node-b', 'waiting on 2 background tasks', ago(97 * MIN)),
+    item('Build plugin', 'node-a', '', ago(30 * MIN), 'ok'),
   ],
   [
-    { label: 'Waiting', value: '10', status: 'warn' },
+    { label: 'Running', value: '1', status: 'ok' },
+    { label: 'Waiting', value: '1', status: 'warn' },
     { label: 'Failed', value: '1', status: 'crit' },
-    { label: 'Green PRs', value: '41', status: 'warn' },
-    { label: 'On you', value: '245', status: 'warn' },
   ]
 );
 
@@ -80,77 +67,55 @@ describe('formatAge', () => {
 });
 
 describe('joinWork', () => {
-  it('builds the three sections with counts, ages and the board count', () => {
+  it('keeps the order of the agent and adds node, reason and age', () => {
     const m = joinWork(FULL, NOW);
-    expect(m.sections.map(s => s.counts)).toEqual([
-      '21 running · 10 waiting · 1 failed',
-      '126 open · 41 green · 20 failing',
-      '245 in 64 boards',
+    expect(m.items.map(i => [i.title, i.node, i.reason, i.age])).toEqual([
+      ['Design review', 'node-a', 'failed', '10 h'],
+      ['Resume stalled board', 'node-b', 'waiting on 2 background tasks', '97 min'],
+      ['Build plugin', 'node-a', '', '30 min'],
     ]);
-    expect(m.sections[0]!.items.map(i => [i.label, i.right])).toEqual([
-      ['Glasshaven browser design', '10 h'],
-      ['Resume stalled board', '97 min'],
-    ]);
-    expect(m.sections[1]!.items.map(i => i.right)).toEqual(['32 d', '24 d']);
-    expect(m.sections[2]!.items[0]!.right).toBe('172');
-    expect(m.stats.map(s => s.value)).toEqual(['10', '1', '41', '245']);
+    expect(m.stats.map(s => s.value)).toEqual(['1', '1', '1']);
   });
 
-  it('shows No data for a section whose source failed, never 0', () => {
-    const m = joinWork(panel([head('threads', '||', 'nodata'), head('prs', '3|1|0'), head('boards', '||', 'nodata')]), NOW);
-    expect(m.sections.map(s => s.counts)).toEqual(['No data', '3 open · 1 green · 0 failing', 'No data']);
-    expect(m.sections[0]!.ok).toBe(false);
-    expect(m.sections[0]!.items).toEqual([]);
-  });
-
-  it('treats a missing header and a missing panel as no data', () => {
-    expect(joinWork(panel([]), NOW).sections.every(s => s.counts === 'No data')).toBe(true);
-    expect(joinWork(null, NOW).sections.every(s => !s.ok)).toBe(true);
-  });
-
-  it('keeps the order the agent sent (oldest first)', () => {
-    const m = joinWork(FULL, NOW);
-    expect(m.sections[1]!.items.map(i => i.label)).toEqual(['app #872', 'app #947']);
+  it('keeps the No data tiles and has no rows for a missing panel', () => {
+    const m = joinWork(panel([], [{ label: 'Running', value: 'No data', status: 'unknown' }]), NOW);
+    expect(m.stats[0]!.value).toBe('No data');
+    expect(m.items).toEqual([]);
+    expect(joinWork(null, NOW).items).toEqual([]);
   });
 });
 
-describe('rowBudget', () => {
-  it('gives every section with items one row, then the rest round by round', () => {
-    expect(rowBudget([5, 1, 9], 3 * 28 + 6 * 42)).toEqual([3, 1, 2]);
-    expect(rowBudget([5, 0, 9], 3 * 28 + 4 * 42)).toEqual([2, 0, 2]);
+describe('visibleRows', () => {
+  it('shows every row when they fit', () => {
+    expect(visibleRows(3, 3 * 42)).toBe(3);
+    expect(visibleRows(0, 0)).toBe(0);
   });
-  it('shows every row when they fit, and none when only headers fit', () => {
-    expect(rowBudget([1, 2, 1], 10_000)).toEqual([1, 2, 1]);
-    expect(rowBudget([4, 4, 4], 3 * 28)).toEqual([0, 0, 0]);
+  it('keeps room for the +N more line when rows are cut', () => {
+    expect(visibleRows(20, 10 * 42)).toBe(9);
+    expect(visibleRows(5, 10)).toBe(0);
   });
 });
 
 describe('WorkView', () => {
-  const view = (fit: boolean) =>
+  const view = (fit: boolean, model = joinWork(FULL, NOW)) =>
     render(
       <ThemeProvider theme={createTheme({ palette: { mode: 'dark' } })}>
-        <WorkView model={joinWork(FULL, NOW)} fit={fit} />
+        <WorkView model={model} fit={fit} />
       </ThemeProvider>
     );
 
   it('draws plain text only: no link, no new window', () => {
     const { container } = view(false);
     expect(container.querySelectorAll('a, [href], [target]')).toHaveLength(0);
-    expect(container.querySelectorAll('[data-work-section]')).toHaveLength(3);
-    expect(container.querySelectorAll('[data-work-item]')).toHaveLength(5);
-    expect(container.textContent).toContain('21 running · 10 waiting · 1 failed');
-    expect(container.textContent).toContain('waiting on 2 background tasks');
+    expect(container.querySelectorAll('[data-work-item]')).toHaveLength(3);
+    expect(container.textContent).toContain('node-b · waiting on 2 background tasks');
+    expect(container.querySelector('[data-work-more]')).toBeNull();
   });
 
-  it('draws No data in a section and its tile text', () => {
-    const m = joinWork(panel([head('threads', '||', 'nodata'), head('prs', '3|1|0'), head('boards', '1|1'), item('boards', 'tap', 'x', '', 'warn', '1')], [{ label: 'Waiting', value: 'No data', status: 'unknown' }]), NOW);
-    const { container } = render(
-      <ThemeProvider theme={createTheme({ palette: { mode: 'dark' } })}>
-        <WorkView model={m} fit={false} />
-      </ThemeProvider>
-    );
-    expect(container.querySelector('[data-work-section="threads"]')!.textContent).toContain('No data');
-    expect(container.querySelector('[data-work-section="threads"]')!.textContent).not.toMatch(/\b0\b/);
+  it('draws No data in the tiles', () => {
+    const m = joinWork(panel([], [{ label: 'Running', value: 'No data', status: 'unknown' }]), NOW);
+    const { container } = view(false, m);
     expect(container.textContent).toContain('No data');
+    expect(container.querySelectorAll('[data-work-item]')).toHaveLength(0);
   });
 });
