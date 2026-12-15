@@ -13,6 +13,8 @@ export interface SunburstChild {
   value: number;
   /** An optional note for the tooltip of the arc, for example where the data came from. */
   detail?: string;
+  /** The arcs below this one. A chart draws three levels, and a zoom shows the deeper ones. */
+  children?: SunburstChild[];
 }
 
 export interface SunburstCategory {

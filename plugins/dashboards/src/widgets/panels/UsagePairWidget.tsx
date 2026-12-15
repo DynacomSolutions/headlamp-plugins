@@ -58,6 +58,8 @@ function UsagePairWidgetView({
   focusRound,
   openFocus,
   cache,
+  focus,
+  setFocus,
 }: WidgetProps<UsagePairConfig>): JSX.Element {
   const sourceId = sourceOf(config);
   const { source, pending } = useSourceLookup(sourceId);
@@ -129,6 +131,8 @@ function UsagePairWidgetView({
             focused={focused}
             focusRing={focusRing}
             fillRound={focusRound}
+            focus={focus}
+            setFocus={setFocus}
           />
         </Box>
       )}

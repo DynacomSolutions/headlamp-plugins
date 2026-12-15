@@ -29,6 +29,7 @@ import {
   sumRates,
   SYSTEM_KEY,
 } from './storage';
+import { fromFocus, pathForArc, toFocus, validPath, zoomData, zoomNames } from './zoom';
 
 export const BAND_RINGS = ['cpu', 'memory', 'storage', 'gpu'] as const;
 export type BandRingId = (typeof BAND_RINGS)[number];
@@ -137,19 +138,53 @@ function LineCell({ line, colours }: { line?: Line; colours: NodeColours }): JSX
           </>,
           4
         )}
-        {(line.extra ?? []).map(e => (
-          <Box key={e.kind} data-band-extra={e.kind} sx={{ mt: '1px' }}>
-            {bar(
-              <Box
-                sx={{
-                  flex: `${Math.min(e.value, e.total)} 1 0`,
-                  bgcolor: EXTRA_COLOUR[e.kind],
-                }}
-              />,
-              2
-            )}
+        {line.extra && line.extra.length > 0 && (
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: `repeat(${line.extra.length}, minmax(0, 1fr))`,
+              columnGap: '6px',
+              mt: '3px',
+            }}
+          >
+            {line.extra.map(e => (
+              <Box key={e.kind} data-band-extra={e.kind} sx={{ minWidth: 0 }}>
+                <Box
+                  component="span"
+                  sx={{
+                    display: 'block',
+                    fontSize: 11,
+                    lineHeight: '13px',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  <Box component="span" sx={{ color: EXTRA_COLOUR[e.kind], fontWeight: 600 }}>
+                    {e.label}
+                  </Box>{' '}
+                  {e.text}
+                </Box>
+                {bar(
+                  <>
+                    <Box
+                      sx={{
+                        flex: `${Math.min(e.value, e.total)} 1 0`,
+                        minWidth: e.value > 0 ? '2px' : 0,
+                        bgcolor: EXTRA_COLOUR[e.kind],
+                      }}
+                    />
+                    <Box
+                      sx={{ flex: `${Math.max(0, e.total - e.value)} 1 0`, backgroundImage: hatch }}
+                    />
+                  </>,
+                  3
+                )}
+              </Box>
+            ))}
           </Box>
-        ))}
+        )}
       </Box>
     </Tooltip>
   );
@@ -237,6 +272,13 @@ export interface BandViewProps {
   focused?: boolean;
   focusRing?: string;
   fillRound?: boolean;
+  /**
+   * The zoom of the rings, in the focus path of the dashboard: `[ringId, ...path]` (see `zoom.ts`).
+   * A tap on an arc with arcs below it zooms in and `setFocus` pushes the path, so Back goes up.
+   * Without `setFocus` the zoom is kept in this view.
+   */
+  focus?: string[];
+  setFocus?: (segments: string[] | null) => void;
 }
 
 const GAP = 6;
@@ -262,6 +304,8 @@ export function BandView({
   focused = false,
   focusRing,
   fillRound = false,
+  focus,
+  setFocus,
 }: BandViewProps): JSX.Element {
   const box = useElementSize<HTMLDivElement>();
   const [active, setActive] = React.useState<string | null>(null);
@@ -324,8 +368,34 @@ export function BandView({
     () => specs.map(s => (s.data ? inOrder(s.data, order) : undefined)),
     [specs, order]
   );
-  const colours = useNodeColours(ordered.map(d => d?.nodes ?? []));
+  const [localFocus, setLocalFocus] = React.useState<string[] | null>(null);
+  const zoomFocus = setFocus ? focus : localFocus ?? undefined;
+  const zoomKey = (zoomFocus ?? []).join('\u0001');
+  // What each ring draws: the whole ring, or the arc that the zoom path names as its root.
+  const zoomed = React.useMemo(
+    () =>
+      specs.map((s, i) => {
+        const root = ordered[i];
+        if (!root) return { root, path: [] as string[], data: root };
+        const path = validPath(root, fromFocus(zoomFocus, s.id));
+        return { root, path, data: path.length > 0 ? zoomData(root, path) : root };
+      }),
+    // `zoomKey` stands for `zoomFocus`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [specs, ordered, zoomKey]
+  );
+  const colours = useNodeColours([
+    ...ordered.map(d => d?.nodes ?? []),
+    ...zoomed.map(z => (z.path.length > 0 ? z.data?.nodes ?? [] : [])),
+  ]);
   const select = (id: string) => setPicked(p => (p === id ? null : id));
+  const goTo = (ring: string, path: string[]) => {
+    setPicked(null);
+    setActive(null);
+    const segments = toFocus(ring, path);
+    if (setFocus) setFocus(segments);
+    else setLocalFocus(segments);
+  };
   const lines = React.useMemo(
     () =>
       nodeLines(
@@ -349,11 +419,19 @@ export function BandView({
       ? specs.findIndex(s => s.id === focusRing || s.title.toLowerCase() === focusRing)
       : -1;
   const visible = specs
-    .map((s, i) => ({ s, d: ordered[i] }))
+    .map((s, i) => ({ s, d: ordered[i], z: zoomed[i] }))
     .filter((_, i) => only < 0 || i === only);
 
-  const ringBox = (spec: RingSpec, data: SunburstData | undefined, size: number): JSX.Element =>
-    data && size > 0 ? (
+  const ringBox = (
+    spec: RingSpec,
+    root: SunburstData | undefined,
+    zoom: { path: string[]; data?: SunburstData } | undefined,
+    size: number
+  ): JSX.Element => {
+    const data = zoom?.data ?? root;
+    const path = zoom?.path ?? [];
+    const names = root ? zoomNames(root, path) : [];
+    return data && root && size > 0 ? (
       <NodeRing
         key={spec.id}
         data={data}
@@ -363,9 +441,20 @@ export function BandView({
         kiosk={kiosk || focused}
         shown={shown}
         onActive={setActive}
-        onPick={select}
+        onPick={id => {
+          // An arc with arcs below it zooms in. Any other arc only highlights.
+          const next = pathForArc(root, path, id);
+          if (next) goTo(spec.id, next);
+          else select(id);
+        }}
         hasPick={picked !== null}
         onClear={() => setPicked(null)}
+        level={
+          path.length > 0
+            ? { name: names[names.length - 1], trail: [spec.title, ...names].join(' › ') }
+            : undefined
+        }
+        onUp={path.length > 0 ? () => goTo(spec.id, path.slice(0, -1)) : undefined}
         size={size}
         arcIcon={iconForArc}
         labelStyle={focused ? 'icons' : 'text'}
@@ -391,6 +480,7 @@ export function BandView({
         {spec.empty}
       </Box>
     );
+  };
 
   if (focused) {
     const side = fillRound
@@ -412,7 +502,7 @@ export function BandView({
           justifyContent: 'center',
         }}
       >
-        {visible.map(v => ringBox(v.s, v.d, side))}
+        {visible.map(v => ringBox(v.s, v.d, v.z, side))}
       </Box>
     );
   }
@@ -548,7 +638,7 @@ export function BandView({
           justifyContent: 'space-around',
         }}
       >
-        {visible.map(v => ringBox(v.s, v.d, ringSide))}
+        {visible.map(v => ringBox(v.s, v.d, v.z, ringSide))}
       </Box>
     </Box>
   );
