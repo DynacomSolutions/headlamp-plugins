@@ -395,10 +395,11 @@ export function BandView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [specs, ordered, zoomKey]
   );
-  const colours = useNodeColours([
-    ...ordered.map(d => d?.nodes ?? []),
-    ...zoomed.map(z => (z.path.length > 0 ? z.data?.nodes ?? [] : [])),
-  ]);
+  // The unzoomed rings fix the colours. A zoomed ring only adds colours for its new arcs.
+  const colours = useNodeColours(
+    ordered.map(d => d?.nodes ?? []),
+    zoomed.map(z => (z.path.length > 0 ? z.data?.nodes ?? [] : []))
+  );
   const select = (id: string) => setPicked(p => (p === id ? null : id));
   const goTo = (ring: string, path: string[]) => {
     setPicked(null);
