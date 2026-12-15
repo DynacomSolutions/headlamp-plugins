@@ -138,19 +138,53 @@ function LineCell({ line, colours }: { line?: Line; colours: NodeColours }): JSX
           </>,
           4
         )}
-        {(line.extra ?? []).map(e => (
-          <Box key={e.kind} data-band-extra={e.kind} sx={{ mt: '1px' }}>
-            {bar(
-              <Box
-                sx={{
-                  flex: `${Math.min(e.value, e.total)} 1 0`,
-                  bgcolor: EXTRA_COLOUR[e.kind],
-                }}
-              />,
-              2
-            )}
+        {line.extra && line.extra.length > 0 && (
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: `repeat(${line.extra.length}, minmax(0, 1fr))`,
+              columnGap: '6px',
+              mt: '3px',
+            }}
+          >
+            {line.extra.map(e => (
+              <Box key={e.kind} data-band-extra={e.kind} sx={{ minWidth: 0 }}>
+                <Box
+                  component="span"
+                  sx={{
+                    display: 'block',
+                    fontSize: 11,
+                    lineHeight: '13px',
+                    whiteSpace: 'nowrap',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                >
+                  <Box component="span" sx={{ color: EXTRA_COLOUR[e.kind], fontWeight: 600 }}>
+                    {e.label}
+                  </Box>{' '}
+                  {e.text}
+                </Box>
+                {bar(
+                  <>
+                    <Box
+                      sx={{
+                        flex: `${Math.min(e.value, e.total)} 1 0`,
+                        minWidth: e.value > 0 ? '2px' : 0,
+                        bgcolor: EXTRA_COLOUR[e.kind],
+                      }}
+                    />
+                    <Box
+                      sx={{ flex: `${Math.max(0, e.total - e.value)} 1 0`, backgroundImage: hatch }}
+                    />
+                  </>,
+                  3
+                )}
+              </Box>
+            ))}
           </Box>
-        ))}
+        )}
       </Box>
     </Tooltip>
   );
