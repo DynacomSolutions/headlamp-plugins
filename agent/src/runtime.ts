@@ -23,6 +23,18 @@ export async function serviceGet(url: string, options: { maxBytes?: number } = {
   return JSON.parse(text);
 }
 
+/** Like `serviceGet` (GET only, `*.svc` only, no redirect) but for a file: gives the media type and the bytes. */
+export async function serviceGetBytes(url: string, options: { maxBytes?: number } = {}): Promise<{ type: string; body: Buffer }> {
+  const parsed = new URL(url);
+  if (!/^https?:$/.test(parsed.protocol)) throw new Error('Only http and https service URLs are allowed');
+  if (!/\.svc(\.cluster\.local)?$/.test(parsed.hostname)) throw new Error(`${parsed.hostname} is not an in-cluster Service name (*.svc)`);
+  const res = await fetch(parsed, { method: 'GET', signal: AbortSignal.timeout(15_000), redirect: 'error' });
+  if (!res.ok) throw new Error(`${parsed.hostname} answered ${res.status}`);
+  const body = Buffer.from(await res.arrayBuffer());
+  if (body.length > (options.maxBytes ?? MAX_BODY)) throw new Error('Service response too large');
+  return { type: res.headers.get('content-type') ?? '', body };
+}
+
 function diagnosesProvider(store: DiagnosisStore): ProviderDefinition {
   const brief = z.object({ id: z.string(), alert: z.string(), severity: z.string(), status: z.string(), createdAt: z.string(), likelyCause: z.string(), confidence: z.string(), resolved: z.boolean(), resolvedAt: z.string(), labels: z.record(z.string(), z.string()) });
   return defineProvider({
