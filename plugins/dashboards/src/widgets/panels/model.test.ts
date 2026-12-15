@@ -329,3 +329,45 @@ describe('parseMeta', () => {
     });
   });
 });
+
+describe('ring depth', () => {
+  it('keeps the arcs below the children, so a band ring can zoom as deep as the data goes', () => {
+    const deep = {
+      version: 1,
+      status: 'ok',
+      rings: [
+        {
+          id: 'cpu',
+          label: 'CPU',
+          unit: 'cores',
+          capacity: 4,
+          used: 2,
+          segments: [],
+          nodes: [
+            {
+              key: 'n',
+              label: 'n',
+              capacity: 4,
+              used: 2,
+              segments: [
+                {
+                  key: 'c',
+                  label: 'c',
+                  value: 2,
+                  children: [
+                    { key: 'a', label: 'a', value: 2, children: [{ key: 'p', label: 'p', value: 2 }] },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const ring = parsePanel(deep).rings[0];
+    const data = ringToSunburst(ring, { groupBy: 'node' });
+    expect(data.nodes?.[0].categories[0].children?.[0].children).toEqual([
+      { key: 'p', label: 'p', value: 2 },
+    ]);
+  });
+});
