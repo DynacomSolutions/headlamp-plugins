@@ -16,10 +16,17 @@ export interface ThreadRec {
   since: string;
   /** The node that reported the thread. */
   node: string;
+  /** The T3 project of the thread and its title. Empty when the node does not tell. */
+  projectId: string;
+  projectTitle: string;
+  /** The thread that started this one as a delegated child. Empty for a top-level thread. */
+  parentThreadId: string;
 }
 
 /** One row of the panel. */
 export interface WorkRow {
+  /** The panel row icon: a path under `/api/widgets/` that the agent serves (see `iconPath`). */
+  icon?: { src: string; alt: string };
   label: string;
   detail: string;
   value: string;
@@ -61,13 +68,46 @@ export function mergeSources(sources: Array<ThreadRec[] | null>): ThreadRec[] | 
   return ok.length === 0 ? null : ok.flat();
 }
 
-const rowOf = (t: ThreadRec): WorkRow => ({
-  label: t.title || t.id,
-  detail: t.reason,
-  value: '',
-  status: t.state === 'failed' ? 'crit' : t.state === 'waiting' ? 'warn' : 'ok',
-  meta: { kind: 'item', state: t.state, node: t.node, since: t.since },
-});
+/** The URL-safe form that an icon path and the icon route accept for a node name or a project id. */
+export const SAFE_SEGMENT = /^[A-Za-z0-9._~-]+$/;
+
+const ICON_PREFIX = 'icons/work/';
+
+/** The icon path of a project on a node: `icons/work/<node>/<projectId>.svg`, or `undefined` when a part is not URL-safe. */
+export function iconPath(node: string, projectId: string): string | undefined {
+  if (!SAFE_SEGMENT.test(node) || !SAFE_SEGMENT.test(projectId) || node === '.' || node === '..' || projectId === '.' || projectId === '..') return undefined;
+  return `${ICON_PREFIX}${node}/${projectId}.svg`;
+}
+
+/** The node and the project id of an icon path made by `iconPath`, or `null` for any other path. */
+export function parseIconPath(path: string): { node: string; projectId: string } | null {
+  if (!path.startsWith(ICON_PREFIX) || !path.endsWith('.svg')) return null;
+  const parts = path.slice(ICON_PREFIX.length, -'.svg'.length).split('/');
+  if (parts.length !== 2) return null;
+  const [node, projectId] = parts as [string, string];
+  return iconPath(node, projectId) === path ? { node, projectId } : null;
+}
+
+const rowOf = (t: ThreadRec): WorkRow => {
+  const icon = iconPath(t.node, t.projectId);
+  return {
+    ...(icon ? { icon: { src: icon, alt: t.projectTitle || t.projectId } } : {}),
+    label: t.title || t.id,
+    detail: t.reason,
+    value: '',
+    status: t.state === 'failed' ? 'crit' : t.state === 'waiting' ? 'warn' : 'ok',
+    meta: {
+      kind: 'item',
+      state: t.state,
+      node: t.node,
+      since: t.since,
+      threadId: t.id,
+      projectId: t.projectId,
+      projectTitle: t.projectTitle,
+      parentId: t.parentThreadId,
+    },
+  };
+};
 
 /** The three tiles and all rows. No source gives "No data" and never 0. */
 export function workBody(input: WorkInput): WorkBody {

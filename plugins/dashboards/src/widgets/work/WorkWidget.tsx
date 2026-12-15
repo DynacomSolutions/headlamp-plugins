@@ -1,6 +1,7 @@
 /*
- * The work in flight widget (`work.inflight`): agent threads of all nodes, failed first, then
- * waiting, then running. It reads one panel (`work-in-flight`) of an agent source and draws plain text.
+ * The work in flight widget (`work.inflight`): agent threads of all nodes as a tree of projects,
+ * threads and delegated children. It reads one panel (`work-in-flight`) of an agent source and
+ * draws plain text; the project icons load through the same source (see `RowIcon.tsx`).
  * The panel is fetched like the other panel widgets do, never sooner than its `refreshSeconds`.
  */
 import Alert from '@mui/material/Alert';
@@ -59,7 +60,7 @@ export function WorkWidget({
       )}
       {!none && (
         <Box sx={{ flex: '1 1 0', minHeight: 0, minWidth: 0 }}>
-          <WorkView model={model} fit={!!kiosk && !focused} focused={focused} />
+          <WorkView model={model} fit={!!kiosk && !focused} focused={focused} source={source} />
         </Box>
       )}
     </Box>
@@ -100,7 +101,7 @@ export const workWidget: WidgetDefinition<WorkConfig> = {
   type: 'work.inflight',
   title: 'Work in flight',
   description:
-    'Agent threads of all nodes: failed first, then waiting, then running, the longest first.',
+    'Agent threads of all nodes as a tree: projects with their icons, their threads (failed first, then waiting, then running) and delegated children under their parent.',
   icon: 'mdi:progress-clock',
   category: 'Monitoring',
   defaultSize: { w: 3, h: 15 },
