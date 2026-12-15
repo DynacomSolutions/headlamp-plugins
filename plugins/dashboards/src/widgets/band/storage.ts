@@ -251,5 +251,14 @@ export function formatSi(value: number): string {
 }
 
 /** A rate in SI units, for example `12.4 MB/s`. A missing rate is `No data`, never 0. */
+/** A short rate for a narrow cell, for example "405M" or "2.4G". The tooltip has the full rate. */
+export function formatRateShort(v: number | undefined): string {
+  if (v === undefined || !Number.isFinite(v) || v < 0) return 'No data';
+  const full = formatSi(v).replace(/ ?B$/, '');
+  const [num, unit = ''] = full.split(' ');
+  const n = Number(num);
+  return `${n >= 10 ? Math.round(n) : n.toFixed(1).replace(/\.0$/, '')}${unit}`;
+}
+
 export const formatRate = (v: number | undefined): string =>
   v === undefined ? 'No data' : `${formatSi(v)}/s`;

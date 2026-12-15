@@ -191,7 +191,18 @@ function LineCell({ line, colours }: { line?: Line; colours: NodeColours }): JSX
 }
 
 const COLUMNS = ['CPU', 'Memory', 'Disk', 'Pods', 'Temp'] as const;
-const GRID = 'minmax(104px, 1.4fr) repeat(5, minmax(0, 1fr))';
+/**
+ * Name, CPU, Memory, Disk, Pods, Temp. Disk and Pods are wider, because they carry the
+ * labelled read, write and pod IP lines.
+ */
+const GRID = [
+  'minmax(104px, 1.4fr)',
+  'minmax(0, 0.8fr)',
+  'minmax(0, 0.8fr)',
+  'minmax(0, 1.6fr)',
+  'minmax(0, 1.2fr)',
+  'minmax(0, 0.8fr)',
+].join(' ');
 
 function NodeRow({ n, colours }: { n: NodeLines; colours: NodeColours }): JSX.Element {
   return (
