@@ -51,12 +51,16 @@ const top = defineTool({
 // namespace is the rollout fallback.
 const DEFAULT_AGENT_STATE_URLS =
   'http://agent-resource.agent-resource.svc/api/state,http://agent-resource.agent-memory.svc/api/state';
-const segmentSchema = z.object({
-  key: z.string(),
-  label: z.string(),
-  value: z.number(),
-  children: z.array(z.object({ key: z.string(), label: z.string(), value: z.number() })).optional(),
-});
+type Segment = { key: string; label: string; value: number; children?: Segment[] };
+/** A segment and, with `deep`, its whole subtree (namespace, workload, pod and so on), so a ring can zoom in level by level. */
+const segmentSchema: z.ZodType<Segment> = z.lazy(() =>
+  z.object({
+    key: z.string(),
+    label: z.string(),
+    value: z.number(),
+    children: z.array(segmentSchema).optional(),
+  }),
+);
 const nodeSchema = z.object({
   key: z.string(),
   label: z.string(),
@@ -76,8 +80,6 @@ const ringSchema = z.object({
   /** CPU ring only: where the used figure comes from and over what time. Absent when unknown or when the nodes differ. */
   source: z.string().optional(),
 });
-
-type Segment = { key: string; label: string; value: number; children?: Segment[] };
 
 type Merged = { key: string; label: string; id: string; repeatable: boolean; value: number; kids: SunNode[][] };
 
@@ -114,23 +116,22 @@ function labelled(items: Merged[]): Map<string, string> {
   return out;
 }
 
-/** The categories of the given trees, merged by key, each with its children. Every category and child keeps its real size. */
-function segmentsOf(lists: SunNode[][], round: (n: number) => number): Segment[] {
-  const segments: Segment[] = [];
-  const cats = [...mergeByKey(lists).values()].filter(c => c.value > 0);
-  const catLabels = labelled(cats);
-  for (const seg of cats) {
-    const kidList = [...mergeByKey(seg.kids).values()].filter(k => k.value > 0);
-    const kidLabels = labelled(kidList);
-    const kids = kidList
-      .sort((a, b) => b.value - a.value)
-      .map(k => ({ key: k.key, label: kidLabels.get(k.key) ?? k.label, value: round(k.value) }));
-    segments.push({ key: seg.key, label: catLabels.get(seg.key) ?? seg.label, value: round(seg.value), ...(kids.length ? { children: kids } : {}) });
-  }
-  return segments.sort((a, b) => b.value - a.value);
+/**
+ * The categories of the given trees, merged by key, biggest first. Every segment keeps its real size.
+ * `levels` is how many levels below the categories to keep: 1 gives category > child, Infinity the whole tree.
+ */
+function segmentsOf(lists: SunNode[][], round: (n: number) => number, levels = 1): Segment[] {
+  const items = [...mergeByKey(lists).values()].filter(c => c.value > 0);
+  const labels = labelled(items);
+  return items
+    .sort((a, b) => b.value - a.value)
+    .map(item => {
+      const kids = levels > 0 ? segmentsOf(item.kids, round, levels - 1) : [];
+      return { key: item.key, label: labels.get(item.key) ?? item.label, value: round(item.value), ...(kids.length ? { children: kids } : {}) };
+    });
 }
 
-function ring(id: 'cpu' | 'memory', trees: NodeTree[]): z.infer<typeof ringSchema> {
+function ring(id: 'cpu' | 'memory', trees: NodeTree[], levels = 1): z.infer<typeof ringSchema> {
   const cores = id === 'cpu';
   const round = (n: number) => (cores ? Math.round(n * 1000) / 1000 : Math.round(n));
   const capacity = trees.reduce((sum, t) => sum + t.capacity, 0);
@@ -138,6 +139,7 @@ function ring(id: 'cpu' | 'memory', trees: NodeTree[]): z.infer<typeof ringSchem
   const segments = segmentsOf(
     trees.map(t => t.root.children),
     round,
+    levels,
   );
   // The same data, split by node first. A node with no capacity and no use has nothing to show.
   const nodes = trees
@@ -146,7 +148,7 @@ function ring(id: 'cpu' | 'memory', trees: NodeTree[]): z.infer<typeof ringSchem
       label: t.root.label,
       capacity: round(t.capacity),
       used: round(t.root.value),
-      segments: segmentsOf([t.root.children], round),
+      segments: segmentsOf([t.root.children], round, levels),
     }))
     .filter(n => n.capacity > 0 || n.used > 0)
     .sort((a, b) => Math.max(b.capacity, b.used) - Math.max(a.capacity, a.used) || a.key.localeCompare(b.key));
@@ -178,9 +180,14 @@ const dashboard = defineTool({
   title: 'Usage dashboard',
   description:
     'CPU and memory rings of the whole cluster, as the usage dashboard shows them: capacity, use, and who uses it (Kubernetes namespaces, agent orchestrators, system), with every child of each.',
-  input: z.object({}),
+  input: z.object({
+    deep: z
+      .boolean()
+      .optional()
+      .describe('Keep the whole tree below each category (namespace, workload, pod), so a chart can zoom in. Default: one level of children.'),
+  }),
   output: z.object({ nodes: z.number(), hostMetrics: z.boolean(), rings: z.array(ringSchema) }),
-  async run(_args, ctx) {
+  async run(args, ctx) {
     // The three reads do not depend on each other, so they run together: the panel waits for the
     // slowest one, not for the sum of them.
     const keys = Object.keys(NODE_QUERIES) as QueryKey[];
@@ -220,6 +227,7 @@ const dashboard = defineTool({
       ring(
         r,
         metrics.map(m => buildNodeTree(m, hosts.get(m.node) ?? null, r, () => '', [], names)),
+        args.deep ? Infinity : 1,
       ),
     );
     const hostMetrics = metrics.length > 0 && metrics.every(m => m.cpuUsed !== null && m.memUsed !== null);

@@ -16,6 +16,7 @@ import { darkIconFilter, useRowIconUrl } from '../panels/RowIcon';
 import type { PanelSource } from '../panels/sources';
 import { StatusMark } from '../panels/StatusMark';
 import { useTokens } from '../panels/tokens';
+import { useElementSize } from '../promql/useElementSize';
 import { arcPath, TAU } from '../sunburst/geometry';
 import { engineStatusWord, type HoardEngine, type HoardModel, nodeStatusWord } from './join';
 
@@ -95,12 +96,40 @@ export const engineTitle = (engine: HoardEngine): string =>
     }),
   ].join('\n');
 
+/** The vertical layout, in px: the grid gap, the tile padding and gap, and the two label lines. */
+export const VERTICAL = {
+  gap: 4,
+  padX: 2,
+  padY: 3,
+  inner: 2,
+  fontSize: 12,
+  lineHeight: 1.2,
+  /** The smallest ring, so the engine icon stays readable. */
+  minRing: 24,
+} as const;
+
+/**
+ * The side of one square ring in the vertical layout. The ring fills the tile: it is the smaller of
+ * the free width and the free height of one tile, after the padding, the gaps and the two label
+ * lines (name and count). A taller or wider box gives a bigger ring. Width and height are equal.
+ */
+export function verticalRingSize(box: { width: number; height: number }, count: number): number {
+  if (count <= 0 || box.width <= 0 || box.height <= 0) return 0;
+  const labels = 2 * VERTICAL.fontSize * VERTICAL.lineHeight;
+  const tileHeight = (box.height - VERTICAL.gap * (count - 1)) / count;
+  const free = tileHeight - 2 * VERTICAL.padY - 2 * VERTICAL.inner - labels;
+  const wide = box.width - 2 * VERTICAL.padX;
+  return Math.max(VERTICAL.minRing, Math.floor(Math.min(wide, free)));
+}
+
 function EngineRing(props: {
   engine: HoardEngine;
   source: PanelSource | undefined;
   maxSize?: number;
+  /** An exact side in px: the ring is then a fixed square. */
+  size?: number;
 }): JSX.Element {
-  const { engine, source, maxSize = 72 } = props;
+  const { engine, source, maxSize = 72, size } = props;
   const tk = useTokens();
   const url = useRowIconUrl(source, engine.icon);
   const sections = sectionsOf(engine);
@@ -110,8 +139,9 @@ function EngineRing(props: {
       data-hoard-ring
       sx={{
         position: 'relative',
-        width: '100%',
-        maxWidth: maxSize,
+        ...(size !== undefined
+          ? { width: size, height: size, flex: 'none' }
+          : { width: '100%', maxWidth: maxSize }),
         aspectRatio: '1 / 1',
         mx: 'auto',
       }}
@@ -200,8 +230,10 @@ function EngineTile(props: {
   link?: string;
   editing: boolean;
   vertical?: boolean;
+  /** The measured side of the ring in the vertical layout. */
+  ringSize?: number;
 }): JSX.Element {
-  const { engine, source, link, editing, vertical } = props;
+  const { engine, source, link, editing, vertical, ringSize } = props;
   const tk = useTokens();
   const count = engine.countText;
   const body = (
@@ -232,22 +264,38 @@ function EngineTile(props: {
         '&:hover': { bgcolor: tk.hover },
       }}
     >
-      <EngineRing engine={engine} source={source} maxSize={vertical ? 48 : undefined} />
+      <EngineRing
+        engine={engine}
+        source={source}
+        maxSize={vertical ? 48 : undefined}
+        size={vertical && ringSize ? ringSize : undefined}
+      />
       <Box
         data-engine-label
         sx={{
-          fontSize: 12,
-          lineHeight: 1.2,
+          fontSize: VERTICAL.fontSize,
+          lineHeight: VERTICAL.lineHeight,
           maxWidth: '100%',
+          minWidth: 0,
           textAlign: 'center',
-          overflowWrap: 'anywhere',
+          ...(vertical
+            ? { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }
+            : { overflowWrap: 'anywhere' }),
         }}
       >
         {engine.name}
       </Box>
       <Box
         data-engine-count
-        sx={{ fontSize: 12, lineHeight: 1.2, color: tk.fg2, fontVariantNumeric: 'tabular-nums' }}
+        sx={{
+          fontSize: VERTICAL.fontSize,
+          lineHeight: VERTICAL.lineHeight,
+          color: tk.fg2,
+          fontVariantNumeric: 'tabular-nums',
+          maxWidth: '100%',
+          minWidth: 0,
+          ...(vertical ? { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } : {}),
+        }}
       >
         {count}
       </Box>
@@ -316,6 +364,9 @@ export function HoardView(props: {
 }): JSX.Element {
   const { model, source, sourceId, editing, vertical } = props;
   const resolveLink = useResolveLink();
+  // The vertical grid fills the free height, so its measured box sizes the rings.
+  const { ref: gridRef, size: box } = useElementSize<HTMLDivElement>();
+  const ringSize = vertical ? verticalRingSize(box, model.engines.length) : 0;
   return (
     <Box
       data-hoard
@@ -331,6 +382,7 @@ export function HoardView(props: {
     >
       <ScrollArea label="Engines">
         <Box
+          ref={gridRef}
           data-hoard-grid
           sx={{
             display: 'grid',
@@ -352,6 +404,7 @@ export function HoardView(props: {
               link={resolveLink(engine.link, { panelId: 'hoarddb', sourceId })}
               editing={editing}
               vertical={vertical}
+              ringSize={ringSize}
             />
           ))}
         </Box>

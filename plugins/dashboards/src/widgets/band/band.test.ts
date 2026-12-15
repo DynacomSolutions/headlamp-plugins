@@ -252,6 +252,24 @@ describe('node lines', () => {
     expect(lines[1].disk).toBeUndefined();
     expect(lines[1].sub).toBe('No data');
   });
+  it('gives the read and write lines a label and a value, not only a bar', () => {
+    const lines = nodeLines(['worker-1'], {
+      storage: {
+        nodes: new Map([
+          ['worker-1', { total: 100e9, used: 40e9, kubernetesUsed: 30e9, systemUsed: 10e9 }],
+        ]),
+        total: 100e9,
+        used: 40e9,
+      },
+      read: new Map([['worker-1', 412e6]]),
+      write: new Map([['worker-1', 1.2e9]]),
+    });
+    const extra = lines[0].disk?.extra ?? [];
+    expect(extra.map(e => e.label)).toEqual(['R', 'W']);
+    expect(extra[0].text).toMatch(/\/s$/);
+    expect(extra[1].text).toMatch(/\/s$/);
+    expect(extra[1].value).toBe(extra[1].total);
+  });
   it('orders nodes by name in natural order', () => {
     const d = (names: string[]) => ({
       capacity: 1,

@@ -20,6 +20,10 @@ export interface Seg {
 
 export interface ExtraLine {
   kind: 'ip' | 'read' | 'write';
+  /** The short name shown before the value, for example "R" or "IP". */
+  label: string;
+  /** The value text shown next to the label, for example "412 MB/s" or "113/253". */
+  text: string;
   value: number;
   total: number;
 }
@@ -92,7 +96,15 @@ function podsLine(n: NodePods | undefined): Line | undefined {
     segs: segs.filter(s => s.value > 0),
     extra:
       n.ipCapacity !== undefined && n.ipCapacity > 0
-        ? [{ kind: 'ip', value: n.ipUsed, total: n.ipCapacity }]
+        ? [
+            {
+              kind: 'ip',
+              label: 'IP',
+              text: `${n.ipUsed}/${n.ipCapacity}`,
+              value: n.ipUsed,
+              total: n.ipCapacity,
+            },
+          ]
         : undefined,
   };
 }
@@ -122,8 +134,22 @@ export function nodeLines(names: string[], input: LineInputs): NodeLines[] {
         ]
       : [];
     const diskExtra: ExtraLine[] = [];
-    if (read !== undefined) diskExtra.push({ kind: 'read', value: read, total: maxIo });
-    if (write !== undefined) diskExtra.push({ kind: 'write', value: write, total: maxIo });
+    if (read !== undefined)
+      diskExtra.push({
+        kind: 'read',
+        label: 'R',
+        text: formatRate(read),
+        value: read,
+        total: maxIo,
+      });
+    if (write !== undefined)
+      diskExtra.push({
+        kind: 'write',
+        label: 'W',
+        text: formatRate(write),
+        value: write,
+        total: maxIo,
+      });
     return {
       name,
       sub: sub || 'No data',

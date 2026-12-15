@@ -173,8 +173,12 @@ every source fails, or none is set, the tiles say "No data", never 0. Settings c
 environment:
 
 - `WORK_THREADS_URL`: comma separated in-cluster URLs (`*.svc`), one for each node. Each answers
-  `{"node": "<node>", "threads": [{"id", "title", "state": "running|waiting|failed|idle", "reason", "since"}]}`.
-  The agent reads all URLs in parallel and tags each thread with its node.
+  `{"node": "<node>", "threads": [{"id", "title", "state": "running|waiting|failed|idle", "reason", "since", "projectId", "projectTitle", "parentThreadId"}]}`.
+  The agent reads all URLs in parallel and tags each thread with its node. Each row also carries the project
+  (`meta.projectId`, `meta.projectTitle`), the thread id (`meta.threadId`), the parent thread (`meta.parentId`, only for a
+  delegated child) and an `icon` of the form `icons/work/<node>/<projectId>.svg`. The agent serves that path at
+  `GET /api/widgets/icons/work/<node>/<projectId>.svg`: it reads `/projects/<projectId>/icon` from the node address (cached for
+  `WORK_CACHE_SECONDS`) and passes SVG or PNG only, else 404. The browser never calls a node.
 - `WORK_CACHE_SECONDS`: how long a result is kept (default and minimum 300 and 60).
 
 Panels never cut their output to a top N. Every panel returns every row, and the

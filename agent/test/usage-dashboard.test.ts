@@ -4,7 +4,7 @@ import { CPU_BUSY_WINDOW, cpuSourceLabel, NODE_QUERIES } from '../../plugins/usa
 import { usageFixture, AGENT_STATE_URL, CORES_PER_NODE, MEMORY_PER_NODE } from './usage-dashboard-fixture.js';
 
 const tool = provider.tools.find(t => t.name === 'usage_dashboard')!;
-type Seg = { key: string; label: string; value: number; children?: Array<{ key: string; label: string; value: number }> };
+type Seg = { key: string; label: string; value: number; children?: Seg[] };
 type Out = {
   nodes: number;
   hostMetrics: boolean;
@@ -20,8 +20,11 @@ type Out = {
   }>;
 };
 
-async function run(ctx = usageFixture().context()): Promise<{ data: Out; summary: string; view?: { rows: unknown[] } }> {
-  const result = await tool.run({}, ctx);
+async function run(
+  ctx = usageFixture().context(),
+  args: { deep?: boolean } = {},
+): Promise<{ data: Out; summary: string; view?: { rows: unknown[] } }> {
+  const result = await tool.run(args, ctx);
   return { data: tool.output.parse(result.data) as Out, summary: result.summary, view: result.view as { rows: unknown[] } };
 }
 
@@ -80,6 +83,29 @@ describe('usage_dashboard tool', () => {
         expect(seg.children?.length ?? 1).toBeGreaterThan(0);
       }
     }
+  });
+
+  it('keeps the whole tree with deep, with every level biggest first and inside its parent', async () => {
+    const shallow = (await run()).data;
+    const { data } = await run(undefined, { deep: true });
+    let deeper = 0;
+    const walk = (seg: Seg, depth: number): void => {
+      const kids = seg.children ?? [];
+      if (depth >= 2 && kids.length) deeper++;
+      const values = kids.map(c => c.value);
+      expect(values).toEqual([...values].sort((a, b) => b - a));
+      for (const k of kids) {
+        expect(k.value).toBeGreaterThan(0);
+        expect(k.value).toBeLessThanOrEqual(seg.value + 1e-6);
+        walk(k, depth + 1);
+      }
+    };
+    for (const ring of data.rings) for (const seg of ring.segments) walk(seg, 1);
+    for (const ring of data.rings) for (const node of ring.nodes ?? []) for (const seg of node.segments) walk(seg, 1);
+    // A level below the children exists, and the first two levels match the shallow output.
+    expect(deeper).toBeGreaterThan(0);
+    const top = (rings: Out['rings']) => rings.map(r => r.segments.map(s => [s.key, s.value, (s.children ?? []).map(c => [c.key, c.value])]));
+    expect(top(data.rings)).toEqual(top(shallow.rings));
   });
 
   it('keeps every child, small or not, and never makes an Other entry', async () => {

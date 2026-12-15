@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
-import { mergeSources, sortThreads, workBody, type ThreadRec } from '../src/work/model.js';
+import { iconPath, mergeSources, parseIconPath, sortThreads, workBody, type ThreadRec } from '../src/work/model.js';
 import { parseThreads, WorkSource } from '../src/work/source.js';
 
-const thread = (id: string, state: ThreadRec['state'], since: string, node = 'n1', reason = ''): ThreadRec => ({ id, title: `T ${id}`, state, reason, since, node });
+const thread = (id: string, state: ThreadRec['state'], since: string, node = 'n1', reason = '', extra: Partial<ThreadRec> = {}): ThreadRec => ({
+  id,
+  title: `T ${id}`,
+  state,
+  reason,
+  since,
+  node,
+  projectId: '',
+  projectTitle: '',
+  parentThreadId: '',
+  ...extra,
+});
 
 describe('work in flight: model', () => {
   it('sorts failed first, then waiting longest, then running longest, and drops idle', () => {
@@ -61,6 +72,72 @@ describe('work in flight: model', () => {
 
   it('shows 0 when a source answers with no threads', () => {
     expect(workBody({ sources: [[]] }).stats.map(s => s.value)).toEqual(['0', '0', '0']);
+  });
+});
+
+describe('work in flight: project, parent and icon', () => {
+  it('puts the thread id, project, parent and icon path in each row', () => {
+    const body = workBody({
+      sources: [[thread('a', 'running', '', 'n1', '', { projectId: 'p-1', projectTitle: 'Proj', parentThreadId: 'root' })]],
+    });
+    expect(body.rows[0]!.meta).toMatchObject({ threadId: 'a', projectId: 'p-1', projectTitle: 'Proj', parentId: 'root', node: 'n1' });
+    expect(body.rows[0]!.icon).toEqual({ src: 'icons/work/n1/p-1.svg', alt: 'Proj' });
+  });
+
+  it('gives no icon for a thread with no project or an unsafe name', () => {
+    expect(workBody({ sources: [[thread('a', 'running', '')]] }).rows[0]!.icon).toBeUndefined();
+    expect(iconPath('n1', '../x')).toBeUndefined();
+    expect(iconPath('a/b', 'p')).toBeUndefined();
+    expect(iconPath('..', 'p')).toBeUndefined();
+    expect(iconPath('n1', 'p')).toBe('icons/work/n1/p.svg');
+  });
+
+  it('reads an icon path back and refuses any other path', () => {
+    expect(parseIconPath('icons/work/n1/p-1.svg')).toEqual({ node: 'n1', projectId: 'p-1' });
+    for (const bad of ['icons/work/n1/p.png', 'icons/work/n1/a/b.svg', 'icons/work/../p.svg', 'icons/other/n1/p.svg', 'icons/work/n1/%2e%2e.svg']) {
+      expect(parseIconPath(bad)).toBeNull();
+    }
+  });
+
+  it('reads project and parent from the node answer and drops a wrong type', () => {
+    const [t] = parseThreads({ node: 'n1', threads: [{ id: 'a', state: 'running', projectId: 'p', projectTitle: 'P', parentThreadId: 'r' }] });
+    expect([t!.projectId, t!.projectTitle, t!.parentThreadId]).toEqual(['p', 'P', 'r']);
+    const [u] = parseThreads({ node: 'n1', threads: [{ id: 'a', state: 'running', projectId: 5, parentThreadId: {} }] });
+    expect([u!.projectId, u!.parentThreadId]).toEqual(['', '']);
+  });
+
+  it('fetches the icon from the node that owns the project and caches it', async () => {
+    const asked: string[] = [];
+    const png = Buffer.from([137, 80, 78, 71]);
+    const src = new WorkSource({
+      config: { threadsUrls: ['http://t3-n1.example.svc:9479/threads'], cacheSeconds: 300 },
+      serviceGet: async () => ({ node: 'n1', threads: [] }),
+      serviceGetBytes: async url => {
+        asked.push(url);
+        return url.includes('/bad/') ? { type: 'text/html', body: Buffer.from('x') } : { type: 'image/png', body: png };
+      },
+    });
+    // A cold agent reads the lists first, so the node is known.
+    expect(await src.icon('icons/work/n1/p-1.svg')).toEqual({ type: 'image/png', body: png });
+    await src.icon('icons/work/n1/p-1.svg');
+    expect(asked).toEqual(['http://t3-n1.example.svc:9479/projects/p-1/icon']);
+    expect(await src.icon('icons/work/n1/bad.svg')).toBeNull();
+    expect(await src.icon('icons/work/other/p-1.svg')).toBeNull();
+    expect(await src.icon('icons/x.svg')).toBeNull();
+    expect(asked).toHaveLength(2);
+  });
+
+  it('gives no icon when the node has none or fails', async () => {
+    const src = new WorkSource({
+      config: { threadsUrls: ['http://t3-n1.example.svc:9479/threads'], cacheSeconds: 300 },
+      serviceGet: async () => ({ node: 'n1', threads: [] }),
+      serviceGetBytes: async url => {
+        if (url.includes('/html/')) return { type: 'text/html', body: Buffer.from('x') };
+        throw new Error('404');
+      },
+    });
+    expect(await src.icon('icons/work/n1/p.svg')).toBeNull();
+    expect(await src.icon('icons/work/n1/html.svg')).toBeNull();
   });
 });
 

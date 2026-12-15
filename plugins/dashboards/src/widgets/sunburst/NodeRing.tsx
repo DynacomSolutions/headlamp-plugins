@@ -178,6 +178,13 @@ export interface NodeRingProps {
   hasPick?: boolean;
   /** Clears the selection. The centre tap calls it (see `centreTap.tsx`). */
   onClear?: () => void;
+  /**
+   * Set when the ring is zoomed in: the centre then names the current level (`name`) and shows the
+   * way down from the top (`trail`) instead of the title and the share of capacity.
+   */
+  level?: { name: string; trail: string };
+  /** Goes up one level. With it, a tap on the centre goes up when nothing is selected. */
+  onUp?: () => void;
   /** The side of the square in px. 0 fills the box. */
   size?: number;
   /** What the values count, for example `agents`. A count has no capacity to fill. */
@@ -233,6 +240,8 @@ export function NodeRing({
   onPick,
   hasPick = false,
   onClear,
+  level,
+  onUp,
   size = 0,
   unit,
   labelIcon,
@@ -302,12 +311,14 @@ export function NodeRing({
     return a.categoryKey === shownArc.categoryKey;
   };
 
-  const centreLabel = shownArc ? shownArc.label : title;
+  const centreLabel = shownArc ? shownArc.label : level?.name ?? title;
   const centreValue = shownArc ? format(shownArc.value) : format(used);
   const centreSub = shownArc
     ? shownArc.kind === 'node'
       ? `${percent(share(shownArc.value))} of ${unit ?? 'capacity'}`
       : `${shownArc.nodeLabel} · ${percent(share(shownArc.value))}`
+    : level
+    ? level.trail
     : unit
     ? unit
     : `of ${format(data.capacity)} (${percent(capacity > 0 ? Math.min(1, used / capacity) : 0)})`;
@@ -593,8 +604,9 @@ export function NodeRing({
       {onClear && (
         <CentreTapTarget
           r={RADIUS * CENTRE - 1.5}
-          action={centreAction(hasPick)}
+          action={centreAction(hasPick, onUp !== undefined)}
           onClear={onClear}
+          onUp={onUp}
         />
       )}
     </svg>
