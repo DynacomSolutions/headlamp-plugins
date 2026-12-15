@@ -7,7 +7,7 @@ import type { PanelRing } from '../panels/model';
 import { ringFormat } from '../panels/PanelView';
 import type { SunburstData } from '../sunburst/geometry';
 import { NodePods, PodsModel, podsUsed } from './pods';
-import { formatRate, formatSi, STALL_MARK_PERCENT, StorageModel } from './storage';
+import { formatRate, formatRateShort, formatSi, STALL_MARK_PERCENT, StorageModel } from './storage';
 
 export type SegKind = 'ring' | 'k8s' | 'system' | 'running' | 'pending' | 'other' | 'temp';
 
@@ -138,7 +138,7 @@ export function nodeLines(names: string[], input: LineInputs): NodeLines[] {
       diskExtra.push({
         kind: 'read',
         label: 'R',
-        text: formatRate(read),
+        text: formatRateShort(read),
         value: read,
         total: maxIo,
       });
@@ -146,7 +146,7 @@ export function nodeLines(names: string[], input: LineInputs): NodeLines[] {
       diskExtra.push({
         kind: 'write',
         label: 'W',
-        text: formatRate(write),
+        text: formatRateShort(write),
         value: write,
         total: maxIo,
       });

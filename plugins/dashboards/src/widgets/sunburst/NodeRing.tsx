@@ -140,18 +140,28 @@ export interface NodeColours {
  * colour on every node and in every chart. A node keeps its tone by its place in the first list
  * that names it.
  */
-export function useNodeColours(lists: ReadonlyArray<ReadonlyArray<SunburstNode>>): NodeColours {
+/**
+ * One colour per category key and one tone per node, shared by the rings that are drawn together.
+ * `extra` holds lists that come and go, such as a zoomed ring. Their new keys get the colours after
+ * the keys of `lists`, so a zoom never changes the colours of the rings that were already on screen.
+ */
+export function useNodeColours(
+  lists: ReadonlyArray<ReadonlyArray<SunburstNode>>,
+  extra: ReadonlyArray<ReadonlyArray<SunburstNode>> = []
+): NodeColours {
   const theme = useTheme();
   const mode: Mode = theme.palette.mode === 'dark' ? 'dark' : 'light';
-  const signature = lists
-    .map(l => l.map(n => `${n.key}:${n.categories.map(c => c.key).join(',')}`).join('|'))
-    .join('#');
+  const sign = (ls: ReadonlyArray<ReadonlyArray<SunburstNode>>) =>
+    ls.map(l => l.map(n => `${n.key}:${n.categories.map(c => c.key).join(',')}`).join('|')).join('#');
+  const signature = `${sign(lists)}##${sign(extra)}`;
   return React.useMemo(() => {
-    const categories = [
-      ...new Set(lists.flatMap(l => l.flatMap(n => n.categories.map(c => c.key)))),
-    ].sort();
+    const keysOf = (ls: ReadonlyArray<ReadonlyArray<SunburstNode>>) =>
+      [...new Set(ls.flatMap(l => l.flatMap(n => n.categories.map(c => c.key))))].sort();
+    const base = keysOf(lists);
+    const known = new Set(base);
+    const categories = [...base, ...keysOf(extra).filter(k => !known.has(k))];
     const colourIndex = new Map(categories.map((k, i) => [k, i]));
-    const nodeKeys = [...new Set(lists.flatMap(l => l.map(n => n.key)))];
+    const nodeKeys = [...new Set([...lists, ...extra].flatMap(l => l.map(n => n.key)))];
     const nodeIndex = new Map(nodeKeys.map((k, i) => [k, i]));
     return {
       mode,

@@ -266,8 +266,8 @@ describe('node lines', () => {
     });
     const extra = lines[0].disk?.extra ?? [];
     expect(extra.map(e => e.label)).toEqual(['R', 'W']);
-    expect(extra[0].text).toMatch(/\/s$/);
-    expect(extra[1].text).toMatch(/\/s$/);
+    expect(extra[0].text).toBe('412M');
+    expect(extra[1].text).toBe('1.2G');
     expect(extra[1].value).toBe(extra[1].total);
   });
   it('orders nodes by name in natural order', () => {
