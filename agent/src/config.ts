@@ -42,16 +42,10 @@ export interface Config {
   acp: AcpConfig;
 }
 
-/** The "work in flight" panel. Owners and sources come from the environment, never from the code. */
+/** The "work in flight" panel. Sources come from the environment, never from the code. */
 export interface WorkEnv {
-  /** GitHub users or organisations to read (WORK_OWNERS, comma separated). */
-  owners: string[];
-  /** File with a read-only GitHub token (WORK_GITHUB_TOKEN_FILE), mounted from a Secret. */
-  githubTokenFile: string;
-  /** The same token as plain text (WORK_GITHUB_TOKEN), used only when there is no file. */
-  githubToken: string;
-  /** In-cluster URL of the JSON list of agent threads (WORK_THREADS_URL). Empty: no data for the threads section. */
-  threadsUrl: string;
+  /** In-cluster URLs of the JSON lists of agent threads, one for each node (WORK_THREADS_URL, comma separated). Empty: no data. */
+  threadsUrls: string[];
   cacheSeconds: number;
 }
 
@@ -433,10 +427,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     },
     launch: loadLaunchConfig(env),
     work: {
-      owners: list(env.WORK_OWNERS, []),
-      githubTokenFile: env.WORK_GITHUB_TOKEN_FILE ?? '',
-      githubToken: (env.WORK_GITHUB_TOKEN ?? '').trim(),
-      threadsUrl: (env.WORK_THREADS_URL ?? '').trim(),
+      threadsUrls: list(env.WORK_THREADS_URL, []),
       cacheSeconds: Math.max(60, int(env.WORK_CACHE_SECONDS, 300)),
     },
     push: {

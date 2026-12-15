@@ -165,20 +165,16 @@ and memory). It uses the same numbers as the usage nodes dashboard. Each ring is
   `source` when no node has a CPU figure or when the nodes use different sources.
   An older agent sends none, so a client must treat it as absent.
 
-The `work-in-flight` panel feeds the Work in flight dashboard widget. It has four tiles (waiting
-threads, failed threads, green pull requests, board rows blocked on the owner) and three sections,
-each with a header row (`meta.kind = section`, `meta.counts` joined by `|`) and item rows
-(`meta.kind = item`, `meta.since` is the ISO time), oldest first. A source that fails gives
-`meta.state = nodata` and an empty count, never 0. Settings come from the environment:
+The `work-in-flight` panel feeds the Work in flight dashboard widget. It has three tiles (running,
+waiting and failed threads) and one item row for each thread that is not idle: failed first, then
+waiting, then running, the longest first (`meta.node`, `meta.state`, `meta.since` is the ISO time).
+When some sources fail, the summary says "N of M sources failed" and the others still show. When
+every source fails, or none is set, the tiles say "No data", never 0. Settings come from the
+environment:
 
-- `WORK_OWNERS`: GitHub users or organisations whose repositories are read (comma separated).
-- `WORK_GITHUB_TOKEN_FILE` (or `WORK_GITHUB_TOKEN`): a read-only GitHub token with read access to
-  contents, pull requests, checks and commit statuses. Without it the pull request and board
-  sections show no data. The agent calls the GitHub REST API only (GET), keeps ETags so a repeat
-  call costs nothing against the rate limit, and stops when fewer than 100 calls are left.
-- `WORK_THREADS_URL`: in-cluster URL (`*.svc`) that answers
-  `{"threads": [{"id", "title", "state": "running|waiting|failed|idle", "reason", "since"}]}`.
-  Without it the threads section shows no data.
+- `WORK_THREADS_URL`: comma separated in-cluster URLs (`*.svc`), one for each node. Each answers
+  `{"node": "<node>", "threads": [{"id", "title", "state": "running|waiting|failed|idle", "reason", "since"}]}`.
+  The agent reads all URLs in parallel and tags each thread with its node.
 - `WORK_CACHE_SECONDS`: how long a result is kept (default and minimum 300 and 60).
 
 Panels never cut their output to a top N. Every panel returns every row, and the
