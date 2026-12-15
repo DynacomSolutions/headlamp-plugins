@@ -49,7 +49,7 @@ export interface RingSegment {
   key: string;
   label: string;
   value: number;
-  /** First level only. Omitted when empty. */
+  /** The arcs below this one, to any depth. Omitted when empty. */
   children?: RingSegment[];
 }
 
@@ -264,12 +264,12 @@ async function usage(d: PanelDeps): Promise<PanelBody> {
 
 const positive = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0);
 
-function parseSegments(v: unknown, nested: boolean): RingSegment[] {
+function parseSegments(v: unknown): RingSegment[] {
   return list(v).map(s => ({
     key: String(s.key),
     label: String(s.label),
     value: positive(s.value),
-    ...(nested && list(s.children).length ? { children: parseSegments(s.children, false) } : {}),
+    ...(list(s.children).length ? { children: parseSegments(s.children) } : {}),
   }));
 }
 
@@ -281,7 +281,7 @@ function parseNodes(v: unknown): RingNode[] {
       label: String(n.label ?? n.key),
       capacity: positive(n.capacity),
       used: positive(n.used),
-      segments: parseSegments(n.segments, true),
+      segments: parseSegments(n.segments),
     }));
 }
 
@@ -301,14 +301,15 @@ function parseRings(v: unknown): Ring[] {
       unit: r.id === 'cpu' ? ('cores' as const) : ('bytes' as const),
       capacity: positive(r.capacity),
       used: positive(r.used),
-      segments: parseSegments(r.segments, true),
+      segments: parseSegments(r.segments),
       ...(list(r.nodes).length ? { nodes: parseNodes(r.nodes) } : {}),
       ...(ringSource(r) ? { source: ringSource(r) } : {}),
     }));
 }
 
 async function usageDashboard(d: PanelDeps): Promise<PanelBody> {
-  const data = (await d.call('usage_dashboard', {})) as Obj;
+  // `deep` keeps the whole tree, so a ring can zoom in as far as the usage dashboard does.
+  const data = (await d.call('usage_dashboard', { deep: true })) as Obj;
   const rings = parseRings(data.rings);
   const nodes = positive(data.nodes);
   const cpu = rings.find(r => r.id === 'cpu');

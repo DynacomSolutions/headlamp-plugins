@@ -5,7 +5,12 @@
  * are ignored, a bad value is dropped or replaced by a default, and the widget never throws on
  * bad data. The types match `agent/src/widgets.ts`, plus the optional `tables` field.
  */
-import type { SunburstCategory, SunburstData, SunburstGroupBy } from '../sunburst/geometry';
+import type {
+  SunburstCategory,
+  SunburstChild,
+  SunburstData,
+  SunburstGroupBy,
+} from '../sunburst/geometry';
 
 export type PanelStatus = 'ok' | 'warn' | 'crit' | 'unknown';
 
@@ -426,24 +431,23 @@ export function parseAgentFields(r: Record<string, unknown>): PanelAgentFields |
   };
 }
 
-function parseSegment(raw: unknown, depth: number): RingSegment | null {
+function parseSegment(raw: unknown): RingSegment | null {
   if (!isObject(raw)) return null;
   const key = str(raw.key);
   const value = num(raw.value);
   if (key === '' || value <= 0) return null;
   const seg: RingSegment = { key, label: str(raw.label, key), value };
-  if (depth === 0) {
-    const kids = array(raw.children)
-      .map(c => parseSegment(c, 1))
-      .filter((c): c is RingSegment => c !== null);
-    if (kids.length > 0) seg.children = kids;
-  }
+  // The arcs below an arc, to any depth: a ring zooms as deep as its data goes.
+  const kids = array(raw.children)
+    .map(parseSegment)
+    .filter((c): c is RingSegment => c !== null);
+  if (kids.length > 0) seg.children = kids;
   return seg;
 }
 
 function parseSegments(raw: unknown): RingSegment[] {
   return array(raw)
-    .map(s => parseSegment(s, 0))
+    .map(parseSegment)
     .filter((s): s is RingSegment => s !== null);
 }
 
@@ -713,6 +717,13 @@ export const isEmptyPanel = (p: PanelModel): boolean =>
   (p.repos?.length ?? 0) === 0 &&
   p.summary === '';
 
+const toChild = (c: RingSegment): SunburstChild => ({
+  key: c.key,
+  label: c.label,
+  value: c.value,
+  ...(c.children?.length ? { children: c.children.map(toChild) } : {}),
+});
+
 /** A ring as sunburst data. Every segment stays its own arc: nothing is merged or cut. */
 export function ringToSunburst(
   ring: PanelRing,
@@ -729,7 +740,7 @@ export function ringToSunburst(
             key: s.key,
             label: s.label,
             value: s.value,
-            children: (s.children ?? []).map(c => ({ key: c.key, label: c.label, value: c.value })),
+            children: (s.children ?? []).map(toChild),
           })),
         }))
       : undefined;
@@ -737,7 +748,7 @@ export function ringToSunburst(
     key: s.key,
     label: s.label,
     value: s.value,
-    children: (s.children ?? []).map(c => ({ key: c.key, label: c.label, value: c.value })),
+    children: (s.children ?? []).map(toChild),
   }));
   return { capacity: ring.capacity, categories, ...(nodes ? { nodes } : {}) };
 }
