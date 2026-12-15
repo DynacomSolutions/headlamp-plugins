@@ -308,7 +308,8 @@ function parseRings(v: unknown): Ring[] {
 }
 
 async function usageDashboard(d: PanelDeps): Promise<PanelBody> {
-  const data = (await d.call('usage_dashboard', {})) as Obj;
+  // `deep` keeps the whole tree, so a ring can zoom in as far as the usage dashboard does.
+  const data = (await d.call('usage_dashboard', { deep: true })) as Obj;
   const rings = parseRings(data.rings);
   const nodes = positive(data.nodes);
   const cpu = rings.find(r => r.id === 'cpu');
