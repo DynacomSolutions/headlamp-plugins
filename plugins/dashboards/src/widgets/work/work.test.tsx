@@ -217,6 +217,13 @@ describe('work tree', () => {
     expect(container.querySelector('button[aria-label="Expand Project a"]')!.getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('indents one 14px step for each tree level, as the runner pools tree does', () => {
+    const { container } = view(false);
+    expect(getComputedStyle(container.querySelector('[data-work-project]')!).paddingLeft).toBe('0px');
+    const pads = Array.from(container.querySelectorAll('[data-work-item]')).map(e => getComputedStyle(e).paddingLeft);
+    expect(pads).toEqual(['14px', '14px', '14px', '14px', '28px', '42px']);
+  });
+
   it('shows a letter when the project icon is not loaded', () => {
     const { container } = view(false);
     expect(container.querySelector('[data-work-project-icon]')!.textContent).toBe('P');
