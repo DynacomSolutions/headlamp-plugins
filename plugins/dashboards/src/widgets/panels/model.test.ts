@@ -334,6 +334,8 @@ describe('ring depth', () => {
   it('keeps the arcs below the children, so a band ring can zoom as deep as the data goes', () => {
     const deep = {
       version: 1,
+      id: 'usage-dashboard',
+      title: 'Usage',
       status: 'ok',
       rings: [
         {
