@@ -27,8 +27,8 @@ const line = {
   whiteSpace: 'nowrap',
 } as const;
 
-/** The step of one tree level, in px. */
-const INDENT = 16;
+/** The step of one tree level, in px. The same step as the runner pools tree. */
+const INDENT = 14;
 const TOGGLE = 16;
 const ICON = 20;
 
@@ -99,11 +99,12 @@ function ProjectRow(props: { project: WorkProject; open: boolean; onToggle: () =
       sx={{
         display: 'flex',
         alignItems: 'center',
-        gap: '8px',
+        gap: '4px',
         height: ITEM_HEIGHT,
         boxSizing: 'border-box',
         minWidth: 0,
-        px: 1.5,
+        pl: 0,
+        pr: 1.5,
         boxShadow: `inset 0 -1px 0 ${tk.line2}`,
       }}
     >
@@ -133,12 +134,13 @@ function ItemRow(props: { item: WorkItem; depth: number; open: boolean; hasChild
       sx={{
         display: 'grid',
         gridTemplateColumns: `${TOGGLE}px 14px minmax(0, 1fr) auto`,
-        columnGap: '8px',
+        columnGap: '4px',
         alignItems: 'center',
         height: ITEM_HEIGHT,
         boxSizing: 'border-box',
         minWidth: 0,
-        pl: `${12 + TOGGLE + 8 + ICON + 8 + depth * INDENT}px`,
+        // A thread is tree level 1 under its project, as a repo is under its org in the runner pools tree.
+        pl: `${(depth + 1) * INDENT}px`,
         pr: 1.5,
         boxShadow: `inset 0 -1px 0 ${tk.line}`,
       }}
