@@ -19,7 +19,7 @@ import { PvWatch } from './mcp/pv-watch.js';
 import { IncidentService } from './incidents/service.js';
 import { fromSetting, type AutomaticInvestigationsView } from './incidents/settings.js';
 import { publishSchema, storePublished } from './publish.js';
-import { Runtime, serviceGet } from './runtime.js';
+import { Runtime, serviceGet, serviceGetBytes } from './runtime.js';
 import { PanelError, buildPanel, listPanels } from './widgets.js';
 import { DiagnosisStore, openDiagnosisStore, PgDiagnosisStore } from './store.js';
 import { LaunchError, LaunchService } from './launch/service.js';
@@ -502,7 +502,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
   const store = deps.store ?? (await openDiagnosisStore(config.databaseUrl, config.dataDir, (message, extra) => log('info', message, extra)));
   const launchStore = new LaunchStore(config.dataDir, config.maxLaunches);
   const runtime = new Runtime(config, store, launchStore);
-  const work = new WorkSource({ config: { threadsUrls: config.work.threadsUrls, cacheSeconds: config.work.cacheSeconds }, serviceGet });
+  const work = new WorkSource({ config: { threadsUrls: config.work.threadsUrls, cacheSeconds: config.work.cacheSeconds }, serviceGet, serviceGetBytes });
   const push = new PushService({
     store: store.pushStore(),
     keys: config.push.publicKey && config.push.privateKey ? { publicKey: config.push.publicKey, privateKey: config.push.privateKey, subject: config.push.subject } : undefined,
@@ -755,6 +755,19 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
         return send(res, 200, { default: def || null, defaultOrder, models: models.map(({ id, route, model, name, provider, identity, contextWindow }) => ({ id, route, model, name, provider, identity, ...(contextWindow ? { contextWindow } : {}) })) });
       }
       if (path === '/api/widgets' && req.method === 'GET') return send(res, 200, listPanels());
+      // The icon of a T3 project of the work-in-flight panel, read from the node that owns it. SVG or PNG only.
+      if (path.startsWith('/api/widgets/icons/work/') && req.method === 'GET') {
+        const icon = await work.icon(path.slice('/api/widgets/'.length));
+        if (!icon) return send(res, 404, { error: 'no icon' });
+        res.writeHead(200, {
+          'content-type': icon.type,
+          'content-length': icon.body.length,
+          'cache-control': 'private, max-age=300',
+          'x-content-type-options': 'nosniff',
+          'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        });
+        return void res.end(icon.body);
+      }
       if (path.startsWith('/api/widgets/') && req.method === 'GET') {
         const id = decodeURIComponent(path.slice('/api/widgets/'.length));
         try {
