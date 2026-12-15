@@ -15,7 +15,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
 
 import { LinkContext } from '../../links';
 import { parsePanel } from '../panels/model';
-import { engineTitle, HoardView, sectionsOf } from './HoardView';
+import { engineTitle, HoardView, sectionsOf, VERTICAL, verticalRingSize } from './HoardView';
 import { countText, engineStatusWord, joinHoard, nodeStatusWord } from './join';
 
 afterEach(cleanup);
@@ -201,6 +201,57 @@ describe('HoardView vertical layout', () => {
   it('keeps the legend and the wrapping grid by default', () => {
     const { container } = view(model);
     expect(container.querySelector('[data-legend]')).not.toBeNull();
+  });
+});
+
+describe('vertical ring size', () => {
+  const tileNeed = (ring: number) =>
+    ring + 2 * VERTICAL.padY + 2 * VERTICAL.inner + 2 * VERTICAL.fontSize * VERTICAL.lineHeight;
+  for (const box of [
+    { width: 145, height: 560 },
+    { width: 300, height: 900 },
+  ]) {
+    it(`fits six engines in ${box.width}x${box.height}`, () => {
+      const r = verticalRingSize(box, 6);
+      expect(r).toBeGreaterThan(VERTICAL.minRing);
+      expect(r).toBeLessThanOrEqual(box.width - 2 * VERTICAL.padX);
+      expect(6 * tileNeed(r) + 5 * VERTICAL.gap).toBeLessThanOrEqual(box.height);
+    });
+  }
+
+  it('grows with the box and never exceeds the width', () => {
+    const small = verticalRingSize({ width: 145, height: 560 }, 6);
+    expect(verticalRingSize({ width: 300, height: 900 }, 6)).toBeGreaterThan(small);
+    expect(verticalRingSize({ width: 60, height: 900 }, 6)).toBe(60 - 2 * VERTICAL.padX);
+    expect(verticalRingSize({ width: 0, height: 0 }, 6)).toBe(0);
+  });
+
+  it('renders square rings sized from the measured box', () => {
+    const w = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    const h = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+    Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 300 });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+      configurable: true,
+      value: 900,
+    });
+    try {
+      const m = joinHoard({
+        engines: engines(),
+        clusters: clusters(),
+        replication: replication(),
+      });
+      const { container } = view(m, undefined, true);
+      const expected = verticalRingSize({ width: 300, height: 900 }, 3);
+      const rings = [...container.querySelectorAll<HTMLElement>('[data-hoard-ring]')];
+      expect(rings).toHaveLength(3);
+      for (const r of rings) {
+        expect(r.style.width || getComputedStyle(r).width).toBe(`${expected}px`);
+        expect(getComputedStyle(r).height).toBe(getComputedStyle(r).width);
+      }
+    } finally {
+      if (w) Object.defineProperty(HTMLElement.prototype, 'clientWidth', w);
+      if (h) Object.defineProperty(HTMLElement.prototype, 'clientHeight', h);
+    }
   });
 });
 
