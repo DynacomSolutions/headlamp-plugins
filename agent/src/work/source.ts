@@ -33,11 +33,11 @@ const WAITING_STATE_REASONS: Record<string, string> = {
   delegated_wait: 'waiting on delegated task',
   'pending-request': 'waiting on pending request',
   pending_request: 'waiting on pending request',
-  'snoozed-waiting': 'snoozed waiting',
-  snoozed_waiting: 'snoozed waiting',
   queued: 'queued',
   blocked: 'waiting',
 };
+
+const SNOOZED_STATES = new Set(['snoozed', 'snoozed-waiting', 'snoozed_waiting']);
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
@@ -58,14 +58,24 @@ function collectSessionIds(t: Record<string, unknown>): string[] {
 
 /**
  * Normalises a raw state and reason into `ThreadState` + `reason`.
- * Waiting sub-states (idle-waiting, background-job, delegated-wait, pending-request, snoozed-waiting)
- * and idle records carrying explicit waiting indicators map to `waiting` with a non-empty reason.
+ * Snoozed records are excluded (`null`).
+ * Waiting sub-states (idle-waiting, background-job, delegated-wait, pending-request)
+ * and idle records carrying explicit active waiting indicators map to `waiting` with a non-empty reason.
  * Truly idle records stay `idle`.
  */
 export function normalizeState(rawState: unknown, rawReason: unknown, raw: Record<string, unknown> = {}): { state: ThreadState; reason: string } | null {
   const key = str(rawState).toLowerCase();
   const reason = str(rawReason);
   if (!key) return null;
+
+  if (
+    raw.snoozed === true ||
+    raw.snoozedWaiting === true ||
+    SNOOZED_STATES.has(key) ||
+    reason.toLowerCase().startsWith('snoozed')
+  ) {
+    return null;
+  }
 
   if (key in WAITING_STATE_REASONS) {
     return { state: 'waiting', reason: reason || WAITING_STATE_REASONS[key]! };
@@ -81,9 +91,6 @@ export function normalizeState(rawState: unknown, rawReason: unknown, raw: Recor
 
   if (direct === 'idle') {
     if (raw.waiting === true) return { state: 'waiting', reason: reason || 'waiting' };
-    if (raw.snoozedWaiting === true || (raw.snoozed === true && (raw.waiting === true || Boolean(str(raw.snoozedUntil))))) {
-      return { state: 'waiting', reason: reason || 'snoozed waiting' };
-    }
     if (raw.hasBackgroundWork === true || (typeof raw.pendingBackgroundTasks === 'number' && raw.pendingBackgroundTasks > 0)) {
       return { state: 'waiting', reason: reason || 'waiting on background job' };
     }
@@ -95,6 +102,7 @@ export function normalizeState(rawState: unknown, rawReason: unknown, raw: Recor
     }
     const waitKind = str(raw.waitingKind ?? raw.waitKind ?? raw.waitingReason).toLowerCase();
     if (waitKind) {
+      if (waitKind.startsWith('snoozed')) return null;
       return { state: 'waiting', reason: reason || WAITING_STATE_REASONS[waitKind] || waitKind };
     }
   }
