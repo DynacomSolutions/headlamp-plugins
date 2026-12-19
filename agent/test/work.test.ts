@@ -191,28 +191,79 @@ describe('work in flight: sources', () => {
 });
 
 describe('work in flight: waiting states and gateway merge', () => {
-  it('maps every waiting variant to waiting with a reason and keeps truly idle off the working view', () => {
+  it('maps active waiting variants to waiting, excludes snoozed records, and keeps truly idle off the working view', () => {
     const parsed = parseThreads({
       node: 'n1',
       threads: [
+        { id: 't-run', title: 'Working', state: 'running' },
         { id: 't-idle', title: 'Truly idle', state: 'idle' },
+        {
+          id: 't-idle-zero',
+          title: 'Finished idle',
+          state: 'idle',
+          waiting: false,
+          hasBackgroundWork: false,
+          pendingBackgroundTasks: 0,
+          pendingDelegations: 0,
+          pendingRequests: 0,
+        },
         { id: 't-iw', title: 'Idle wait', state: 'idle-waiting' },
         { id: 't-bg', title: 'BG job', state: 'background-job' },
         { id: 't-del', title: 'Delegated', state: 'delegated-wait' },
         { id: 't-pr', title: 'Pending req', state: 'pending-request' },
-        { id: 't-snz', title: 'Snoozed', state: 'snoozed-waiting' },
+        { id: 't-queued', title: 'Queued run', state: 'queued' },
+        { id: 't-xwait', title: 'Cross-thread wait', state: 'idle', waitingKind: 'cross-thread-wait' },
         { id: 't-flag', title: 'Flagged idle', state: 'idle', hasBackgroundWork: true },
+        { id: 't-snz-state', title: 'Snoozed state', state: 'snoozed' },
+        { id: 't-snz', title: 'Snoozed hyphen', state: 'snoozed-waiting' },
+        { id: 't-snz-under', title: 'Snoozed underscore', state: 'snoozed_waiting' },
         { id: 't-snz-flag', title: 'Snoozed flag', state: 'idle', snoozedWaiting: true },
+        { id: 't-snz-bool', title: 'Snoozed bool', state: 'waiting', snoozed: true, waiting: true },
+        { id: 't-snz-reason', title: 'Snoozed reason', state: 'waiting', reason: 'Snoozed until tomorrow' },
+        { id: 't-snz-kind', title: 'Snoozed waitKind', state: 'idle', waitingKind: 'snoozed-waiting' },
       ],
     });
     const body = workBody({ sources: [parsed] });
-    expect(body.stats.map(s => [s.label, s.value])).toEqual([['Running', '0'], ['Waiting', '7'], ['Failed', '0']]);
-    expect(body.rows.map(r => r.meta.threadId)).not.toContain('t-idle');
-    for (const row of body.rows) {
+    expect(body.stats.map(s => [s.label, s.value])).toEqual([['Running', '1'], ['Waiting', '7'], ['Failed', '0']]);
+    const rowIds = body.rows.map(r => r.meta.threadId);
+    expect(rowIds).toContain('t-run');
+    expect(rowIds).toEqual(expect.arrayContaining(['t-iw', 't-bg', 't-del', 't-pr', 't-queued', 't-xwait', 't-flag']));
+    for (const excluded of ['t-idle', 't-idle-zero', 't-snz-state', 't-snz', 't-snz-under', 't-snz-flag', 't-snz-bool', 't-snz-reason', 't-snz-kind']) {
+      expect(rowIds).not.toContain(excluded);
+    }
+    for (const row of body.rows.filter(r => r.meta.threadId !== 't-run')) {
       expect(row.meta.state).toBe('waiting');
       expect(row.detail.length).toBeGreaterThan(0);
     }
     expect(normalizeState('idle', '')).toEqual({ state: 'idle', reason: '' });
+    expect(normalizeState('snoozed', '')).toBeNull();
+    expect(normalizeState('snoozed-waiting', '')).toBeNull();
+    expect(normalizeState('snoozed_waiting', '')).toBeNull();
+    expect(normalizeState('running', '', { snoozed: true })).toBeNull();
+    expect(normalizeState('idle', '', { snoozedWaiting: true })).toBeNull();
+    expect(normalizeState('waiting', 'Snoozed by owner')).toBeNull();
+  });
+
+  it('excludes snoozed gateway workloads', () => {
+    const workloads = parseGatewayWorkloads({
+      gateway: {
+        total: 3,
+        error: null,
+        sessions: [
+          { sessionId: 'sess-active', app: 'codex-cli', provider: 'codex', identity: 'acct-1', startedAt: '2026-12-19T08:00:00Z' },
+          { sessionId: 'sess-snz-1', app: 'codex-cli', provider: 'codex', state: 'snoozed-waiting' },
+          { sessionId: 'sess-snz-2', app: 'codex-cli', provider: 'codex', state: 'waiting', snoozed: true },
+        ],
+        waiting: [
+          { id: 'wait-snz', state: 'waiting', reason: 'snoozed for 2h' },
+          { id: 'wait-ok', state: 'pending-request', reason: 'approval needed' },
+        ],
+      },
+    });
+    expect(workloads.map(w => [w.id, w.state])).toEqual([
+      ['sess-active', 'running'],
+      ['wait-ok', 'waiting'],
+    ]);
   });
 
   it('parses active and waiting non-T3 workloads from /api/processes and drops pod-idle', () => {
