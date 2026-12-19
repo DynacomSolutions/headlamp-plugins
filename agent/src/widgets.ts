@@ -824,7 +824,7 @@ export const PANELS: PanelDefinition[] = [
   { id: 'github-runners', title: 'GitHub runners', description: 'Runner sets, running and pending runners.', plugin: 'github-runners', link: '/c/{cluster}/github-runners', refreshSeconds: 300, build: githubRunners },
   { id: 'registry', title: 'Registry', description: 'Repositories, tags and size of the registry.', plugin: 'registry', link: '/c/{cluster}/registry', refreshSeconds: 3600, build: registry },
   { id: 'vm-images', title: 'VM images', description: 'VM images, disk imports and virtual machines.', plugin: 'vm-images', link: '/c/{cluster}/vm-images', refreshSeconds: 900, build: vmImages },
-  { id: 'work-in-flight', title: 'Work in flight', description: 'Agent threads of all nodes: failed first, then waiting, then running.', plugin: 'dashboards', link: '/c/{cluster}/dashboards', refreshSeconds: 300, build: workInFlight },
+  { id: 'work-in-flight', title: 'Work in flight', description: 'Agent threads of all nodes: failed first, then waiting, then running.', plugin: 'dashboards', link: '/c/{cluster}/dashboards', refreshSeconds: 15, build: workInFlight },
   { id: 'agent-resource', title: 'Agent resources', description: 'Memory use and warnings of the coding agents.', plugin: 'agent-resource', link: '/c/{cluster}/agent-resource', refreshSeconds: 300, build: agentResource },
 ];
 

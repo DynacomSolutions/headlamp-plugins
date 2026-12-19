@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
+import { PANELS } from '../src/widgets.js';
 import { iconPath, mergeSources, parseIconPath, sortThreads, workBody, type ThreadRec } from '../src/work/model.js';
-import { parseThreads, WorkSource } from '../src/work/source.js';
+import { normalizeState, parseGatewayWorkloads, parseThreads, WorkSource } from '../src/work/source.js';
 
 const thread = (id: string, state: ThreadRec['state'], since: string, node = 'n1', reason = '', extra: Partial<ThreadRec> = {}): ThreadRec => ({
   id,
@@ -172,10 +173,192 @@ describe('work in flight: sources', () => {
     expect(workBody(await src.get()).stats[0]!.value).toBe('No data');
   });
 
-  it('reads the work settings from the environment', () => {
-    const w = loadConfig({ WORK_THREADS_URL: 'http://a.example.svc/x, http://b.example.svc/x', WORK_CACHE_SECONDS: '10' } as NodeJS.ProcessEnv).work;
+  it('reads the work settings from the environment with a 15s default and no 60s floor', () => {
+    const w = loadConfig({
+      WORK_THREADS_URL: 'http://a.example.svc/x, http://b.example.svc/x',
+      WORK_GATEWAY_URL: 'http://ais.example.svc:47140/api/widgets/agents',
+      WORK_CACHE_SECONDS: '10',
+    } as NodeJS.ProcessEnv).work;
     expect(w.threadsUrls).toEqual(['http://a.example.svc/x', 'http://b.example.svc/x']);
-    expect(w.cacheSeconds).toBe(60);
-    expect(loadConfig({} as NodeJS.ProcessEnv).work.threadsUrls).toEqual([]);
+    expect(w.gatewayUrls).toEqual(['http://ais.example.svc:47140/api/widgets/agents']);
+    expect(w.cacheSeconds).toBe(10);
+    const defaults = loadConfig({} as NodeJS.ProcessEnv).work;
+    expect(defaults.threadsUrls).toEqual([]);
+    expect(defaults.gatewayUrls).toEqual([]);
+    expect(defaults.cacheSeconds).toBe(15);
+    expect(PANELS.find(p => p.id === 'work-in-flight')?.refreshSeconds).toBe(15);
+  });
+});
+
+describe('work in flight: waiting states and gateway merge', () => {
+  it('maps every waiting variant to waiting with a reason and keeps truly idle off the working view', () => {
+    const parsed = parseThreads({
+      node: 'n1',
+      threads: [
+        { id: 't-idle', title: 'Truly idle', state: 'idle' },
+        { id: 't-iw', title: 'Idle wait', state: 'idle-waiting' },
+        { id: 't-bg', title: 'BG job', state: 'background-job' },
+        { id: 't-del', title: 'Delegated', state: 'delegated-wait' },
+        { id: 't-pr', title: 'Pending req', state: 'pending-request' },
+        { id: 't-snz', title: 'Snoozed', state: 'snoozed-waiting' },
+        { id: 't-flag', title: 'Flagged idle', state: 'idle', hasBackgroundWork: true },
+        { id: 't-snz-flag', title: 'Snoozed flag', state: 'idle', snoozedWaiting: true },
+      ],
+    });
+    const body = workBody({ sources: [parsed] });
+    expect(body.stats.map(s => [s.label, s.value])).toEqual([['Running', '0'], ['Waiting', '7'], ['Failed', '0']]);
+    expect(body.rows.map(r => r.meta.threadId)).not.toContain('t-idle');
+    for (const row of body.rows) {
+      expect(row.meta.state).toBe('waiting');
+      expect(row.detail.length).toBeGreaterThan(0);
+    }
+    expect(normalizeState('idle', '')).toEqual({ state: 'idle', reason: '' });
+  });
+
+  it('parses active and waiting non-T3 workloads from /api/processes and drops pod-idle', () => {
+    const workloads = parseGatewayWorkloads({
+      gateway: {
+        total: 3,
+        error: null,
+        sessions: [
+          {
+            sessionId: 'sess-cli-1',
+            app: 'codex-cli',
+            provider: 'codex',
+            identity: 'acct-1',
+            route: 'pool',
+            pool: 'main-pool',
+            startedAt: '2026-12-19T08:00:00Z',
+            lastRequestAt: '2026-12-19T08:05:00Z',
+          },
+          {
+            sessionId: 'sess-bg-1',
+            title: 'Nightly index job',
+            state: 'background-job',
+            app: 'indexer',
+            provider: 'claude',
+            identity: 'acct-2',
+            route: 'pin',
+            pool: null,
+            startedAt: '2026-12-19T07:50:00Z',
+            lastRequestAt: '2026-12-19T07:55:00Z',
+          },
+        ],
+        waiting: [
+          {
+            id: 'sub-1',
+            title: 'Review sub-agent',
+            state: 'delegated-wait',
+            reason: 'waiting on child build',
+            app: 'agent-runner',
+            provider: 'claude',
+            since: '2026-12-19T07:45:00Z',
+          },
+        ],
+        idle: [
+          {
+            app: 'idle-pod',
+            provider: 'claude',
+            identity: 'acct-3',
+            route: 'pin',
+            pool: null,
+            identitySource: 'pod-idle',
+            startedAt: '2026-12-19T06:00:00Z',
+          },
+        ],
+      },
+    });
+    expect(workloads.map(w => [w.id, w.state, w.reason])).toEqual([
+      ['sess-cli-1', 'running', 'main-pool · acct-1'],
+      ['sess-bg-1', 'waiting', 'waiting on background job'],
+      ['sub-1', 'waiting', 'waiting on child build'],
+    ]);
+  });
+
+  it('parses /api/widgets/agents rows, ignores truncated and pod-idle, and throws on gateway error', () => {
+    const workloads = parseGatewayWorkloads({
+      id: 'agents',
+      status: 'ok',
+      rows: [
+        {
+          label: 'claude',
+          detail: 'main-pool / acct-1',
+          value: '4m',
+          status: 'ok',
+          app: 'claude-cli',
+          provider: 'claude',
+          identity: 'acct-1',
+          pool: 'main-pool',
+          identitySource: 'gateway-session',
+          sessionId: 'gw-1',
+        },
+        {
+          label: 'claude',
+          detail: 'acct-2 (idle)',
+          value: '1h',
+          status: 'ok',
+          app: 'idle-pod',
+          provider: 'claude',
+          identity: 'acct-2',
+          identitySource: 'pod-idle',
+        },
+        {
+          label: 'agent',
+          detail: 'not listed by the gateway',
+          value: '-',
+          status: 'ok',
+          identitySource: 'gateway-truncated',
+        },
+      ],
+    });
+    expect(workloads).toHaveLength(1);
+    expect(workloads[0]!.id).toBe('gw-1');
+    expect(workloads[0]!.state).toBe('running');
+
+    expect(() => parseGatewayWorkloads({ gateway: { total: null, error: 'admin down', sessions: [] } })).toThrow(/admin down/);
+    expect(() =>
+      parseGatewayWorkloads({
+        id: 'agents',
+        status: 'crit',
+        summary: 'Agent count unavailable: down',
+        rows: [{ label: 'Gateway sessions', value: 'error', status: 'crit' }],
+      }),
+    ).toThrow(/unavailable/);
+  });
+
+  it('deduplicates T3 threads across T3 SQLite and AIS Console including idle T3 threads', async () => {
+    const src = new WorkSource({
+      config: {
+        threadsUrls: ['http://t3-n1.example.svc:9479/threads'],
+        gatewayUrls: ['http://ais.example.svc:47140/api/processes'],
+        cacheSeconds: 15,
+      },
+      serviceGet: async url => {
+        if (url.includes('/threads')) {
+          return {
+            node: 'n1',
+            threads: [
+              { id: 'thr-active', title: 'Active T3', state: 'running', since: '2026-12-19T08:00:00Z', sessionId: 'sess-t3-active' },
+              { id: 'thr-idle', title: 'Idle T3', state: 'idle', since: '2026-12-19T07:00:00Z', sessionId: 'sess-t3-idle' },
+            ],
+          };
+        }
+        return {
+          gateway: {
+            total: 4,
+            error: null,
+            sessions: [
+              { sessionId: 'sess-t3-active', app: 't3', provider: 'claude', identity: 'a1', route: 'pin', pool: null, startedAt: '2026-12-19T08:00:00Z', lastRequestAt: '2026-12-19T08:05:00Z' },
+              { sessionId: 't3:thr-active', app: 't3', provider: 'claude', identity: 'a1', route: 'pin', pool: null, startedAt: '2026-12-19T08:00:00Z', lastRequestAt: '2026-12-19T08:05:00Z' },
+              { sessionId: 'sess-t3-idle', app: 't3', provider: 'claude', identity: 'a1', route: 'pin', pool: null, startedAt: '2026-12-19T07:00:00Z', lastRequestAt: '2026-12-19T08:01:00Z' },
+              { sessionId: 'sess-direct-cli', app: 'codex-cli', provider: 'codex', identity: 'a2', route: 'pin', pool: null, startedAt: '2026-12-19T08:02:00Z', lastRequestAt: '2026-12-19T08:04:00Z' },
+            ],
+          },
+        };
+      },
+    });
+    const body = workBody(await src.get());
+    expect(body.stats.map(s => [s.label, s.value])).toEqual([['Running', '2'], ['Waiting', '0'], ['Failed', '0']]);
+    expect(body.rows.map(r => r.meta.threadId)).toEqual(['thr-active', 'sess-direct-cli']);
   });
 });

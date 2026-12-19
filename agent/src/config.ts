@@ -46,6 +46,8 @@ export interface Config {
 export interface WorkEnv {
   /** In-cluster URLs of the JSON lists of agent threads, one for each node (WORK_THREADS_URL, comma separated). Empty: no data. */
   threadsUrls: string[];
+  /** In-cluster URLs of AIS Console endpoints (`/api/processes` or `/api/widgets/agents`, WORK_GATEWAY_URL, comma separated). Empty: T3 threads only. */
+  gatewayUrls: string[];
   cacheSeconds: number;
 }
 
@@ -428,7 +430,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     launch: loadLaunchConfig(env),
     work: {
       threadsUrls: list(env.WORK_THREADS_URL, []),
-      cacheSeconds: Math.max(60, int(env.WORK_CACHE_SECONDS, 300)),
+      gatewayUrls: list(env.WORK_GATEWAY_URL, []),
+      cacheSeconds: int(env.WORK_CACHE_SECONDS, 15),
     },
     push: {
       publicKey: (env.PUSH_VAPID_PUBLIC_KEY ?? '').trim(),

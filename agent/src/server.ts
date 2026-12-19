@@ -502,7 +502,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
   const store = deps.store ?? (await openDiagnosisStore(config.databaseUrl, config.dataDir, (message, extra) => log('info', message, extra)));
   const launchStore = new LaunchStore(config.dataDir, config.maxLaunches);
   const runtime = new Runtime(config, store, launchStore);
-  const work = new WorkSource({ config: { threadsUrls: config.work.threadsUrls, cacheSeconds: config.work.cacheSeconds }, serviceGet, serviceGetBytes });
+  const work = new WorkSource({ config: config.work, serviceGet, serviceGetBytes });
   const push = new PushService({
     store: store.pushStore(),
     keys: config.push.publicKey && config.push.privateKey ? { publicKey: config.push.publicKey, privateKey: config.push.privateKey, subject: config.push.subject } : undefined,

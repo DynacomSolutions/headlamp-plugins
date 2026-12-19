@@ -21,6 +21,12 @@ export interface ThreadRec {
   projectTitle: string;
   /** The thread that started this one as a delegated child. Empty for a top-level thread. */
   parentThreadId: string;
+  /** Origin of the record (`t3` or `gateway`). Absent means `t3`. */
+  source?: 't3' | 'gateway';
+  /** Gateway or provider session ids associated with this workload, used for deduplication. */
+  sessionIds?: string[];
+  /** T3 thread id carried by a gateway record, used for deduplication. */
+  threadId?: string;
 }
 
 /** One row of the panel. */
@@ -62,10 +68,66 @@ export function sortThreads(threads: ThreadRec[]): ThreadRec[] {
     .sort((a, b) => GROUP[a.state] - GROUP[b.state] || time(a.since) - time(b.since) || a.node.localeCompare(b.node) || a.id.localeCompare(b.id));
 }
 
-/** All threads of the sources that answered, or `null` when no source answered. */
+const stripT3Prefix = (id: string): string => (id.startsWith('t3:') ? id.slice(3) : id);
+
+/**
+ * All threads of the sources that answered, or `null` when no source answered.
+ * Gateway records that correspond to a T3 thread (by thread id or session id) are dropped so T3
+ * threads are never double-counted or re-shown when T3 marks them idle. Duplicate gateway ids
+ * collapse to the highest-severity state.
+ */
 export function mergeSources(sources: Array<ThreadRec[] | null>): ThreadRec[] | null {
   const ok = sources.filter((s): s is ThreadRec[] => s !== null);
-  return ok.length === 0 ? null : ok.flat();
+  if (ok.length === 0) return null;
+  const all = ok.flat();
+  const t3: ThreadRec[] = [];
+  const gateway: ThreadRec[] = [];
+  for (const rec of all) {
+    if (rec.source === 'gateway') gateway.push(rec);
+    else t3.push(rec);
+  }
+  if (gateway.length === 0) return t3;
+
+  const t3Ids = new Set<string>();
+  const t3Sessions = new Set<string>();
+  for (const t of t3) {
+    if (t.id) t3Ids.add(t.id);
+    if (t.threadId) t3Ids.add(t.threadId);
+    for (const sid of t.sessionIds ?? []) {
+      if (sid) t3Sessions.add(sid);
+    }
+  }
+
+  const matchesT3 = (g: ThreadRec): boolean => {
+    const keys = [g.id, g.threadId ?? '', ...(g.sessionIds ?? [])];
+    for (const raw of keys) {
+      if (!raw) continue;
+      if (t3Ids.has(raw) || t3Sessions.has(raw)) return true;
+      const stripped = stripT3Prefix(raw);
+      if (stripped !== raw && (t3Ids.has(stripped) || t3Sessions.has(stripped))) return true;
+    }
+    return false;
+  };
+
+  const dedupedGateway: ThreadRec[] = [];
+  const gwById = new Map<string, number>();
+  for (const g of gateway) {
+    if (matchesT3(g)) continue;
+    if (!g.id) {
+      dedupedGateway.push(g);
+      continue;
+    }
+    const existingIdx = gwById.get(g.id);
+    if (existingIdx === undefined) {
+      gwById.set(g.id, dedupedGateway.length);
+      dedupedGateway.push(g);
+    } else {
+      const prev = dedupedGateway[existingIdx]!;
+      const better = GROUP[g.state] < GROUP[prev.state] || (GROUP[g.state] === GROUP[prev.state] && time(g.since) < time(prev.since));
+      if (better) dedupedGateway[existingIdx] = g;
+    }
+  }
+  return [...t3, ...dedupedGateway];
 }
 
 /** The URL-safe form that an icon path and the icon route accept for a node name or a project id. */
@@ -93,7 +155,7 @@ const rowOf = (t: ThreadRec): WorkRow => {
   return {
     ...(icon ? { icon: { src: icon, alt: t.projectTitle || t.projectId } } : {}),
     label: t.title || t.id,
-    detail: t.reason,
+    detail: t.reason || (t.state === 'waiting' ? 'waiting' : ''),
     value: '',
     status: t.state === 'failed' ? 'crit' : t.state === 'waiting' ? 'warn' : 'ok',
     meta: {
