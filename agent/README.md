@@ -179,7 +179,11 @@ environment:
   delegated child) and an `icon` of the form `icons/work/<node>/<projectId>.svg`. The agent serves that path at
   `GET /api/widgets/icons/work/<node>/<projectId>.svg`: it reads `/projects/<projectId>/icon` from the node address (cached for
   `WORK_CACHE_SECONDS`) and passes SVG or PNG only, else 404. The browser never calls a node.
-- `WORK_CACHE_SECONDS`: how long a result is kept (default and minimum 300 and 60).
+- `WORK_GATEWAY_URL`: comma separated in-cluster URLs (`*.svc`) of AIS Console endpoints
+  (`/api/processes` or `/api/widgets/agents`). Active and waiting non-T3 gateway sessions,
+  sub-agents and background jobs are merged into `work-in-flight`, with T3 threads deduplicated
+  against `WORK_THREADS_URL`.
+- `WORK_CACHE_SECONDS`: how long a result is kept (default `15`).
 
 Panels never cut their output to a top N. Every panel returns every row, and the
 rings return every segment and child, each at its real size. Rows are sorted
