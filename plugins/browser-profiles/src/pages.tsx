@@ -35,6 +35,8 @@ import { VncViewerPanel } from './VncViewerPanel';
 import { VpnExitsStrip } from './VpnExitsStrip';
 
 const VNC_CLIENT_ID = 'headlamp-vnc';
+/** The wait between an answer and the next refresh while the profile of the VNC panel starts. */
+const VNC_START_REFRESH_MS = 2000;
 
 export interface BrowserProfilesViewProps {
   settings: Settings;
@@ -71,7 +73,8 @@ export function BrowserProfilesView(props: BrowserProfilesViewProps) {
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [confirmStopProfile, setConfirmStopProfile] = React.useState<BrowserProfile | null>(null);
   const [vncProfileName, setVncProfileName] = React.useState<string | null>(null);
-  const [vncStarting, setVncStarting] = React.useState(false);
+  /** The profile that the VNC button starts, until the start fails or the list shows it. */
+  const [vncStartingName, setVncStartingName] = React.useState<string | null>(null);
   const [clockMs, setClockMs] = React.useState(() => props.nowMs ?? Date.now());
 
   React.useEffect(() => {
@@ -92,29 +95,38 @@ export function BrowserProfilesView(props: BrowserProfilesViewProps) {
     [profiles, vncProfileName]
   );
 
+  const vncStatus = activeVncProfile?.status;
+  const startNotInList = activeVncProfile !== null && activeVncProfile.name === vncStartingName;
+  // The list shows the start now. From here the status alone tells how it goes, so a profile that fails or
+  // stops ends the wait too.
+  if (startNotInList && vncStatus !== 'idle' && vncStatus !== 'stopping') setVncStartingName(null);
+
+  // While the profile starts, refresh faster than the normal poll. The timer starts with each answer
+  // (lastUpdatedAt), because a refresh drops the answer of a request that still runs.
+  const refreshFaster =
+    vncStatus === 'starting' && settings.refreshSeconds * 1000 > VNC_START_REFRESH_MS;
   React.useEffect(() => {
-    if (!vncProfileName || !vncStarting) return undefined;
-    if (activeVncProfile?.status === 'running') {
-      setVncStarting(false);
-      return undefined;
-    }
-    const poll = setInterval(() => onRefresh(), 2000);
-    return () => clearInterval(poll);
-  }, [vncProfileName, vncStarting, activeVncProfile?.status, onRefresh]);
+    if (!refreshFaster) return undefined;
+    const timer = setTimeout(onRefresh, VNC_START_REFRESH_MS);
+    return () => clearTimeout(timer);
+  }, [refreshFaster, lastUpdatedAt, onRefresh]);
 
   const doStart = props.onStartProfile ?? ((n, o) => startProfile(settings, n, o));
   const doStop = props.onStopProfile ?? ((n, o) => stopProfile(settings, n, o));
   const doRelease = props.onReleaseLease ?? ((n, h) => releaseLease(settings, n, h));
   const doClear = props.onClearAttention ?? (n => clearAttention(settings, n));
 
-  const runAction = async (name: string, fn: () => Promise<unknown>) => {
+  /** Gives false when the action failed. */
+  const runAction = async (name: string, fn: () => Promise<unknown>): Promise<boolean> => {
     setBusyName(name);
     setActionError(null);
     try {
       await fn();
       onRefresh();
+      return true;
     } catch (e: unknown) {
       setActionError(describeError(e));
+      return false;
     } finally {
       setBusyName(null);
     }
@@ -145,18 +157,15 @@ export function BrowserProfilesView(props: BrowserProfilesViewProps) {
       doStop(profile.name, { force: true, reason: 'Force stopped from Headlamp UI' })
     );
     setConfirmStopProfile(null);
-    if (vncProfileName === profile.name) {
-      setVncProfileName(null);
-      setVncStarting(false);
-    }
+    if (vncProfileName === profile.name) setVncProfileName(null);
   };
 
   const handleOpenVnc = async (profile: BrowserProfile) => {
     setVncProfileName(profile.name);
     setActionError(null);
     if (profile.status === 'idle' || profile.status === 'stopping') {
-      setVncStarting(true);
-      await runAction(profile.name, () =>
+      setVncStartingName(profile.name);
+      const started = await runAction(profile.name, () =>
         doStart(profile.name, {
           client: VNC_CLIENT_ID,
           clientType: 'vnc-viewer',
@@ -164,17 +173,14 @@ export function BrowserProfilesView(props: BrowserProfilesViewProps) {
           ttlSeconds: 1800,
         })
       );
-    } else if (profile.status === 'starting') {
-      setVncStarting(true);
-    } else {
-      setVncStarting(false);
+      // The user can start another profile in the meantime. That wait goes on.
+      if (!started) setVncStartingName(name => (name === profile.name ? null : name));
     }
   };
 
   const handleDisconnectVnc = async (name: string) => {
     await runAction(name, () => doRelease(name, VNC_CLIENT_ID));
     setVncProfileName(null);
-    setVncStarting(false);
   };
 
   const handleClearAttention = (name: string) => runAction(name, () => doClear(name));
@@ -253,7 +259,7 @@ export function BrowserProfilesView(props: BrowserProfilesViewProps) {
               profile={activeVncProfile}
               settings={settings}
               busy={busyName === activeVncProfile.name}
-              starting={vncStarting}
+              starting={startNotInList || vncStatus === 'starting'}
               onClearAttention={handleClearAttention}
               onDisconnect={handleDisconnectVnc}
               onStopProfile={handleStopRequest}
