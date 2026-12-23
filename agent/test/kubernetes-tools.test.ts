@@ -56,3 +56,57 @@ describe('get_resource', () => {
     expect(JSON.stringify(out)).not.toContain(S);
   });
 });
+
+describe('get_pod_logs', () => {
+  const log = ['t1 INFO started', 't2 Error: disk full', 't3 warn a+b (x|y) failed', 't4 TIMEOUT after 3s', 't5 done'].join('\n');
+  const args = { namespace: 'shop', pod: 'web-1' };
+  const lines = async (grep: unknown, text = log) => (await call('get_pod_logs', { ...args, grep }, { log: text })).data.text.split('\n').filter(Boolean);
+
+  it('looks for a literal text and ignores case', async () => {
+    expect(await lines('ERROR')).toEqual(['t2 Error: disk full']);
+    expect(await lines('a+b (x|y)')).toEqual(['t3 warn a+b (x|y) failed']);
+    expect(await lines('.*')).toEqual([]);
+    // Not a valid regular expression. It used to fail the call.
+    expect((await call('get_pod_logs', { ...args, grep: '(x' }, { log })).ok).toBe(true);
+    expect(await lines('(x')).toHaveLength(1);
+  });
+
+  it('keeps a line that contains any item of a list', async () => {
+    expect(await lines(['error', 'timeout'])).toEqual(['t2 Error: disk full', 't4 TIMEOUT after 3s']);
+    const out = await call('get_pod_logs', { ...args, grep: ['error', 'timeout'] }, { log });
+    expect(out.data).toMatchObject({ lines: 5, matched: 2 });
+    expect(out.summary).toBe('2 log lines from shop/web-1 with "error" or "timeout".');
+    expect(out.asked[0].tailLines).toBe(1000);
+  });
+
+  it('reads the log without a search when there is no term', async () => {
+    for (const grep of [undefined, '', [], ['']]) expect(await lines(grep)).toHaveLength(5);
+    expect((await call('get_pod_logs', { ...args, grep: [''], tailLines: 80 }, { log })).asked[0].tailLines).toBe(80);
+  });
+
+  it('says that the search is literal when a pattern finds nothing', async () => {
+    const summary = async (grep: string) => (await call('get_pod_logs', { ...args, grep }, { log })).summary;
+    expect(await summary('error|timeout')).toMatch(/0 log lines .*literal text\. For alternatives, give a list/);
+    expect(await summary('nothing')).toBe('0 log lines from shop/web-1 with "nothing".');
+  });
+
+  it('answers at once for a text that made the regular expression run without end', async () => {
+    // `(a+)+$` took about 6 seconds on 28 characters, and twice as long for each character more.
+    const start = performance.now();
+    expect(await lines('(a+)+$', `t1 ${'a'.repeat(5000)}!`)).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(1000);
+  });
+
+  it('refuses a list that is too long', async () => {
+    const out = await call('get_pod_logs', { ...args, grep: Array(21).fill('x') }, { log });
+    expect(out).toMatchObject({ ok: false, code: 'internal' });
+  });
+
+  it('masks before it searches and before it cuts', async () => {
+    const text = `t1 password=${S}\nt2 ${'x'.repeat(575)} redis://:${S}${'y'.repeat(40)}@cache`;
+    // A match on a masked value would tell the caller that the guess is right.
+    expect(await lines(S, text)).toEqual([]);
+    expect(await lines('password', text)).toEqual([`t1 password=${MASK}`]);
+    expect((await lines(undefined, text)).join('\n')).not.toContain(S.slice(0, 4));
+  });
+});
