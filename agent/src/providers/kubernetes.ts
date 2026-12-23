@@ -1,5 +1,6 @@
 import { defineProvider, defineTool, z, type ToolContext } from '../sdk.js';
 import type { KubeObject } from '../kube.js';
+import { mask, maskText } from '../mask.js';
 import { age, capJson, summarize } from './summarize.js';
 
 const rowSchema = z.object({
@@ -31,7 +32,7 @@ function toEvent(e: any, now: number): Event {
     reason: e.reason ?? '',
     object: `${e.involvedObject?.kind ?? e.regarding?.kind ?? ''}/${e.involvedObject?.name ?? e.regarding?.name ?? ''}`,
     namespace: e.metadata?.namespace,
-    message: String(e.message ?? e.note ?? '').slice(0, 400),
+    message: maskText(String(e.message ?? e.note ?? '')).slice(0, 400),
     count: e.count ?? e.series?.count ?? 1,
     last,
     age: age(last, now),
@@ -116,8 +117,10 @@ const getResource = defineTool({
       for (const key of args.section.split('.')) part = part && typeof part === 'object' ? (part as Record<string, unknown>)[key] : undefined;
     }
     const evts = args.includeEvents ? (await events(ctx, { namespace: args.namespace, kind: info.kind, name: args.name, limit: 20 })).events : undefined;
+    // Mask first: the cap turns a large object into one text, and in a text the field names no longer say what is secret.
+    const capped = capJson(mask(part ?? null));
     return {
-      data: { kind: info.kind, name: args.name, namespace: args.namespace, summary: row, object: capJson(part ?? null), events: evts },
+      data: { kind: info.kind, name: args.name, namespace: args.namespace, summary: row, object: capped, events: evts },
       summary: `${info.kind} ${args.namespace ? `${args.namespace}/` : ''}${args.name}: ${row.status}${row.detail ? ` (${row.detail})` : ''}.`,
       view: {
         title: `${info.kind} ${args.name}`,
@@ -176,7 +179,8 @@ const podLogs = defineTool({
       sinceSeconds: args.sinceMinutes ? args.sinceMinutes * 60 : undefined,
       previous: args.previous,
     });
-    let lines = raw.split('\n').filter(Boolean);
+    // Mask before the cuts. A cut can remove the part that shows that a text is a secret.
+    let lines = maskText(raw).split('\n').filter(Boolean);
     const total = lines.length;
     if (args.grep) {
       const re = new RegExp(args.grep, 'i');
