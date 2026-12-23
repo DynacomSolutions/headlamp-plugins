@@ -15,7 +15,7 @@ import { MemoryDiagnosisStore } from '../src/store.js';
 
 const realFetch = globalThis.fetch;
 const env = (extra: Record<string, string>) => extra as NodeJS.ProcessEnv;
-const route = (id: string): ModelRoute => ({ id, style: 'openai', baseUrl: `http://gw.invalid/${id}`, apiKey: `key-${id}`, headers: {}, maxTokens: 100, timeoutMs: 1000 });
+const route = (id: string): ModelRoute => ({ id, style: 'openai', authType: 'api-key', baseUrl: `http://gw.invalid/${id}`, apiKey: `key-${id}`, headers: {}, maxTokens: 100, timeoutMs: 1000 });
 const req: CompleteRequest = { system: 's', messages: [{ role: 'user', text: 'hi' }], tools: [], session: 'x' };
 
 const ORDER = ['alpha/g', 'qwen/q', 'glm/z', 'astra/a'];
@@ -63,7 +63,7 @@ afterEach(() => {
 });
 
 describe('AGENT_MODEL list', () => {
-  const routes = JSON.stringify(['alpha', 'qwen', 'glm', 'astra'].map(id => ({ id, style: 'openai', urlEnv: `AIS_GATEWAY_${id.toUpperCase()}_URL`, tokenEnv: `AIS_GATEWAY_${id.toUpperCase()}_TOKEN` })));
+  const routes = JSON.stringify(['alpha', 'qwen', 'glm', 'astra'].map(id => ({ id, style: 'openai', authType: 'api-key', urlEnv: `AIS_GATEWAY_${id.toUpperCase()}_URL`, tokenEnv: `AIS_GATEWAY_${id.toUpperCase()}_TOKEN` })));
   const creds = Object.fromEntries(['ALPHA', 'QWEN', 'GLM', 'ASTRA'].flatMap(r => [[`AIS_GATEWAY_${r}_URL`, `https://gw.example.com/${r}`], [`AIS_GATEWAY_${r}_TOKEN`, 't']]));
 
   it('reads an ordered, comma-separated list and keeps the first as the default', () => {
@@ -567,8 +567,8 @@ describe('records the model that answered', () => {
   it('reports the filtered default on /api/models when a blocked route is first in AGENT_MODEL', async () => {
     const models = loadModelRoutes({
       AGENT_MODEL_ROUTES: JSON.stringify([
-        { id: 'claude', style: 'anthropic', urlEnv: 'AIS_GATEWAY_CLAUDE_URL', tokenEnv: 'AIS_GATEWAY_CLAUDE_TOKEN', models: ['m'] },
-        { id: 'zai', style: 'openai', urlEnv: 'AIS_GATEWAY_ZAI_URL', tokenEnv: 'AIS_GATEWAY_ZAI_TOKEN', models: ['z'] },
+        { id: 'claude', style: 'anthropic', authType: 'api-key', urlEnv: 'AIS_GATEWAY_CLAUDE_URL', tokenEnv: 'AIS_GATEWAY_CLAUDE_TOKEN', models: ['m'] },
+        { id: 'zai', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_ZAI_URL', tokenEnv: 'AIS_GATEWAY_ZAI_TOKEN', models: ['z'] },
       ]),
       AGENT_MODEL: 'claude/m,zai/z',
       AIS_GATEWAY_CLAUDE_URL: 'http://gw.invalid/claude',

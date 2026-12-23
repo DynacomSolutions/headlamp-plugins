@@ -368,7 +368,7 @@ and this environment:
 
 ```sh
 HEADLAMP_AGENT_MCP_URL=https://agent.example.com/mcp
-AGENT_MODEL=<model>  AGENT_MODEL_STYLE=openai|anthropic
+AGENT_MODEL=<model>  AGENT_MODEL_STYLE=openai|anthropic  AGENT_MODEL_AUTH_TYPE=api-key
 AIS_GATEWAY_URL=<gateway app URL>  AIS_GATEWAY_TOKEN=<app token>
 # or several providers: AGENT_MODEL_ROUTES_FILE (see Model)
 HEADLAMP_INCIDENTS_URL=https://headlamp.example.com/c/main/incidents   # optional link
@@ -384,11 +384,16 @@ through gateway apps. There is no raw base URL and no raw API key setting. The
 model is chosen per run.
 
 A gateway app serves one provider, so each provider is one route. Two API
-styles exist for standard API-key-backed routes: `anthropic` (Messages) and
-`openai` (Chat Completions). OAuth-backed routes (`claude`, `codex`, `grok`)
-fail closed with zero raw HTTP calls pending migration onto
-`@ergondev/agent-gateway`. A model id is `<route>/<model>`, for example
-`zai/glm-5.4`. A bare id uses the first route that lists it.
+styles exist: `anthropic` (Messages) and `openai` (Chat Completions). A model id
+is `<route>/<model>`, for example `zai/glm-5.4`. A bare id uses the first route
+that lists it.
+
+**Each route must say which credential is behind it, in `authType`.** The agent
+calls a model over raw HTTP only on a route with `"authType": "api-key"`. Set it
+only when the gateway app uses a real API key. A route with `"oauth"`, with no
+`authType` or with any other value is not loaded, and no call leaves the
+process. The agent cannot find this out by itself, because a pool of
+subscription logins can have any name.
 
 | Variable | Meaning |
 | --- | --- |
@@ -405,12 +410,17 @@ start the log has one warning `model route not loaded` for each such route, with
 the reason. The agent has a model only when at least one default model is on a
 loaded route.
 
+**Upgrade note:** older releases had no `authType`. Add it to each route (or set
+`AGENT_MODEL_AUTH_TYPE` for the single route) before you deploy this release.
+Without it the agent loads no model, and alerts open incidents with the cause
+`no_model`.
+
 ```json
 [
-  { "id": "zai", "style": "openai", "urlEnv": "AIS_GATEWAY_ZAI_URL", "tokenEnv": "AIS_GATEWAY_ZAI_TOKEN" },
-  { "id": "opencode", "style": "openai", "urlEnv": "AIS_GATEWAY_OPENCODE_URL", "tokenEnv": "AIS_GATEWAY_OPENCODE_TOKEN",
+  { "id": "zai", "style": "openai", "authType": "api-key", "urlEnv": "AIS_GATEWAY_ZAI_URL", "tokenEnv": "AIS_GATEWAY_ZAI_TOKEN" },
+  { "id": "opencode", "style": "openai", "authType": "api-key", "urlEnv": "AIS_GATEWAY_OPENCODE_URL", "tokenEnv": "AIS_GATEWAY_OPENCODE_TOKEN",
     "headers": { "x-opencode-session": "{session}" } },
-  { "id": "ali", "style": "anthropic", "urlEnv": "AIS_GATEWAY_ALI_URL", "tokenEnv": "AIS_GATEWAY_ALI_TOKEN" }
+  { "id": "ali", "style": "anthropic", "authType": "api-key", "urlEnv": "AIS_GATEWAY_ALI_URL", "tokenEnv": "AIS_GATEWAY_ALI_TOKEN" }
 ]
 ```
 
@@ -421,7 +431,7 @@ AIS_GATEWAY_ZAI_URL=https://gateway.example.com/gateway/headlamp-agent-zai
 AIS_GATEWAY_ZAI_TOKEN=<app token>
 ```
 
-Route fields: `id`, `style`, `urlEnv`, `tokenEnv`, and optional `headers`
+Route fields: `id`, `style`, `authType`, `urlEnv`, `tokenEnv`, and optional `headers`
 (`{session}` becomes the diagnosis id), `models` (allowlist, also the list used when the gateway cannot
 list models), `maxTokens` and `timeoutMs`.
 
@@ -430,8 +440,8 @@ A gateway app serves one provider, with one identity: the pool, or one account
 app and give the routes the same `provider` and different `identity` names:
 
 ```json
-{ "id": "zai", "provider": "zai", "identity": "Pool", "style": "openai", ... },
-{ "id": "zai-account-a", "provider": "zai", "identity": "Account A", "style": "openai", ... }
+{ "id": "zai", "provider": "zai", "identity": "Pool", "style": "openai", "authType": "api-key", ... },
+{ "id": "zai-account-a", "provider": "zai", "identity": "Account A", "style": "openai", "authType": "api-key", ... }
 ```
 
 `provider` groups the routes and defaults to the route id. `identity` is the name
@@ -444,10 +454,18 @@ with `model`: the model must belong to that identity, or the agent answers 400.
 
 Provider notes:
 
-- **OAuth-backed providers (`claude`, `codex`, `grok`)**: blocked from raw HTTP
-  calls and identity spoofing. Legacy route entries for these providers are
-  skipped at load time, and direct calls fail closed. Future support will
-  migrate onto `@ergondev/agent-gateway`.
+- **OAuth-only providers (`claude`, `codex`, `grok`, `xai`, `chatgpt`)**: a route
+  with one of these names in its id, its provider, its variable names or its URL
+  is not loaded, whatever its `authType` says. Headers that copy the client of a
+  provider are refused too. Future support will migrate onto
+  `@ergondev/agent-gateway`.
+- **`anthropic`, `openai` and model names**: these are allowed on an `api-key`
+  route, because they also name an API style or a paid API. Examples are the model
+  `openai/gpt-oss-120b` and a URL that ends in `/api/anthropic`.
+- **Retired providers (`kimi`, `moonshot`)**: blocked everywhere, also as the name
+  of a model.
+- `GET /api/models` and the pickers use the same rule as the call itself, so they
+  never offer a model that the agent refuses to call.
 - **opencode**: send the `x-opencode-session` header on every call.
 - **zai, ali**: `anthropic` or `openai`, as the gateway app is set up.
 - Every call carries a `headlamp-agent/<version>` user agent, because some
@@ -458,8 +476,8 @@ caches the result for 10 minutes. It accepts the OpenAI and Anthropic list shape
 
 **Single route (older setting).** With no routes configured, one route named
 `gateway` is built from `AIS_GATEWAY_URL`, `AIS_GATEWAY_TOKEN`,
-`AGENT_MODEL_STYLE` (`openai` or `anthropic`), and `AGENT_MODEL_HEADERS`
-(JSON). `AGENT_MODEL` is the model id.
+`AGENT_MODEL_STYLE` (`openai` or `anthropic`), `AGENT_MODEL_AUTH_TYPE` (must be
+`api-key`) and `AGENT_MODEL_HEADERS` (JSON). `AGENT_MODEL` is the model id.
 
 **Choosing the model.**
 

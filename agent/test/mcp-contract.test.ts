@@ -45,7 +45,7 @@ beforeAll(async () => {
   dir = mkdtempSync(join(tmpdir(), 'mcp-contract-'));
   writeFileSync(join(dir, 'tokens.json'), JSON.stringify(Object.entries(TOKENS).map(([name, [token, scopes]]) => ({ name, token, scopes: scopes.split(' ') }))));
   const config = { ...loadConfig({} as NodeJS.ProcessEnv), port: 0, host: '127.0.0.1', kubeApi: 'http://127.0.0.1:1', kubeTokenFile: '/nonexistent' };
-  config.models = { routes: [{ id: 'one', style: 'openai' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, models: ['a'], maxTokens: 10, timeoutMs: 500 }], defaultModel: 'one/a', skipped: [] };
+  config.models = { routes: [{ id: 'one', style: 'openai' as const, authType: 'api-key' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, models: ['a'], maxTokens: 10, timeoutMs: 500 }], defaultModel: 'one/a', skipped: [] };
   config.diagnosis = { ...config.diagnosis, maxPerHour: 10_000 };
   config.mcp = { tokensFile: join(dir, 'tokens.json'), auth: 'optional' };
   store = new MemoryDiagnosisStore({ now: () => clock });

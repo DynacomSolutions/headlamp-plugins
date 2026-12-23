@@ -48,7 +48,7 @@ function config(options: { maxPerHour?: number; model?: boolean } = {}) {
   c.models =
     options.model === false
       ? { routes: [], defaultModel: '', skipped: [] }
-      : { routes: [{ id: 'one', style: 'openai' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, models: ['a'], maxTokens: 10, timeoutMs: 500 }], defaultModel: 'one/a', skipped: [] };
+      : { routes: [{ id: 'one', style: 'openai' as const, authType: 'api-key' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, models: ['a'], maxTokens: 10, timeoutMs: 500 }], defaultModel: 'one/a', skipped: [] };
   c.diagnosis = { ...c.diagnosis, maxPerHour: options.maxPerHour ?? 1 };
   return c;
 }
@@ -203,9 +203,9 @@ describe('an alert with no model configured', () => {
     c.models = loadConfig({
       AGENT_MODEL: 'grok/g',
       AGENT_MODEL_ROUTES: JSON.stringify([
-        { id: 'grok', style: 'openai', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
-        { id: 'empty', style: 'openai', urlEnv: 'AIS_GATEWAY_B_URL', tokenEnv: 'AIS_GATEWAY_B_TOKEN' },
-        { id: 'zai', style: 'openai', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+        { id: 'grok', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+        { id: 'empty', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_B_URL', tokenEnv: 'AIS_GATEWAY_B_TOKEN' },
+        { id: 'zai', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
       ]),
       AIS_GATEWAY_A_URL: 'https://gw.example.com/a',
       AIS_GATEWAY_A_TOKEN: 't',

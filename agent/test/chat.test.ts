@@ -17,7 +17,7 @@ const FAKE_TOKEN = ['abc', '123'].join('');
 const GW = 'http://gw.invalid/gateway';
 
 const models = (): ModelRoutesConfig => ({
-  routes: [{ id: 'gateway', style: 'openai', baseUrl: GW, apiKey: 'k', headers: {}, models: ['m1', 'm2'], maxTokens: 100, timeoutMs: 1000 }],
+  routes: [{ id: 'gateway', style: 'openai', authType: 'api-key', baseUrl: GW, apiKey: 'k', headers: {}, models: ['m1', 'm2'], maxTokens: 100, timeoutMs: 1000 }],
   defaultModel: 'gateway/m1',
   skipped: [],
 });
@@ -430,8 +430,8 @@ describe('chat service', () => {
   it('answers from the identity the person picked, and refuses a model of another identity', async () => {
     const config: ModelRoutesConfig = {
       routes: [
-        { id: 'gateway', provider: 'ali', identity: 'Pool', style: 'openai', baseUrl: GW, apiKey: 'k', headers: {}, models: ['m1'], maxTokens: 100, timeoutMs: 1000 },
-        { id: 'gateway-a', provider: 'ali', identity: 'Account A', style: 'openai', baseUrl: `${GW}/a`, apiKey: 'k', headers: {}, models: ['m1'], maxTokens: 100, timeoutMs: 1000 },
+        { id: 'gateway', provider: 'ali', identity: 'Pool', style: 'openai', authType: 'api-key', baseUrl: GW, apiKey: 'k', headers: {}, models: ['m1'], maxTokens: 100, timeoutMs: 1000 },
+        { id: 'gateway-a', provider: 'ali', identity: 'Account A', style: 'openai', authType: 'api-key', baseUrl: `${GW}/a`, apiKey: 'k', headers: {}, models: ['m1'], maxTokens: 100, timeoutMs: 1000 },
       ],
       defaultModel: 'gateway/m1',
       skipped: [],

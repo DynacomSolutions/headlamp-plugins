@@ -1,12 +1,12 @@
 import { blockedModelReason, blockedRouteReason, type ModelRoute } from '../config.js';
 
 /**
- * Chat client for standard API-key-backed routes over two API styles:
+ * Chat client for routes with a real API key (`authType: "api-key"`), over two API styles:
  * - `anthropic`: Messages API (`POST {base}/v1/messages`)
  * - `openai`: Chat Completions (`POST {base}/chat/completions`)
  *
- * OAuth-backed routes (`claude`, `codex`, `grok`) and retired providers (`kimi`)
- * fail closed here with zero raw HTTP calls and zero spoofed headers or prompts.
+ * Every other route (`oauth`, no `authType`, an OAuth-only provider such as `codex`) and the retired
+ * providers (`kimi`) fail closed here with zero raw HTTP calls and zero spoofed headers or prompts.
  * Future support for OAuth-backed providers will migrate onto `@ergondev/agent-gateway`
  * (or official provider SDKs such as `@anthropic-ai/claude-agent-sdk` and `@openai/codex-sdk`).
  */

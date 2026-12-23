@@ -112,12 +112,16 @@ export interface LaunchSettings {
 
 export type ModelStyle = 'anthropic' | 'openai';
 
+/** The credential behind a route. Raw HTTP is only for a real API key. A subscription login (`oauth`) needs the SDK of its provider. */
+export type AuthType = 'api-key' | 'oauth';
+
 /**
- * OAuth-backed providers that must not be called via raw HTTP or spoofed headers.
+ * Providers that are reached with a subscription login only. A route with one of these names is refused whatever its
+ * `authType` says. `anthropic` and `openai` are not here: they also name an API style and an API with paid keys.
  * Future support for OAuth-backed providers will migrate onto `@ergondev/agent-gateway`
  * (or official provider SDKs such as `@anthropic-ai/claude-agent-sdk` and `@openai/codex-sdk`).
  */
-const OAUTH_PROVIDER_PREFIXES = ['claude', 'codex', 'grok', 'anthropic', 'openai', 'xai', 'chatgpt'];
+const OAUTH_PROVIDER_PREFIXES = ['claude', 'codex', 'grok', 'xai', 'chatgpt'];
 /** Retired providers removed across all projects. */
 const RETIRED_PROVIDER_PREFIXES = ['kimi', 'moonshot'];
 /** Matches x.ai / x-ai / x_ai host, path, or env tokens (e.g. https://api.x.ai/v1, x-ai, AIS_GATEWAY_X_AI_URL). */
@@ -150,25 +154,23 @@ function safeDecode(value: string): string {
   }
 }
 
+function namedProvider(value: string | undefined, prefixes: string[]): string | undefined {
+  const tokens = splitTokens(value);
+  return prefixes.find(prefix => tokens.some(token => token.startsWith(prefix)));
+}
+
+/** Why a model may not be used on any route, from its name alone. The name of a model does not say how its route signs in. */
+export function blockedModelName(model: string): string | undefined {
+  const retired = namedProvider(model, RETIRED_PROVIDER_PREFIXES);
+  return retired && `Provider "${retired}" is retired and removed`;
+}
+
+/** Why a route may not have this text in its id, its provider, its variable names or its URL. */
 function blockedProviderText(value: string | undefined): string | undefined {
-  if (!value || !value.trim()) return undefined;
-  const lower = value.trim().toLowerCase();
-  if (X_AI_PATTERN.test(lower)) {
-    return 'OAuth-backed provider "x.ai" is blocked from raw HTTP calls (pending migration to @ergondev/agent-gateway)';
-  }
-  for (const token of splitTokens(lower)) {
-    for (const prefix of OAUTH_PROVIDER_PREFIXES) {
-      if (token.startsWith(prefix)) {
-        return `OAuth-backed provider "${prefix}" is blocked from raw HTTP calls (pending migration to @ergondev/agent-gateway)`;
-      }
-    }
-    for (const prefix of RETIRED_PROVIDER_PREFIXES) {
-      if (token.startsWith(prefix)) {
-        return `Provider "${prefix}" is retired and removed`;
-      }
-    }
-  }
-  return undefined;
+  if (!value) return undefined;
+  const oauth = X_AI_PATTERN.test(value.trim().toLowerCase()) ? 'x.ai' : namedProvider(value, OAUTH_PROVIDER_PREFIXES);
+  if (oauth) return `OAuth-backed provider "${oauth}" is blocked from raw HTTP calls (pending migration to @ergondev/agent-gateway)`;
+  return blockedModelName(value);
 }
 
 function blockedUrlReason(baseUrl: string | undefined): string | undefined {
@@ -195,9 +197,14 @@ export function isBlockedSpoofHeader(name: string): boolean {
   );
 }
 
-/** Returns a reason when a route targets an OAuth-backed or retired provider, or uses a blocked style or spoofed header. */
+/**
+ * Why a route must not be called over raw HTTP, or undefined when it may be. It fails closed: only a route that says
+ * `authType: "api-key"` passes. A name cannot show that, because an OAuth pool can have any name. The name of an OAuth-only or
+ * a retired provider, the Responses style and a spoofed client header are refused with an API key too.
+ */
 export function blockedRouteReason(route: {
   id: string;
+  authType?: string;
   provider?: string;
   baseUrl?: string;
   style?: string;
@@ -212,40 +219,33 @@ export function blockedRouteReason(route: {
   }
   const urlReason = blockedUrlReason(route.baseUrl);
   if (urlReason) return urlReason;
-  if (route.models) {
-    for (const model of route.models) {
-      const reason = blockedProviderText(model);
-      if (reason) return reason;
-    }
+  for (const model of route.models ?? []) {
+    const reason = blockedModelName(model);
+    if (reason) return reason;
   }
   if (route.style?.trim().toLowerCase() === 'responses') {
     return 'Raw HTTP Responses API routes are blocked (pending migration to @ergondev/agent-gateway)';
   }
-  if (route.headers) {
-    for (const name of Object.keys(route.headers)) {
-      if (isBlockedSpoofHeader(name)) {
-        return `Blocked spoofed client header "${name}"`;
-      }
-    }
+  for (const name of Object.keys(route.headers ?? {})) {
+    if (isBlockedSpoofHeader(name)) return `Blocked spoofed client header "${name}"`;
   }
-  return undefined;
-}
-
-/** Why a model may not be used on any route, from its name alone. */
-export function blockedModelName(model: string): string | undefined {
-  return blockedProviderText(model);
+  if (route.authType === 'api-key') return undefined;
+  if (route.authType === 'oauth') return 'authType "oauth" is blocked from raw HTTP calls (pending migration to @ergondev/agent-gateway)';
+  return `authType ${route.authType ? `"${route.authType}" is not known` : 'is missing'}. Set "api-key" only for a route with a real API key (AGENT_MODEL_AUTH_TYPE for the single route)`;
 }
 
 /** The rule for one model of a route. The catalogue, the default models and the call itself all use it. */
 export function blockedModelReason(route: Parameters<typeof blockedRouteReason>[0], model: string): string | undefined {
-  return blockedRouteReason({ ...route, models: [...(route.models ?? []), model] });
+  return blockedRouteReason(route) ?? blockedModelName(model);
 }
 
 /** One AIS Gateway app. A gateway app serves one provider, so each provider is one route. */
 export interface ModelRoute {
   id: string;
-  /** `anthropic` (Messages) or `openai` (Chat Completions) for standard API-key-backed routes. */
+  /** `anthropic` (Messages) or `openai` (Chat Completions). */
   style: ModelStyle;
+  /** Only `api-key` is loaded and called. See `blockedRouteReason`. */
+  authType: AuthType;
   baseUrl: string;
   apiKey: string;
   /** Extra headers; `{session}` in a value is replaced by a stable id per diagnosis. */
@@ -417,17 +417,12 @@ export function loadModelRoutes(env: NodeJS.ProcessEnv): ModelRoutesConfig {
     const url = (env.AIS_GATEWAY_URL ?? '').replace(/\/+$/, '');
     const token = env.AIS_GATEWAY_TOKEN ?? '';
     const headers = headerMap(env.AGENT_MODEL_HEADERS ? JSON.parse(env.AGENT_MODEL_HEADERS) : undefined, 'AGENT_MODEL_HEADERS');
-    const blocked = blockedRouteReason({ id: 'gateway', baseUrl: url, style: env.AGENT_MODEL_STYLE, headers, models: defaultOrder });
-    if (blocked) {
-      skipped.push({ id: 'gateway', reason: blocked, blocked: true });
-      checkDefaultOrder(defaultOrder, new Set(['gateway']));
-      return { routes, defaultModel, defaultOrder, skipped };
-    }
-    const where = 'AGENT_MODEL_STYLE';
-    const st = style(env.AGENT_MODEL_STYLE, where);
     const missing = missingCredentials('AIS_GATEWAY_URL', url, 'AIS_GATEWAY_TOKEN', token);
+    const blocked = blockedRouteReason({ id: 'gateway', authType: env.AGENT_MODEL_AUTH_TYPE?.trim(), baseUrl: url, style: env.AGENT_MODEL_STYLE, headers, models: defaultOrder });
+    // With no model set up at all, the empty variables are the useful reason.
     if (missing) skipped.push({ id: 'gateway', reason: missing, blocked: false });
-    else routes.push({ id: 'gateway', style: st, baseUrl: url, apiKey: token, headers, maxTokens, timeoutMs });
+    else if (blocked) skipped.push({ id: 'gateway', reason: blocked, blocked: true });
+    else routes.push({ id: 'gateway', style: style(env.AGENT_MODEL_STYLE, 'AGENT_MODEL_STYLE'), authType: 'api-key', baseUrl: url, apiKey: token, headers, maxTokens, timeoutMs });
     checkDefaultOrder(defaultOrder, new Set(['gateway']));
     return { routes, defaultModel, defaultOrder, skipped };
   }
@@ -453,7 +448,8 @@ export function loadModelRoutes(env: NodeJS.ProcessEnv): ModelRoutesConfig {
       if (!Array.isArray(e.models) || e.models.some(m => typeof m !== 'string')) throw new Error(`${where}: models must be an array of strings`);
       models = e.models as string[];
     }
-    const blocked = blockedRouteReason({ id, provider, baseUrl: url, style: typeof e.style === 'string' ? e.style : undefined, urlEnv, tokenEnv, models });
+    const authType = typeof e.authType === 'string' ? e.authType.trim() : undefined;
+    const blocked = blockedRouteReason({ id, authType, provider, baseUrl: url, style: typeof e.style === 'string' ? e.style : undefined, urlEnv, tokenEnv, models });
     if (blocked) {
       skipped.push({ id, reason: blocked, blocked: true });
       continue;
@@ -471,6 +467,7 @@ export function loadModelRoutes(env: NodeJS.ProcessEnv): ModelRoutesConfig {
     routes.push({
       id,
       style: st,
+      authType: 'api-key',
       baseUrl: url,
       apiKey: token,
       headers: headerMap(e.headers, where),
