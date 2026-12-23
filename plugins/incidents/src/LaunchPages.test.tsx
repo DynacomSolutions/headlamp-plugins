@@ -403,7 +403,8 @@ describe('Run with an agent on a diagnosis page', () => {
     renderActions();
     fireEvent.click(await screen.findByRole('button', { name: 'Run the DNS plan with an agent' }));
     const purpose = (await screen.findByLabelText(/Purpose/)) as HTMLInputElement;
-    expect(purpose.value).toBe('Apply the DNS placement plan (DnsDrift)');
+    // The agent reads the purpose as an instruction: no title of a fix and no alert name.
+    expect(purpose.value).toBe('Carry out fix 1 of diagnosis d1');
     // The brief is read only and loads when opened.
     expect(screen.queryByLabelText('Brief')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show the brief the agent gets' }));

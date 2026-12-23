@@ -24,9 +24,12 @@ export interface RunTarget {
   fix: LaunchFix;
 }
 
-/** The text in the purpose box when the dialog opens. */
+/**
+ * The text in the purpose box when the dialog opens. The agent reads the purpose as an instruction, so it
+ * holds no text from a model or from the cluster. The brief shows the title of the fix and the alert as data.
+ */
 export const defaultPurpose = (t: RunTarget): string =>
-  `${t.fix.title} (${t.alertName || 'incident'})`.slice(0, 200);
+  `Carry out fix ${t.fix.index + 1} of diagnosis ${t.diagnosisId}`.slice(0, 200);
 
 /**
  * Asks for an agent run: the purpose, the project and a read-only preview of the brief the
