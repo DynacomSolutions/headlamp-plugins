@@ -43,6 +43,8 @@ jobs:
             case "$path" in
               .github/workflows/*|.pre-commit-config.yaml|Makefile|package.json|package-lock.json|tsconfig.json|scripts/*|LICENSE) shared=1; android=1;;
               android/*) android=1;;
+              shared/push/*) ;; # The awk rule below selects the plugins that ship these files.
+              shared/*) shared=1;;
             esac
           done <<< "$changed"
           if [ "$event" != pull_request ]; then android=1; fi
@@ -51,7 +53,7 @@ jobs:
           if [ "$shared" = 1 ] || [ "$event" != pull_request ]; then
             matrix='["agent-resource","alerting","browser-profiles","dashboards","disk-health","github-runners","gpu-queue","incidents","node-hardware","registry","sites","updates","uptime","usage","vm-images","workflows"]'
           else
-            matrix="$(printf '%s\n' "$changed" | awk -F/ '/^plugins\/(agent-resource|alerting|browser-profiles|dashboards|disk-health|github-runners|gpu-queue|incidents|node-hardware|registry|sites|updates|uptime|usage|vm-images|workflows)\// {print $2}' | sort -u | jq -Rsc 'split("\n") | map(select(length > 0))')"
+            matrix="$(printf '%s\n' "$changed" | awk -F/ '/^plugins\/(agent-resource|alerting|browser-profiles|dashboards|disk-health|github-runners|gpu-queue|incidents|node-hardware|registry|sites|updates|uptime|usage|vm-images|workflows)\// {print $2} /^shared\/push\// {print "alerting"; print "incidents"}' | sort -u | jq -Rsc 'split("\n") | map(select(length > 0))')"
           fi
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           if [ "$matrix" = '[]' ]; then has_changes=false; else has_changes=true; fi
