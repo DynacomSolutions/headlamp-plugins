@@ -46,4 +46,4 @@ Example `defaults.json`:
 
 ## VNC viewer
 
-Clicking **VNC** on an idle profile starts the profile with client `headlamp-vnc` and waits until it is running. The viewer panel opens inside the Browser Profiles page and points its iframe at the launcher's `vncProxyPath` through the Kubernetes service proxy. When `vncProxyPath` is absent, it falls back to `vncUrl`.
+Clicking **VNC** on an idle profile starts the profile with client `headlamp-vnc` and waits until it is running or the start fails. While the profile starts, the page refreshes 2 seconds after each answer. The viewer panel opens inside the Browser Profiles page and points its iframe at the launcher's `vncProxyPath` through the Kubernetes service proxy. When `vncProxyPath` is absent, it falls back to `vncUrl`, which must be an absolute `http` or `https` URL.

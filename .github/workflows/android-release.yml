@@ -30,12 +30,6 @@ jobs:
     env:
       # A push that changes only listing files, or a manual run with listing_only, publishes the listing and no bundle.
       LISTING_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.listing_only }}
-      HEADLAMPS_UPLOAD_KEYSTORE_BASE64: ${{ secrets.HEADLAMPS_UPLOAD_KEYSTORE_BASE64 }}
-      HEADLAMPS_UPLOAD_STORE_PASSWORD: ${{ secrets.HEADLAMPS_UPLOAD_STORE_PASSWORD }}
-      HEADLAMPS_UPLOAD_KEY_ALIAS: ${{ secrets.HEADLAMPS_UPLOAD_KEY_ALIAS }}
-      HEADLAMPS_UPLOAD_KEY_PASSWORD: ${{ secrets.HEADLAMPS_UPLOAD_KEY_PASSWORD }}
-      HEADLAMPS_APPLICATION_ID: ${{ secrets.HEADLAMPS_APPLICATION_ID }}
-      HEADLAMPS_TWA_HOST: ${{ secrets.HEADLAMPS_TWA_HOST }}
       EXPECTED_SHA256: 6D:DC:D5:F6:A9:4F:4E:F6:13:85:6B:12:E8:D1:B1:BB:9E:82:D1:8F:09:24:3A:FD:23:94:00:19:8E:F7:15:68
     steps:
       - uses: actions/checkout@v7
@@ -54,7 +48,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - uses: gradle/actions/setup-gradle@v6
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         if: env.LISTING_ONLY != 'true'
       - name: Install Android SDK packages
         if: env.LISTING_ONLY != 'true'
@@ -67,6 +61,14 @@ jobs:
       - name: Test and build the signed bundle
         if: env.LISTING_ONLY != 'true'
         working-directory: android
+        # Each secret goes only to the step that uses it, never to the whole job.
+        env:
+          HEADLAMPS_UPLOAD_KEYSTORE_BASE64: ${{ secrets.HEADLAMPS_UPLOAD_KEYSTORE_BASE64 }}
+          HEADLAMPS_UPLOAD_STORE_PASSWORD: ${{ secrets.HEADLAMPS_UPLOAD_STORE_PASSWORD }}
+          HEADLAMPS_UPLOAD_KEY_ALIAS: ${{ secrets.HEADLAMPS_UPLOAD_KEY_ALIAS }}
+          HEADLAMPS_UPLOAD_KEY_PASSWORD: ${{ secrets.HEADLAMPS_UPLOAD_KEY_PASSWORD }}
+          HEADLAMPS_APPLICATION_ID: ${{ secrets.HEADLAMPS_APPLICATION_ID }}
+          HEADLAMPS_TWA_HOST: ${{ secrets.HEADLAMPS_TWA_HOST }}
         run: ./gradlew --no-daemon testDebugUnitTest bundleRelease
       - name: Verify the signer
         if: env.LISTING_ONLY != 'true'
@@ -90,6 +92,7 @@ jobs:
           node-version: 22
       - name: Publish to Google Play
         env:
+          HEADLAMPS_APPLICATION_ID: ${{ secrets.HEADLAMPS_APPLICATION_ID }}
           PLAY_SERVICE_ACCOUNT_JSON_BASE64: ${{ secrets.HEADLAMPS_PLAY_SERVICE_ACCOUNT_JSON_BASE64 }}
           DRY_RUN: ${{ github.event_name != 'push' && !inputs.publish }}
         run: |

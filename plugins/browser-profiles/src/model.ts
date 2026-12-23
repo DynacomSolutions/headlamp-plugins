@@ -368,7 +368,8 @@ export function parseProfilesResponse(json: unknown): ProfilesResponse {
  * Builds the iframe URL for a profile's VNC viewer.
  * Prefers the centralised launcher proxy path through Headlamp's Kubernetes
  * service proxy, appending vncQuery. Falls back to profile.vncUrl when
- * vncProxyPath is absent.
+ * vncProxyPath is absent. That one must be an absolute http or https URL: another
+ * scheme, such as javascript:, would run code in the page of Headlamp.
  */
 export function buildVncIframeUrl(s: Settings, profile: BrowserProfile): string | null {
   const proxyPath = profile.vncProxyPath?.trim();
@@ -379,11 +380,12 @@ export function buildVncIframeUrl(s: Settings, profile: BrowserProfile): string 
     if (!query) return base;
     return `${base}${base.includes('?') ? '&' : '?'}${query}`;
   }
-  const directUrl = profile.vncUrl?.trim();
-  if (directUrl) {
-    return directUrl;
+  try {
+    const direct = new URL(profile.vncUrl ?? '');
+    return direct.protocol === 'http:' || direct.protocol === 'https:' ? direct.href : null;
+  } catch {
+    return null; // absent, or not an absolute URL
   }
-  return null;
 }
 
 /* ---------- filtering ---------- */

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockRequest = vi.fn();
 
@@ -20,6 +21,7 @@ import {
   releaseLease,
   startProfile,
   stopProfile,
+  useProfiles,
 } from './data';
 import { DEFAULT_SETTINGS } from './model';
 
@@ -106,5 +108,67 @@ describe('API client', () => {
     expect(describeError({ message: 'Bad Request - profile already running' })).toBe(
       'profile already running'
     );
+  });
+});
+
+describe('useProfiles', () => {
+  /** One entry for each request, in order. The test answers them by hand. */
+  let answers: { resolve: (version: string) => void; reject: (e: Error) => void }[];
+  const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    answers = [];
+    mockRequest.mockReset().mockImplementation(
+      () =>
+        new Promise((resolve, reject) => {
+          answers.push({ resolve: v => resolve({ launcherVersion: v, profiles: [] }), reject });
+        })
+    );
+  });
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it('starts the next poll only after the last one is over, also after an error', async () => {
+    const { result, unmount } = renderHook(() => useProfiles(DEFAULT_SETTINGS));
+    await advance(60_000);
+    expect(answers).toHaveLength(1);
+
+    answers[0].resolve('1');
+    await advance(9_999);
+    expect(result.current.data?.launcherVersion).toBe('1');
+    expect(answers).toHaveLength(1);
+    await advance(1);
+    expect(answers).toHaveLength(2);
+
+    answers[1].reject(new Error('launcher is away'));
+    await advance(10_000);
+    expect(result.current.error).toBe('launcher is away');
+    expect(result.current.data?.launcherVersion).toBe('1');
+    expect(answers).toHaveLength(3);
+
+    answers[2].resolve('2');
+    await advance(0);
+    unmount();
+    await advance(60_000);
+    expect(answers).toHaveLength(3);
+  });
+
+  it('drops the answer of a request that a refresh replaced', async () => {
+    const { result } = renderHook(() => useProfiles(DEFAULT_SETTINGS));
+    act(() => result.current.refresh());
+    expect(answers).toHaveLength(2);
+    answers[0].resolve('old');
+    await advance(0);
+    expect(result.current.data).toBeNull();
+
+    answers[1].resolve('new');
+    await advance(0);
+    expect(result.current.data?.launcherVersion).toBe('new');
+    // Only the newest request starts a timer.
+    await advance(10_000);
+    expect(answers).toHaveLength(3);
   });
 });

@@ -98,7 +98,10 @@ export function writeBackend(backend: string): string {
   return orderedCandidates(backend)[0];
 }
 
-/** Polls the backend through the Kubernetes API service proxy while the page is mounted. */
+/**
+ * Polls the backend through the Kubernetes API service proxy while the page is mounted. The wait for the
+ * next poll starts when the last one is over, so polls never overlap.
+ */
 export function useAgentResource(s: Settings): StateResult {
   const [res, setRes] = React.useState<Omit<StateResult, 'refresh'>>({
     state: null,
@@ -108,6 +111,7 @@ export function useAgentResource(s: Settings): StateResult {
   const [tick, setTick] = React.useState(0);
   React.useEffect(() => {
     let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       backendUrl(s.backend, '/api/state');
     } catch (e: any) {
@@ -121,12 +125,12 @@ export function useAgentResource(s: Settings): StateResult {
       } catch (e: any) {
         if (alive) setRes(r => ({ ...r, loading: false, error: describeError(e) }));
       }
+      if (alive) timer = setTimeout(load, s.refreshSeconds * 1000);
     };
     load();
-    const t = setInterval(load, s.refreshSeconds * 1000);
     return () => {
       alive = false;
-      clearInterval(t);
+      clearTimeout(timer);
     };
   }, [s.backend, s.refreshSeconds, tick]);
   const refresh = React.useCallback(() => setTick(n => n + 1), []);

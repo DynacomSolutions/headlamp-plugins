@@ -2,10 +2,6 @@ name: check
 on:
   push:
     branches: [main]
-    paths-ignore: [TASKS.md]
-  schedule:
-    - cron: '0 6 * * 1'
-  # The required job must report a result even for a board-only PR.
   pull_request:
 permissions:
   contents: read
@@ -17,7 +13,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      board_only: ${{ steps.detect.outputs.board_only }}
       matrix: ${{ steps.detect.outputs.matrix }}
       has_changes: ${{ steps.detect.outputs.has_changes }}
       android: ${{ steps.detect.outputs.android }}
@@ -28,21 +23,20 @@ jobs:
         shell: bash
         run: |
           event="${{ github.event_name }}"
-          board_only=false
           if [ "$event" = pull_request ]; then
             base="$(git merge-base "${{ github.event.pull_request.base.sha }}" HEAD)"
             changed="$(git diff --no-renames --name-only "$base" HEAD)"
-            if [ "$changed" = TASKS.md ]; then board_only=true; fi
           else
             changed=''
           fi
-          echo "board_only=$board_only" >> "$GITHUB_OUTPUT"
           shared=0
           android=0
           while IFS= read -r path; do
             case "$path" in
               .github/workflows/*|.pre-commit-config.yaml|Makefile|package.json|package-lock.json|tsconfig.json|scripts/*|LICENSE) shared=1; android=1;;
               android/*) android=1;;
+              shared/push/*) ;; # The awk rule below selects the plugins that ship these files.
+              shared/*) shared=1;;
             esac
           done <<< "$changed"
           if [ "$event" != pull_request ]; then android=1; fi
@@ -51,15 +45,12 @@ jobs:
           if [ "$shared" = 1 ] || [ "$event" != pull_request ]; then
             matrix='["agent-resource","alerting","browser-profiles","dashboards","disk-health","github-runners","gpu-queue","incidents","node-hardware","registry","sites","updates","uptime","usage","vm-images","workflows"]'
           else
-            matrix="$(printf '%s\n' "$changed" | awk -F/ '/^plugins\/(agent-resource|alerting|browser-profiles|dashboards|disk-health|github-runners|gpu-queue|incidents|node-hardware|registry|sites|updates|uptime|usage|vm-images|workflows)\// {print $2}' | sort -u | jq -Rsc 'split("\n") | map(select(length > 0))')"
+            matrix="$(printf '%s\n' "$changed" | awk -F/ '/^plugins\/(agent-resource|alerting|browser-profiles|dashboards|disk-health|github-runners|gpu-queue|incidents|node-hardware|registry|sites|updates|uptime|usage|vm-images|workflows)\// {print $2} /^shared\/push\// {print "alerting"; print "incidents"}' | sort -u | jq -Rsc 'split("\n") | map(select(length > 0))')"
           fi
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
           if [ "$matrix" = '[]' ]; then has_changes=false; else has_changes=true; fi
           echo "has_changes=$has_changes" >> "$GITHUB_OUTPUT"
   generic-checks:
-    needs: changes
-    # If detection fails, run the checks.
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.board_only != 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -74,13 +65,11 @@ jobs:
           tar -xzf "gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" gitleaks && sudo install gitleaks /usr/local/bin/gitleaks
       - run: gitleaks git --no-banner --redact --verbose
       - name: Identifier checks
-        run: scripts/check-identifiers.sh --all
+        run: scripts/check-identifiers.sh --all && node --test scripts/check-identifiers.test.mjs
       - name: Dashboard links
         # No link in a dashboard or kiosk view leaves the dashboard. Node is on the runner image.
         run: node scripts/check-dashboard-links.mjs && node --test scripts/check-dashboard-links.test.mjs
   private-identifiers:
-    needs: changes
-    if: needs.changes.outputs.board_only != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -180,7 +169,7 @@ jobs:
           fi
       - run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug bundleRelease
   gate:
-    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.board_only != 'true')
+    if: always()
     needs: [changes, generic-checks, private-identifiers, plugin, agent, android]
     runs-on: ubuntu-latest
     timeout-minutes: 5

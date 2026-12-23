@@ -218,7 +218,12 @@ export interface StateResult extends StatePayload {
   error: string | null;
 }
 
-/** Polls the state API every 15 seconds while the page is mounted. */
+/** The wait between the end of a poll and the next poll. */
+const STATE_POLL_MS = 15_000;
+/** Ends a direct request that gets no answer, because the next poll waits for it. Headlamp's request helper has the same limit. */
+const STATE_TIMEOUT_MS = 120_000;
+
+/** Polls the state API while the page is mounted. The next poll waits for the last one, so polls never overlap. */
 export function useStateApi(url: string): StateResult {
   const [res, setRes] = React.useState<StateResult>({
     channels: [],
@@ -229,12 +234,13 @@ export function useStateApi(url: string): StateResult {
   React.useEffect(() => {
     if (!url) return;
     let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const target = resolveEndpoint(url);
     const load = async () => {
       try {
         const json = target.proxied
           ? await ApiProxy.request(target.url)
-          : await fetch(target.url).then(r => {
+          : await fetch(target.url, { signal: AbortSignal.timeout(STATE_TIMEOUT_MS) }).then(r => {
               if (!r.ok) throw new Error(`State API returned HTTP ${r.status}`);
               return r.json();
             });
@@ -242,12 +248,12 @@ export function useStateApi(url: string): StateResult {
       } catch (e: any) {
         if (alive) setRes(r => ({ ...r, loading: false, error: String(e?.message || e) }));
       }
+      if (alive) timer = setTimeout(load, STATE_POLL_MS);
     };
     load();
-    const t = setInterval(load, 15000);
     return () => {
       alive = false;
-      clearInterval(t);
+      clearTimeout(timer);
     };
   }, [url]);
   return res;

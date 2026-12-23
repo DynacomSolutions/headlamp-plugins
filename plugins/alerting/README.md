@@ -179,7 +179,7 @@ spec:
 
 ## Status page
 
-`GET <state API URL>` is polled every 15 seconds and rendered as a table, with
+`GET <state API URL>` is polled 15 seconds after each answer and rendered as a table, with
 the reported `routing` mode and `channels` above it. Expected shape (extra
 fields are ignored; episodes are grouped by `target` client-side, and nested
 per-target `episodes` are still accepted):

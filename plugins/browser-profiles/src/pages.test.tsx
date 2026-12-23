@@ -1,9 +1,10 @@
 import '@testing-library/jest-dom/vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { ApiProxy } from '@kinvolk/headlamp-plugin/lib';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import React from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SETTINGS, parseProfilesResponse } from './model';
-import { BrowserProfilesView } from './pages';
+import { BrowserProfilesPage, BrowserProfilesView } from './pages';
 
 vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
   ApiProxy: { request: vi.fn() },
@@ -286,5 +287,133 @@ describe('BrowserProfilesView', () => {
     expect(
       within(viewer).getByText(/Starting profile research and waiting for the VNC endpoint/)
     ).toBeInTheDocument();
+  });
+});
+
+describe('faster refresh while the profile of the VNC panel starts', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it.each([
+    { refreshSeconds: 10, what: 'a faster refresh', calls: 1 },
+    { refreshSeconds: 2, what: 'no second timer, because it is as fast', calls: 0 },
+  ])('a normal poll of $refreshSeconds s gets $what', async c => {
+    const onRefresh = vi.fn();
+    render(
+      <BrowserProfilesView
+        settings={{ ...DEFAULT_SETTINGS, refreshSeconds: c.refreshSeconds }}
+        data={parseProfilesResponse({ profiles: [{ name: 'one', status: 'starting' }] })}
+        loading={false}
+        error={null}
+        lastUpdatedAt={NOW}
+        nowMs={NOW}
+        onRefresh={onRefresh}
+      />
+    );
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(onRefresh).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'VNC' }));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(onRefresh).toHaveBeenCalledTimes(c.calls);
+  });
+});
+
+describe('VNC start on the page', () => {
+  const request = vi.mocked(ApiProxy.request);
+  /** The status that the launcher gives each profile. An answer holds the status at the time of its request. */
+  let status: Record<string, string>;
+  /** What the launcher does with a start request. */
+  let start: (name: string) => unknown;
+  const lists = () => request.mock.calls.filter(([, opts]) => !opts).length;
+  /** Moves the clock in small steps, so that React renders between two timers as in a browser. */
+  const advance = async (ms: number) => {
+    for (let left = ms; left >= 0; left -= 500) {
+      await act(() => vi.advanceTimersByTimeAsync(Math.min(left, 500)));
+    }
+  };
+  const openVnc = async (name: string) => {
+    const row = screen.getByText(name, { selector: 'td *' }).closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'VNC' }));
+    await advance(0);
+  };
+  /** Only the normal poll is left. It comes 10 s after the last answer, so not in the next 8 s. */
+  const expectNormalPoll = async () => {
+    const before = lists();
+    await advance(8000);
+    expect(lists()).toBe(before);
+  };
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
+    status = { one: 'idle', two: 'idle' };
+    start = name => (status[name] = 'starting');
+    request.mockReset().mockImplementation(async (url, opts) => {
+      const name = /profiles\/(\w+)\/start$/.exec(url)?.[1];
+      if (opts && name) return start(name);
+      const vncUrl = 'https://vnc.example.com/';
+      const profiles = Object.entries(status).map(([n, s]) => ({ name: n, status: s, vncUrl }));
+      return new Promise(resolve => setTimeout(() => resolve({ profiles }), 3000));
+    });
+    render(<BrowserProfilesPage />);
+    await advance(3000);
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('shows the session when each answer takes longer than the wait between two refreshes', async () => {
+    await openVnc('one');
+    // The start takes more than one refresh. Each refresh comes 2 s after an answer, and an answer takes 3 s.
+    await advance(9000);
+    expect(screen.getByText(/Starting profile one/)).toBeInTheDocument();
+    status.one = 'running';
+    await advance(5000);
+    expect(screen.getByTitle('VNC session for one')).toBeInTheDocument();
+    await expectNormalPoll();
+  });
+
+  it('ends the wait when the start request fails', async () => {
+    start = () => Promise.reject(new Error('Conflict - no capacity'));
+    await openVnc('one');
+    expect(screen.getByText('no capacity')).toBeInTheDocument();
+    expect(screen.queryByText(/Starting profile/)).not.toBeInTheDocument();
+    expect(screen.getByText(/VNC endpoint is not available for one/)).toBeInTheDocument();
+    await expectNormalPoll();
+  });
+
+  it('ends the wait when the profile fails', async () => {
+    start = name => (status[name] = 'error');
+    await openVnc('one');
+    expect(screen.getByText(/Starting profile one/)).toBeInTheDocument();
+    await advance(3000);
+    expect(screen.queryByText(/Starting profile/)).not.toBeInTheDocument();
+    await expectNormalPoll();
+  });
+
+  it('ends the wait when the profile stops before it runs', async () => {
+    await openVnc('one');
+    await advance(3000);
+    expect(screen.getByText(/Starting profile one/)).toBeInTheDocument();
+    status.one = 'idle';
+    await advance(5000);
+    expect(screen.queryByText(/Starting profile/)).not.toBeInTheDocument();
+    await expectNormalPoll();
+  });
+
+  it('keeps the wait for another profile when an older start fails', async () => {
+    let fail: (e: Error) => void = () => {};
+    start = () => new Promise((_, reject) => (fail = reject));
+    await openVnc('one');
+    start = () => ({});
+    await openVnc('two');
+    fail(new Error('no capacity'));
+    await advance(0);
+    expect(screen.getByText(/Starting profile two/)).toBeInTheDocument();
   });
 });

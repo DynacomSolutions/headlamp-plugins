@@ -20,6 +20,7 @@ export interface VncViewerPanelProps {
   profile: BrowserProfile;
   settings: Settings;
   busy: boolean;
+  /** True while the panel waits for the profile to start. */
   starting: boolean;
   onClearAttention: (name: string) => void;
   onDisconnect: (name: string) => void;
@@ -197,7 +198,7 @@ export function VncViewerPanel(props: VncViewerPanelProps) {
             p: 3,
           }}
         >
-          {starting || profile.status === 'starting' || profile.status === 'idle' ? (
+          {starting ? (
             <>
               <CircularProgress size={32} />
               <Typography variant="body2" color="text.secondary">
