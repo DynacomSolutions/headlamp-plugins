@@ -256,7 +256,7 @@ export class PushService {
    * is reached or no model is configured. It reaches the same devices as a ready diagnosis, so the incident is not missed. Never throws.
    */
   async notifyIncident(d: Diagnosis): Promise<number> {
-    if (!this.enabled || d.status !== 'skipped') return 0;
+    if (!this.enabled || d.status !== 'skipped' || isQuietTest(d)) return 0;
     try {
       const title = brief(`Incident opened: ${d.alert.name} (${d.alert.severity || 'no severity'})`, TITLE_CHARS);
       const why = d.skipped?.cause && d.skipped.cause !== 'setting_off' ? `${d.skipped.reason}.` : 'Automatic investigations are off. Open the incident to start one.';

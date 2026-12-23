@@ -299,6 +299,19 @@ describe('PushService', () => {
     expect(payload).toMatchObject({ kind: 'diagnosis', title: 'Incident opened: KubePodCrashLooping (critical)', tag: 'incident-s-1', url: '/c/main/incidents/s-1' });
   });
 
+  it('sends no push for a test incident that opened with no investigation, unless it asks for one', async () => {
+    const svc = pushService();
+    const { service } = make(svc.fetchImpl);
+    const d = device();
+    await service.subscribe(d.id, subscribeBody(d));
+    const test = diagnosis('t-1', 'critical', { status: 'skipped' });
+    test.alert.labels = { ...test.alert.labels, test: 'true' };
+    expect(await service.notifyIncident(test)).toBe(0);
+    expect(svc.sent).toHaveLength(0);
+    test.alert.labels.push = 'true';
+    expect(await service.notifyIncident(test)).toBe(1);
+  });
+
   it('says why an incident has no investigation when the alert has no text of its own', async () => {
     const svc = pushService();
     const { service } = make(svc.fetchImpl);
