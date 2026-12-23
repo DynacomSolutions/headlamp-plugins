@@ -377,10 +377,15 @@ describe('ordered default models', () => {
 
 describe('records the model that answered', () => {
   let dir: string;
+  const services: ChatService[] = [];
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'agent-fallback-'));
   });
-  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+  afterEach(async () => {
+    // A chat shows the end of its turn before that is in the file. The drain waits for the file.
+    for (const chats of services.splice(0)) await chats.drain();
+    rmSync(dir, { recursive: true, force: true });
+  });
 
   const until = async (fn: () => boolean) => {
     for (let i = 0; i < 400 && !fn(); i++) await new Promise(r => setTimeout(r, 5));
@@ -396,6 +401,7 @@ describe('records the model that answered', () => {
       catalogue: c,
       maxTurns: 3,
     });
+    services.push(chats);
     return { c, chats, store };
   };
 

@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ChatError, ChatService, RESTART_NOTE, systemPrompt, trimHistory } from '../src/agent/chat.js';
+import { ChatError, ChatService, RESTART_NOTE, systemPrompt, trimHistory, type ChatDeps } from '../src/agent/chat.js';
 import { ModelCatalogue } from '../src/agent/catalogue.js';
 import type { ToolHost } from '../src/agent/engine.js';
 import type { Message } from '../src/agent/model.js';
@@ -74,13 +74,22 @@ const until = async (fn: () => boolean) => {
 };
 
 let dir: string;
+const services: ChatService[] = [];
+/** Makes a chat service that is drained before `dir` goes. */
+const open = (deps: ChatDeps): ChatService => {
+  const chats = new ChatService(deps);
+  services.push(chats);
+  return chats;
+};
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'agent-chats-'));
   script.queue = [];
   script.requests = [];
   stubGateway();
 });
-afterEach(() => {
+afterEach(async () => {
+  // A chat shows the end of its turn before that is in the file. The drain waits for the file.
+  for (const chats of services.splice(0)) await chats.drain();
   vi.unstubAllGlobals();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -88,7 +97,7 @@ afterEach(() => {
 function service(calls: string[] = [], overrides: { maxTurns?: number; diagnoses?: DiagnosisStore; timeoutMs?: number; maxModelCalls?: number } = {}) {
   const store = new ChatStore(dir);
   const diagnoses = overrides.diagnoses ?? new MemoryDiagnosisStore();
-  const chats = new ChatService({ store, diagnoses, tools: host(calls), catalogue: new ModelCatalogue(models()), maxTurns: overrides.maxTurns ?? 3, ...(overrides.timeoutMs ? { timeoutMs: overrides.timeoutMs } : {}), ...(overrides.maxModelCalls ? { maxModelCalls: overrides.maxModelCalls } : {}) });
+  const chats = open({ store, diagnoses, tools: host(calls), catalogue: new ModelCatalogue(models()), maxTurns: overrides.maxTurns ?? 3, ...(overrides.timeoutMs ? { timeoutMs: overrides.timeoutMs } : {}), ...(overrides.maxModelCalls ? { maxModelCalls: overrides.maxModelCalls } : {}) });
   return { store, chats, diagnoses };
 }
 
@@ -225,7 +234,7 @@ describe('chat service', () => {
       },
     };
     const store = new ChatStore(dir);
-    const chats = new ChatService({ store, diagnoses: new MemoryDiagnosisStore(), tools: slow, catalogue: new ModelCatalogue(models()), maxTurns: 3 });
+    const chats = open({ store, diagnoses: new MemoryDiagnosisStore(), tools: slow, catalogue: new ModelCatalogue(models()), maxTurns: 3 });
     script.queue.push({ calls: [{ name: 'get_resource', args: { reason: 'wait' } }] }, { text: 'Done.' });
     const { id } = await chats.create({});
     await chats.send(id, 'go');
@@ -293,7 +302,7 @@ describe('chat service', () => {
   it('closes the tool calls that had no result when the limit hits during a tool call', async () => {
     const slowHost: ToolHost = { ...host(), call: async () => { await new Promise(r => setTimeout(r, 2000)); return { ok: true, summary: 'late', data: {} }; } };
     const store = new ChatStore(dir);
-    const chats = new ChatService({ store, diagnoses: new MemoryDiagnosisStore(), tools: slowHost, catalogue: new ModelCatalogue(models()), maxTurns: 3, timeoutMs: 200 });
+    const chats = open({ store, diagnoses: new MemoryDiagnosisStore(), tools: slowHost, catalogue: new ModelCatalogue(models()), maxTurns: 3, timeoutMs: 200 });
     script.queue.push(async () => ({ calls: [{ name: 'get_resource', args: { reason: 'slow' } }, { name: 'get_resource', args: { reason: 'slower' } }] }));
     script.queue.push(async () => ({ text: 'Answer without the slow tools.' }));
     const { id } = await chats.create({});
@@ -388,7 +397,7 @@ describe('chat service', () => {
     const config = models();
     config.routes[0].contextWindow = 1000;
     const store = new ChatStore(dir);
-    const chats = new ChatService({ store, diagnoses: new MemoryDiagnosisStore(), tools: host(), catalogue: new ModelCatalogue(config), maxTurns: 3 });
+    const chats = open({ store, diagnoses: new MemoryDiagnosisStore(), tools: host(), catalogue: new ModelCatalogue(config), maxTurns: 3 });
     // The first call reports 950 tokens of input, 95% of the window.
     vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
@@ -417,7 +426,7 @@ describe('chat service', () => {
     const config = models();
     config.routes[0].pricing = { input: 3, output: 15 };
     const store = new ChatStore(dir);
-    const chats = new ChatService({ store, diagnoses: new MemoryDiagnosisStore(), tools: host(), catalogue: new ModelCatalogue(config), maxTurns: 3 });
+    const chats = open({ store, diagnoses: new MemoryDiagnosisStore(), tools: host(), catalogue: new ModelCatalogue(config), maxTurns: 3 });
     vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
       if (!String(input).startsWith(GW) || String(input).endsWith('/models')) return realFetch(input as string, init);
       return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1000, completion_tokens: 100 } }), { status: 200 });
@@ -438,7 +447,7 @@ describe('chat service', () => {
       skipped: [],
     };
     const store = new ChatStore(dir);
-    const chats = new ChatService({ store, diagnoses: new MemoryDiagnosisStore(), tools: host(), catalogue: new ModelCatalogue(config), maxTurns: 3 });
+    const chats = open({ store, diagnoses: new MemoryDiagnosisStore(), tools: host(), catalogue: new ModelCatalogue(config), maxTurns: 3 });
     const urls: string[] = [];
     vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
@@ -601,11 +610,34 @@ describe('chat turns on the disk', () => {
     expect(writes.mock.calls.length).toBeLessThan(10);
   });
 
+  it('does not end the drain while the end of a turn is on its way to the disk', async () => {
+    const { chats, store } = service();
+    const { id } = await chats.create({});
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>(r => (release = r));
+    const write = (store as any).writeFile.bind(store);
+    script.queue.push(async () => {
+      // The write with the message of the person has started. The next one is the end of the turn.
+      vi.spyOn(store as any, 'writeFile').mockImplementation(chat => slow.then(() => write(chat)));
+      return { text: 'Done.' };
+    });
+    await chats.send(id, 'go');
+    await until(() => !(chats.get(id) as any).running);
+    let drained = false;
+    const drain = chats.drain().then(() => (drained = true));
+    await new Promise(r => setTimeout(r, 20));
+    expect(drained).toBe(false);
+    expect(onDisk(id).messages[1]!.status).toBe('running');
+    release();
+    await drain;
+    expect(onDisk(id).messages[1]).toMatchObject({ status: 'done', text: 'Done.' });
+  });
+
   it('has a turn that the shutdown stopped on the disk when the drain ends', async () => {
     let started = false;
     const slow: ToolHost = { ...host(), call: () => ((started = true), new Promise(() => undefined)) };
     const store = new ChatStore(dir);
-    const chats = new ChatService({ store, diagnoses: new MemoryDiagnosisStore(), tools: slow, catalogue: new ModelCatalogue(models()), maxTurns: 3 });
+    const chats = open({ store, diagnoses: new MemoryDiagnosisStore(), tools: slow, catalogue: new ModelCatalogue(models()), maxTurns: 3 });
     script.queue.push({ calls: [{ name: 'get_resource', args: { reason: 'wait' } }] });
     const { id } = await chats.create({});
     await chats.send(id, 'go');
