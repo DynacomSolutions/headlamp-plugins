@@ -635,10 +635,11 @@ text, the steps, the thinking and the usage during the turn. Stop (`POST
 Chats are one file each, `chats/<id>.json` under `DATA_DIR`, and live in memory
 without it. The title is the first user message, cut to 60 characters. A turn
 that a restart interrupted is marked `failed` with the error `interrupted by
-restart`. A new chat, a message of a person, a changed title and the end of a turn
-are written at once. The steps of a running turn are written once a second at most,
-and the shutdown writes what is left. A file that the service cannot read stays in
-place, and the log line `chat file skipped` names it with the reason.
+restart`. A new chat, a message of a person, a changed title and a stop are written
+before the route answers. The end of a turn is written at once. The steps of a
+running turn are written once a second at most, and the shutdown writes what is
+left. A file that the service cannot read stays in place, and the log line `chat
+file skipped` names it with the reason.
 
 ## Push notifications
 

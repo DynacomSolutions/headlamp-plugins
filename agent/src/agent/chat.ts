@@ -278,7 +278,7 @@ export class ChatService {
 
   async delete(id: string): Promise<void> {
     this.chat(id);
-    this.cancel(id);
+    this.stop(id, 'cancelled');
     await this.deps.store.delete(id);
   }
 
@@ -316,15 +316,17 @@ export class ChatService {
     return { messageId: reply.id };
   }
 
-  /** Aborts the running turn of a chat. Safe to call when none runs. */
-  cancel(id: string): void {
+  /** Aborts the running turn of a chat. Resolves when the stop is in its file. Safe to call when none runs. */
+  async cancel(id: string): Promise<void> {
     this.chat(id);
     this.stop(id, 'cancelled');
+    await this.deps.store.flushOrLog(id);
   }
 
   /**
    * The pod stops. A turn can run for 15 minutes, and a pod does not wait so long: every running turn ends now with a note that the agent
    * restarted, so the person sees why and can send the message again. A diagnosis keeps its lease and another pod takes it over.
+   * A turn that ended by itself shows its end a moment before its file does, so this waits for the writes of those turns too.
    */
   async drain(): Promise<void> {
     for (const id of [...this.turns.keys()]) this.stop(id, 'failed', RESTART_NOTE);

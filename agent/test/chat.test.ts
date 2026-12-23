@@ -195,13 +195,13 @@ describe('chat service', () => {
     const { id } = await chats.create({});
     await chats.send(id, 'hello');
     await until(() => script.requests.length === 2);
-    chats.cancel(id);
+    await chats.cancel(id);
     const c = chats.get(id) as any;
     expect(c.running).toBe(false);
     expect(c.messages[1]).toMatchObject({ status: 'cancelled', thinking: 'Looking.' });
     await new Promise(r => setTimeout(r, 20));
     expect((chats.get(id) as any).messages[1].status).toBe('cancelled');
-    chats.cancel(id);
+    await chats.cancel(id);
     await expect(chats.send(id, 'next')).resolves.toBeTruthy();
   });
 
@@ -261,7 +261,7 @@ describe('chat service', () => {
     const { id } = await chats.create({});
     await chats.send(id, 'hello');
     await until(() => script.requests.length === 1);
-    chats.cancel(id);
+    await chats.cancel(id);
     await until(() => aborted);
     expect((chats.get(id) as any).messages[1].status).toBe('cancelled');
   });
@@ -610,6 +610,17 @@ describe('chat turns on the disk', () => {
     expect(writes.mock.calls.length).toBeLessThan(10);
   });
 
+  it('has the stop of a turn on the disk when the cancel resolves', async () => {
+    const { chats } = service();
+    script.queue.push(() => new Promise<Reply>(() => undefined));
+    const { id } = await chats.create({});
+    await chats.send(id, 'go');
+    await until(() => script.requests.length === 1);
+    expect(onDisk(id).messages[1]!.status).toBe('running');
+    await chats.cancel(id);
+    expect(onDisk(id).messages[1]!.status).toBe('cancelled');
+  });
+
   it('does not end the drain while the end of a turn is on its way to the disk', async () => {
     const { chats, store } = service();
     const { id } = await chats.create({});
@@ -731,6 +742,31 @@ describe('chat routes', () => {
       expect((await api(base, 'GET', `/api/chats/${id}`)).status).toBe(404);
     } finally {
       await server.close();
+    }
+  });
+});
+
+describe('chat cancel route', () => {
+  it('answers when the stop is on the disk, also when the disk is slow', async () => {
+    const write = (ChatStore.prototype as any).writeFile;
+    const slow = vi.spyOn(ChatStore.prototype as any, 'writeFile').mockImplementation(async function (this: ChatStore, chat) {
+      await new Promise(r => setTimeout(r, 50));
+      return write.call(this, chat);
+    });
+    const config = { ...loadConfig({} as NodeJS.ProcessEnv), port: 0, host: '127.0.0.1', kubeApi: 'http://127.0.0.1:1', kubeTokenFile: '/nonexistent', dataDir: dir, models: models() };
+    const server = await startServer(config, 'test');
+    const post = (path: string, body: unknown) => realFetch(`http://127.0.0.1:${server.port}/api/chats${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    try {
+      script.queue.push(() => new Promise<Reply>(() => undefined));
+      const { id } = (await (await post('', {})).json()) as { id: string };
+      expect((await post(`/${id}/messages`, { text: 'go' })).status).toBe(202);
+      await until(() => script.requests.length === 1);
+      expect((await post(`/${id}/cancel`, {})).status).toBe(200);
+      expect(JSON.parse(readFileSync(join(dir, 'chats', `${id}.json`), 'utf8')).messages[1].status).toBe('cancelled');
+      expect((await post('/missing/cancel', {})).status).toBe(404);
+    } finally {
+      await server.close();
+      slow.mockRestore();
     }
   });
 });

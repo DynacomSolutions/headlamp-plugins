@@ -986,7 +986,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
             return send(res, 202, await chats.send(id, body.text, body.model, body.push, body.identity));
           }
           if (id && action === 'cancel' && req.method === 'POST') {
-            chats.cancel(id);
+            await chats.cancel(id);
             return send(res, 200, { ok: true });
           }
         } catch (error) {
