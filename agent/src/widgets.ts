@@ -83,6 +83,8 @@ export interface PanelBody {
   rows: Row[];
   series?: Series[];
   rings?: Ring[];
+  /** When the data was read (ISO). Absent: the panel read it for this answer, so the time is now. */
+  generatedAt?: string;
 }
 
 export interface PanelModel extends PanelBody {
@@ -803,8 +805,15 @@ async function vmImages(d: PanelDeps): Promise<PanelBody> {
 // ---------- work in flight ----------
 
 async function workInFlight(d: PanelDeps): Promise<PanelBody> {
-  const body = workBody(d.work ? await d.work.get() : { sources: [] });
-  return { status: body.status, summary: body.summary, stats: body.stats, rows: body.rows.map(r => ({ ...r })) };
+  const input = d.work ? await d.work.get() : { sources: [] };
+  const body = workBody(input);
+  return {
+    status: body.status,
+    summary: body.summary,
+    stats: body.stats,
+    rows: body.rows.map(r => ({ ...r })),
+    ...(input.readAt === undefined ? {} : { generatedAt: new Date(input.readAt).toISOString() }),
+  };
 }
 
 // ---------- registry of panels ----------
@@ -852,7 +861,7 @@ export async function buildPanel(id: string, deps: PanelDeps): Promise<PanelMode
     title: panel.title,
     status: body.status,
     summary: body.summary,
-    generatedAt: deps.now.toISOString(),
+    generatedAt: body.generatedAt ?? deps.now.toISOString(),
     link: panel.link,
     stats: body.stats.slice(0, 4),
     rows: body.rows.map(r => ({ ...r, link: r.link ?? panel.link })),

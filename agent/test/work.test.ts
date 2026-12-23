@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
-import { PANELS } from '../src/widgets.js';
+import { buildPanel, PANELS, type PanelDeps } from '../src/widgets.js';
 import { iconPath, mergeSources, parseIconPath, sortThreads, workBody, type ThreadRec } from '../src/work/model.js';
 import { ICON_CACHE_BYTES, normalizeState, parseGatewayWorkloads, parseThreads, WorkSource } from '../src/work/source.js';
 
@@ -142,6 +142,79 @@ describe('work in flight: project, parent and icon', () => {
     });
     expect(await src.icon('icons/work/n1/p.svg')).toBeNull();
     expect(await src.icon('icons/work/n1/html.svg')).toBeNull();
+  });
+});
+
+describe('work in flight: age of the data', () => {
+  const START = Date.parse('2026-12-20T08:00:00Z');
+  /** A source on a clock that the test sets. Each read gives one thread, named after the number of the read. */
+  const setup = () => {
+    const state = { now: START, reads: 0, hold: undefined as Promise<void> | undefined };
+    const source = new WorkSource({
+      config: { threadsUrls: ['http://t3-n1.example.svc/threads'], cacheSeconds: 15 },
+      now: () => state.now,
+      serviceGet: async () => {
+        const n = ++state.reads;
+        await state.hold;
+        return { node: 'n1', threads: [{ id: `read-${n}`, state: 'running' }] };
+      },
+    });
+    const at = (seconds: number) => {
+      state.now = START + seconds * 1000;
+    };
+    const panel = async () => {
+      const m = (await buildPanel('work-in-flight', { work: source, now: new Date(state.now) } as PanelDeps))!;
+      return { rows: m.rows.map(r => r.label), generatedAt: m.generatedAt };
+    };
+    return { state, source, at, panel };
+  };
+
+  it('gives the time of the read, not the time of the request', async () => {
+    const { state, at, panel } = setup();
+    expect(await panel()).toEqual({ rows: ['read-1'], generatedAt: '2026-12-20T08:00:00.000Z' });
+    at(14);
+    expect(await panel()).toEqual({ rows: ['read-1'], generatedAt: '2026-12-20T08:00:00.000Z' });
+    expect(state.reads).toBe(1);
+    // Past the cache time: the older data goes out at once with its own time, and the read goes on behind it.
+    at(20);
+    expect(await panel()).toEqual({ rows: ['read-1'], generatedAt: '2026-12-20T08:00:00.000Z' });
+    expect(state.reads).toBe(2);
+    await new Promise(r => setTimeout(r, 0));
+    expect(await panel()).toEqual({ rows: ['read-2'], generatedAt: '2026-12-20T08:00:20.000Z' });
+  });
+
+  it('never shows data from before a quiet time', async () => {
+    const { at, panel } = setup();
+    await panel();
+    at(59);
+    expect((await panel()).rows).toEqual(['read-1']);
+    await new Promise(r => setTimeout(r, 0));
+    at(59 + 60);
+    expect(await panel()).toEqual({ rows: ['read-3'], generatedAt: '2026-12-20T08:01:59.000Z' });
+    at(8 * 3600);
+    expect(await panel()).toEqual({ rows: ['read-4'], generatedAt: '2026-12-20T16:00:00.000Z' });
+  });
+
+  it('says that there is no data when the read after a quiet time takes too long', async () => {
+    const { state, source, at } = setup();
+    await source.get();
+    at(3600);
+    let release!: () => void;
+    state.hold = new Promise(r => (release = r));
+    const slow = await source.get(5);
+    expect(slow).toEqual({ sources: [null] });
+    expect(workBody(slow).summary).toBe('No data');
+    release();
+    await new Promise(r => setTimeout(r, 0));
+    expect((await source.get()).sources[0]![0]!.id).toBe('read-2');
+    expect(state.reads).toBe(2);
+  });
+
+  it('uses the time of the request when no source is set', async () => {
+    const source = new WorkSource({ config: { threadsUrls: [], cacheSeconds: 15 }, serviceGet: async () => ({}) });
+    for (const work of [source, undefined]) {
+      expect((await buildPanel('work-in-flight', { work, now: new Date(START) } as PanelDeps))!.generatedAt).toBe('2026-12-20T08:00:00.000Z');
+    }
   });
 });
 

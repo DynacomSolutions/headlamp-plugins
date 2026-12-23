@@ -1,7 +1,7 @@
 /**
  * The thread sources of the "work in flight" panel and the cache around them. Every URL is read in
  * parallel. A URL that fails gives `null` and the others still show. The result is cached for
- * `cacheSeconds`.
+ * `cacheSeconds`, and it carries the time of the read.
  */
 import { iconPath, parseIconPath, type ThreadRec, type ThreadState, type WorkInput } from './model.js';
 
@@ -279,6 +279,12 @@ export interface IconAnswer {
   body: Buffer;
 }
 
+/**
+ * After `cacheSeconds` a caller gets the older data at once and the next caller gets the new data. That suits a page that
+ * polls. Data older than this many cache times is from before a quiet time, so the caller waits for the new data.
+ */
+const MAX_AGE_CACHE_TIMES = 4;
+
 /** The bytes that all kept icons may use together. The icon that nobody asked for the longest goes first, and a later request reads it again. */
 export const ICON_CACHE_BYTES = 16 * 1024 * 1024;
 /** What an entry counts on top of its body, so empty answers also use up the limit. */
@@ -312,17 +318,21 @@ export class WorkSource {
     this.now = deps.now ?? Date.now;
   }
 
-  /** The data, from the cache when it is fresh. A cold read waits at most `waitMs`. */
+  /** The data, at most `MAX_AGE_CACHE_TIMES` cache times old. A read that the caller must wait for takes `waitMs` at most. */
   async get(waitMs = 25_000): Promise<WorkInput> {
     const threadsUrls = this.deps.config.threadsUrls;
     const gatewayUrls = this.deps.config.gatewayUrls ?? [];
     const totalSources = threadsUrls.length + gatewayUrls.length;
     if (totalSources === 0) return { sources: [] };
     const next = this.fresh();
-    // With an older answer the caller gets it at once and the refresh goes on in the background.
-    if (this.last) return this.last;
-    const slow = new Promise<WorkInput>(resolve => setTimeout(() => resolve({ sources: Array.from({ length: totalSources }, () => null) }), waitMs).unref());
-    return Promise.race([next, slow]);
+    // The refresh goes on in the background.
+    if (this.last && this.now() - this.at < this.ttl * MAX_AGE_CACHE_TIMES) return this.last;
+    let timer: NodeJS.Timeout | undefined;
+    const slow = new Promise<WorkInput>(resolve => {
+      timer = setTimeout(() => resolve({ sources: Array.from({ length: totalSources }, () => null) }), waitMs);
+      timer.unref();
+    });
+    return Promise.race([next, slow]).finally(() => clearTimeout(timer));
   }
 
   private get ttl(): number {
@@ -436,8 +446,8 @@ export class WorkSource {
       // A source that failed keeps its last projects: a page can still show rows from before.
       if (threads || !this.projects[i]) this.projects[i] = new Set((threads ?? []).flatMap(t => iconPath(t.node, t.projectId) ?? []));
     });
-    this.last = { sources };
     this.at = this.now();
+    this.last = { sources, readAt: this.at };
     return this.last;
   }
 }

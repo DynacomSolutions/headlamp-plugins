@@ -185,7 +185,9 @@ environment:
   (`/api/processes` or `/api/widgets/agents`). Active and waiting non-T3 gateway sessions,
   sub-agents and background jobs are merged into `work-in-flight`, with T3 threads deduplicated
   against `WORK_THREADS_URL`.
-- `WORK_CACHE_SECONDS`: how long a result is kept (default `15`).
+- `WORK_CACHE_SECONDS`: how long a result is kept (default `15`). After that time the panel shows the older result once
+  more while the agent reads a new one. A result older than four cache times never shows: the request waits for the new
+  one. `generatedAt` is the time of the read, so a client can show the real age.
 
 Panels never cut their output to a top N. Every panel returns every row, and the
 rings return every segment and child, each at its real size. Rows are sorted
