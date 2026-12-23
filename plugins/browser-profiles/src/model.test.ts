@@ -95,6 +95,25 @@ describe('buildVncIframeUrl', () => {
     );
   });
 
+  it.each([
+    'javascript:alert(1)',
+    ' JavaScript:alert(1)',
+    'java\nscript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'blob:https://example.com/0f1e',
+    'file:///etc/hostname',
+    'vnc.example.com/research',
+    '//vnc.example.com/research',
+  ])('refuses a vncUrl that is not an absolute http or https URL: %j', vncUrl => {
+    const profile = { ...baseProfile, vncProxyPath: null, vncUrl };
+    expect(buildVncIframeUrl(DEFAULT_SETTINGS, profile)).toBeNull();
+  });
+
+  it('accepts an http vncUrl', () => {
+    const profile = { ...baseProfile, vncProxyPath: null, vncUrl: 'http://vnc.example.com/?a=1#b' };
+    expect(buildVncIframeUrl(DEFAULT_SETTINGS, profile)).toBe('http://vnc.example.com/?a=1#b');
+  });
+
   it('returns null when both vncProxyPath and vncUrl are absent', () => {
     const profile = { ...baseProfile, vncProxyPath: null, vncUrl: null };
     expect(buildVncIframeUrl(DEFAULT_SETTINGS, profile)).toBeNull();
