@@ -37,7 +37,7 @@ const rows = [
   }),
   ...many(3, 'claude', { pool: 'pool-c', identity: 'c1', identitySource: 'gateway-ledger' }),
   ...many(6, 'claude', { pool: 'pool-d', identity: 'd1', identitySource: 'gateway-ledger' }),
-  ...many(2, 'kimi', { pool: null, identity: 'solo', identitySource: 'config-dir' }),
+  ...many(2, 'zai', { pool: null, identity: 'solo', identitySource: 'config-dir' }),
 ];
 const panel = parsePanel({
   version: 1,

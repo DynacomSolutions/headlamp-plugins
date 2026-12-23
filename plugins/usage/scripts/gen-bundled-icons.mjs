@@ -8,7 +8,7 @@ const require = createRequire(import.meta.url);
 const load = name => JSON.parse(readFileSync(require.resolve(`@iconify-json/${name}/icons.json`), 'utf8'));
 
 const WANTED = {
-  'simple-icons': `nodedotjs npm bun deno python go rust openjdk anthropic claude openai kimi git github
+  'simple-icons': `nodedotjs npm bun deno python go rust openjdk anthropic claude openai git github
     gnubash zsh googlechrome firefox postgresql redis nginx caddy traefikproxy grafana prometheus
     victoriametrics argo containerd kubernetes sqlite docker podman vite esbuild typescript
     playwright ffmpeg gnometerminal`,

@@ -34,7 +34,6 @@ const PROVIDER_IDS: Record<string, string> = {
   openai: 'codex',
   xai: 'xai',
   zai: 'zai',
-  kimi: 'kimi',
   opencode: 'opencode',
   alibaba: 'ali',
 };

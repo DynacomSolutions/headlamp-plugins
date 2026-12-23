@@ -64,7 +64,7 @@ vi.mock('../src/agent/engine.js', () => ({
 
 const { startServer } = await import('../src/server.js');
 
-const route = (id: string, models: string[]) => ({ id, style: 'openai' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, systemPrefix: '', models, maxTokens: 10, timeoutMs: 500 });
+const route = (id: string, models: string[]) => ({ id, style: 'openai' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, models, maxTokens: 10, timeoutMs: 500 });
 
 const GOOD = 'investigate-token-0123456789abcdef';
 const READ_ONLY = 'readonly-token-0123456789abcdef';

@@ -5,7 +5,7 @@
  * non-text parts). The rule is:
  * 1. A logo with no colour of its own is drawn in the ink of the fill (near-black or white, at least
  *    4.5 to 1), as before.
- * 2. A logo with colours of its own (Claude is orange, Kimi is blue) keeps them only when every one
+ * 2. A logo with colours of its own (Claude is orange, Google is multicolour) keeps them only when every one
  *    of them reaches 3 to 1 on the fill.
  * 3. Else the logo is drawn in one flat ink colour. A flat logo of the right shape beats a brand
  *    colour that the eye cannot see (Claude orange on an orange arc).

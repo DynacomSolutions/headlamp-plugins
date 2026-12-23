@@ -110,23 +110,140 @@ export interface LaunchSettings {
   threadUrlTemplate: string;
 }
 
-export type ModelStyle = 'anthropic' | 'openai' | 'responses';
+export type ModelStyle = 'anthropic' | 'openai';
+
+/**
+ * OAuth-backed providers that must not be called via raw HTTP or spoofed headers.
+ * Future support for OAuth-backed providers will migrate onto `@ergondev/agent-gateway`
+ * (or official provider SDKs such as `@anthropic-ai/claude-agent-sdk` and `@openai/codex-sdk`).
+ */
+const OAUTH_PROVIDER_PREFIXES = ['claude', 'codex', 'grok', 'anthropic', 'openai', 'xai', 'chatgpt'];
+/** Retired providers removed across all projects. */
+const RETIRED_PROVIDER_PREFIXES = ['kimi', 'moonshot'];
+/** Matches x.ai / x-ai / x_ai host, path, or env tokens (e.g. https://api.x.ai/v1, x-ai, AIS_GATEWAY_X_AI_URL). */
+const X_AI_PATTERN = /(?:^|[^a-z0-9])x[._-]ai(?:[^a-z0-9]|$)/;
+/** Headers used to spoof upstream CLI or client identities are never permitted. */
+const BLOCKED_SPOOF_HEADERS = new Set([
+  'user-agent',
+  'client-version',
+  'x-client-version',
+  'x-grok-client-version',
+  'anthropic-beta',
+  'openai-beta',
+  'x-app',
+  'originator',
+  'chatgpt-account-id',
+  'x-xai-token-auth',
+  'x-claude-code-session-id',
+]);
+
+function splitTokens(value: string | undefined): string[] {
+  if (!value) return [];
+  return value.trim().toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+}
+
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function blockedProviderText(value: string | undefined): string | undefined {
+  if (!value || !value.trim()) return undefined;
+  const lower = value.trim().toLowerCase();
+  if (X_AI_PATTERN.test(lower)) {
+    return 'OAuth-backed provider "x.ai" is blocked from raw HTTP calls (pending migration to @ergondev/agent-gateway)';
+  }
+  for (const token of splitTokens(lower)) {
+    for (const prefix of OAUTH_PROVIDER_PREFIXES) {
+      if (token.startsWith(prefix)) {
+        return `OAuth-backed provider "${prefix}" is blocked from raw HTTP calls (pending migration to @ergondev/agent-gateway)`;
+      }
+    }
+    for (const prefix of RETIRED_PROVIDER_PREFIXES) {
+      if (token.startsWith(prefix)) {
+        return `Provider "${prefix}" is retired and removed`;
+      }
+    }
+  }
+  return undefined;
+}
+
+function blockedUrlReason(baseUrl: string | undefined): string | undefined {
+  if (!baseUrl || !baseUrl.trim()) return undefined;
+  try {
+    const parsed = new URL(baseUrl);
+    for (const part of [parsed.hostname, parsed.pathname, safeDecode(parsed.pathname), parsed.search, safeDecode(parsed.search)]) {
+      const reason = blockedProviderText(part);
+      if (reason) return reason;
+    }
+    return undefined;
+  } catch {
+    return blockedProviderText(baseUrl) ?? blockedProviderText(safeDecode(baseUrl));
+  }
+}
+
+/** Headers used to spoof upstream CLI or client identities are never permitted. */
+export function isBlockedSpoofHeader(name: string): boolean {
+  const lower = name.trim().toLowerCase();
+  return (
+    BLOCKED_SPOOF_HEADERS.has(lower) ||
+    lower.startsWith('x-stainless-') ||
+    /^x-[a-z0-9-]+-client-version$/.test(lower)
+  );
+}
+
+/** Returns a reason when a route targets an OAuth-backed or retired provider, or uses a blocked style or spoofed header. */
+export function blockedRouteReason(route: {
+  id: string;
+  provider?: string;
+  baseUrl?: string;
+  style?: string;
+  headers?: Record<string, string>;
+  urlEnv?: string;
+  tokenEnv?: string;
+  models?: string[];
+}): string | undefined {
+  for (const candidate of [route.provider, route.id, route.urlEnv, route.tokenEnv]) {
+    const reason = blockedProviderText(candidate);
+    if (reason) return reason;
+  }
+  const urlReason = blockedUrlReason(route.baseUrl);
+  if (urlReason) return urlReason;
+  if (route.models) {
+    for (const model of route.models) {
+      const reason = blockedProviderText(model);
+      if (reason) return reason;
+    }
+  }
+  if (route.style?.trim().toLowerCase() === 'responses') {
+    return 'Raw HTTP Responses API routes are blocked (pending migration to @ergondev/agent-gateway)';
+  }
+  if (route.headers) {
+    for (const name of Object.keys(route.headers)) {
+      if (isBlockedSpoofHeader(name)) {
+        return `Blocked spoofed client header "${name}"`;
+      }
+    }
+  }
+  return undefined;
+}
 
 /** One AIS Gateway app. A gateway app serves one provider, so each provider is one route. */
 export interface ModelRoute {
   id: string;
-  /** `anthropic` (Messages), `openai` (Chat Completions) or `responses` (OpenAI Responses). */
+  /** `anthropic` (Messages) or `openai` (Chat Completions) for standard API-key-backed routes. */
   style: ModelStyle;
   baseUrl: string;
   apiKey: string;
   /** Extra headers; `{session}` in a value is replaced by a stable id per diagnosis. */
   headers: Record<string, string>;
-  /** Text put before the system prompt, for endpoints that insist on their own identity line. */
-  systemPrefix: string;
   /** Allowlist of model ids. Also the list used when the gateway cannot list models. */
   models?: string[];
   /**
-   * The provider the route belongs to (`claude`, `codex`, ...). A gateway app serves one provider, and one provider may have
+   * The provider the route belongs to (`zai`, `opencode`, ...). A gateway app serves one provider, and one provider may have
    * several apps: the pool app and apps pinned to one account. Routes with the same provider are the identities of that provider.
    * Absent means the route id.
    */
@@ -211,11 +328,11 @@ function int(value: string | undefined, fallback: number): number {
 }
 
 const GATEWAY_ENV = /^AIS_GATEWAY_[A-Z0-9_]*(URL|TOKEN)$/;
-const STYLES: ModelStyle[] = ['anthropic', 'openai', 'responses'];
+const STYLES: ModelStyle[] = ['anthropic', 'openai'];
 
 function style(value: unknown, where: string): ModelStyle {
-  const v = String(value ?? 'openai').toLowerCase();
-  if (!STYLES.includes(v as ModelStyle)) throw new Error(`${where}: style must be anthropic, openai or responses, not ${v}`);
+  const v = String(value ?? 'openai').trim().toLowerCase();
+  if (!STYLES.includes(v as ModelStyle)) throw new Error(`${where}: style must be anthropic or openai, not ${v}`);
   return v as ModelStyle;
 }
 
@@ -223,7 +340,10 @@ function headerMap(value: unknown, where: string): Record<string, string> {
   if (value === undefined || value === null) return {};
   if (typeof value !== 'object' || Array.isArray(value)) throw new Error(`${where}: headers must be a JSON object`);
   const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(value)) out[k] = String(v);
+  for (const [k, v] of Object.entries(value)) {
+    if (isBlockedSpoofHeader(k)) throw new Error(`${where}: spoofed client header "${k}" is not allowed`);
+    out[k] = String(v);
+  }
   return out;
 }
 
@@ -272,10 +392,16 @@ export function loadModelRoutes(env: NodeJS.ProcessEnv): ModelRoutesConfig {
   if (raw === undefined || raw.trim() === '') {
     const url = (env.AIS_GATEWAY_URL ?? '').replace(/\/+$/, '');
     const token = env.AIS_GATEWAY_TOKEN ?? '';
+    const headers = headerMap(env.AGENT_MODEL_HEADERS ? JSON.parse(env.AGENT_MODEL_HEADERS) : undefined, 'AGENT_MODEL_HEADERS');
+    if (blockedRouteReason({ id: 'gateway', baseUrl: url, style: env.AGENT_MODEL_STYLE, headers, models: defaultOrder })) {
+      skipped.push('gateway');
+      checkDefaultOrder(defaultOrder, new Set(['gateway']));
+      return { routes, defaultModel, defaultOrder, skipped };
+    }
     const where = 'AGENT_MODEL_STYLE';
     const st = style(env.AGENT_MODEL_STYLE, where);
     if (url && token) {
-      routes.push({ id: 'gateway', style: st, baseUrl: url, apiKey: token, headers: headerMap(env.AGENT_MODEL_HEADERS ? JSON.parse(env.AGENT_MODEL_HEADERS) : undefined, 'AGENT_MODEL_HEADERS'), systemPrefix: env.AGENT_MODEL_SYSTEM_PREFIX ?? '', maxTokens, timeoutMs });
+      routes.push({ id: 'gateway', style: st, baseUrl: url, apiKey: token, headers, maxTokens, timeoutMs });
     } else skipped.push('gateway');
     checkDefaultOrder(defaultOrder, new Set(['gateway']));
     return { routes, defaultModel, defaultOrder, skipped };
@@ -294,22 +420,26 @@ export function loadModelRoutes(env: NodeJS.ProcessEnv): ModelRoutesConfig {
     if ('baseUrl' in e || 'apiKey' in e) throw new Error(`${where}: baseUrl and apiKey are not allowed. Use urlEnv and tokenEnv with AIS_GATEWAY_* variables.`);
     const urlEnv = gatewayEnv(e.urlEnv, 'urlEnv', where);
     const tokenEnv = gatewayEnv(e.tokenEnv, 'tokenEnv', where);
-    const st = style(e.style, where);
+    const provider = e.provider === undefined ? undefined : label(e.provider, 'provider', where, /^[a-z0-9][a-z0-9_.-]*$/i);
     const url = (env[urlEnv] ?? '').replace(/\/+$/, '');
     const token = env[tokenEnv] ?? '';
-    if (!url || !token) {
-      skipped.push(id);
-      continue;
-    }
     let models: string[] | undefined;
     if (e.models !== undefined) {
       if (!Array.isArray(e.models) || e.models.some(m => typeof m !== 'string')) throw new Error(`${where}: models must be an array of strings`);
       models = e.models as string[];
     }
+    if (blockedRouteReason({ id, provider, baseUrl: url, style: typeof e.style === 'string' ? e.style : undefined, urlEnv, tokenEnv, models })) {
+      skipped.push(id);
+      continue;
+    }
+    const st = style(e.style, where);
+    if (!url || !token) {
+      skipped.push(id);
+      continue;
+    }
     const contextWindow = typeof e.contextWindow === 'number' && e.contextWindow > 0 ? Math.floor(e.contextWindow) : undefined;
     const price = e.pricing as { input?: unknown; output?: unknown } | undefined;
     const pricing = price && typeof price.input === 'number' && typeof price.output === 'number' && price.input >= 0 && price.output >= 0 ? { input: price.input, output: price.output } : undefined;
-    const provider = e.provider === undefined ? undefined : label(e.provider, 'provider', where, /^[a-z0-9][a-z0-9_.-]*$/i);
     const identity = e.identity === undefined ? undefined : label(e.identity, 'identity', where);
     routes.push({
       id,
@@ -317,7 +447,6 @@ export function loadModelRoutes(env: NodeJS.ProcessEnv): ModelRoutesConfig {
       baseUrl: url,
       apiKey: token,
       headers: headerMap(e.headers, where),
-      systemPrefix: typeof e.systemPrefix === 'string' ? e.systemPrefix : '',
       models,
       ...(contextWindow ? { contextWindow } : {}),
       ...(pricing ? { pricing } : {}),

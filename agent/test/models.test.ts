@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig, loadModelRoutes, modelConfigured, type ModelRoute, type ModelRoutesConfig } from '../src/config.js';
 import { ModelCatalogue, parseModelList, UnknownIdentityError, UnknownModelError } from '../src/agent/catalogue.js';
-import { ModelClient } from '../src/agent/model.js';
+import { BlockedRouteError, describeStreamFailure, ModelClient } from '../src/agent/model.js';
 import { defaultModelId, modelConfigOptions, pickModel } from '../src/acp.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -16,7 +16,6 @@ const route = (id: string, extra: Partial<ModelRoute> = {}): ModelRoute => ({
   baseUrl: `https://gw.example.com/${id}`,
   apiKey: `key-${id}`,
   headers: {},
-  systemPrefix: '',
   maxTokens: 100,
   timeoutMs: 1000,
   ...extra,
@@ -25,27 +24,27 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 describe('model routes config', () => {
   const routes = JSON.stringify([
-    { id: 'claude', style: 'anthropic', urlEnv: 'AIS_GATEWAY_CLAUDE_URL', tokenEnv: 'AIS_GATEWAY_CLAUDE_TOKEN', systemPrefix: "You are Claude Code, Anthropic's official CLI for Claude.", models: ['m1'] },
-    { id: 'codex', style: 'responses', urlEnv: 'AIS_GATEWAY_CODEX_URL', tokenEnv: 'AIS_GATEWAY_CODEX_TOKEN' },
-    { id: 'grok', style: 'openai', urlEnv: 'AIS_GATEWAY_GROK_URL', tokenEnv: 'AIS_GATEWAY_GROK_TOKEN', headers: { 'x-grok-client-version': '1.0.70' } },
+    { id: 'ali', style: 'anthropic', urlEnv: 'AIS_GATEWAY_ALI_URL', tokenEnv: 'AIS_GATEWAY_ALI_TOKEN', models: ['m1'] },
+    { id: 'zai', style: 'openai', urlEnv: 'AIS_GATEWAY_ZAI_URL', tokenEnv: 'AIS_GATEWAY_ZAI_TOKEN' },
+    { id: 'opencode', style: 'openai', urlEnv: 'AIS_GATEWAY_OPENCODE_URL', tokenEnv: 'AIS_GATEWAY_OPENCODE_TOKEN', headers: { 'x-opencode-session': '{session}' } },
   ]);
 
   it('reads routes from the inline JSON and skips a route whose variables are empty', () => {
     const cfg = loadModelRoutes(
       env({
         AGENT_MODEL_ROUTES: routes,
-        AGENT_MODEL: 'claude/m1',
-        AIS_GATEWAY_CLAUDE_URL: 'https://gw.example.com/claude/',
-        AIS_GATEWAY_CLAUDE_TOKEN: 't1',
-        AIS_GATEWAY_CODEX_URL: 'https://gw.example.com/codex',
-        AIS_GATEWAY_CODEX_TOKEN: 't2',
-        AIS_GATEWAY_GROK_URL: 'https://gw.example.com/grok',
+        AGENT_MODEL: 'ali/m1',
+        AIS_GATEWAY_ALI_URL: 'https://gw.example.com/ali/',
+        AIS_GATEWAY_ALI_TOKEN: 't1',
+        AIS_GATEWAY_ZAI_URL: 'https://gw.example.com/zai',
+        AIS_GATEWAY_ZAI_TOKEN: 't2',
+        AIS_GATEWAY_OPENCODE_URL: 'https://gw.example.com/opencode',
       }),
     );
-    expect(cfg.routes.map(r => r.id)).toEqual(['claude', 'codex']);
-    expect(cfg.skipped).toEqual(['grok']);
-    expect(cfg.routes[0]).toMatchObject({ style: 'anthropic', baseUrl: 'https://gw.example.com/claude', apiKey: 't1', models: ['m1'] });
-    expect(cfg.defaultModel).toBe('claude/m1');
+    expect(cfg.routes.map(r => r.id)).toEqual(['ali', 'zai']);
+    expect(cfg.skipped).toEqual(['opencode']);
+    expect(cfg.routes[0]).toMatchObject({ style: 'anthropic', baseUrl: 'https://gw.example.com/ali', apiKey: 't1', models: ['m1'] });
+    expect(cfg.defaultModel).toBe('ali/m1');
     expect(modelConfigured(cfg)).toBe(true);
   });
 
@@ -53,11 +52,143 @@ describe('model routes config', () => {
     const dir = mkdtempSync(join(tmpdir(), 'agent-routes-'));
     try {
       writeFileSync(join(dir, 'routes.json'), routes);
-      const cfg = loadModelRoutes(env({ AGENT_MODEL_ROUTES_FILE: join(dir, 'routes.json'), AIS_GATEWAY_GROK_URL: 'https://gw.example.com/grok', AIS_GATEWAY_GROK_TOKEN: 't' }));
+      const cfg = loadModelRoutes(env({ AGENT_MODEL_ROUTES_FILE: join(dir, 'routes.json'), AIS_GATEWAY_OPENCODE_URL: 'https://gw.example.com/opencode', AIS_GATEWAY_OPENCODE_TOKEN: 't' }));
       expect(cfg.routes).toHaveLength(1);
-      expect(cfg.routes[0].headers).toEqual({ 'x-grok-client-version': '1.0.70' });
+      expect(cfg.routes[0].headers).toEqual({ 'x-opencode-session': '{session}' });
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('skips OAuth-backed routes (claude, codex, grok), aliases, multi-segment names, baseUrl bypasses, and retired kimi routes', () => {
+    const blocked = JSON.stringify([
+      { id: 'claude', style: 'anthropic', urlEnv: 'AIS_GATEWAY_CLAUDE_URL', tokenEnv: 'AIS_GATEWAY_CLAUDE_TOKEN' },
+      { id: 'claude-account-a', provider: 'claude', style: 'anthropic', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      { id: 'pool-claude', style: 'anthropic', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      { id: 'Team-Grok', style: 'openai', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      { id: 'ali-secret', style: 'anthropic', urlEnv: 'AIS_GATEWAY_TEAM_CLAUDE_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      { id: 'alias-anthropic', provider: 'Anthropic', style: 'anthropic', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      { id: 'alias-openai', style: 'openai', urlEnv: 'AIS_GATEWAY_OPENAI_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      { id: 'alias-xai', provider: 'team-xai', style: 'openai', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      { id: 'alias-x-ai-env', style: 'openai', urlEnv: 'AIS_GATEWAY_X_AI_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      { id: 'url-bypass', style: 'anthropic', urlEnv: 'AIS_GATEWAY_BYPASS_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      { id: 'codex', style: ' Responses ', urlEnv: 'AIS_GATEWAY_CODEX_URL', tokenEnv: 'AIS_GATEWAY_CODEX_TOKEN' },
+      { id: 'grok', style: 'openai', urlEnv: 'AIS_GATEWAY_GROK_URL', tokenEnv: 'AIS_GATEWAY_GROK_TOKEN', headers: { 'x-grok-client-version': '1.0.70' } },
+      { id: 'kimi', style: 'anthropic', urlEnv: 'AIS_GATEWAY_KIMI_URL', tokenEnv: 'AIS_GATEWAY_KIMI_TOKEN' },
+      { id: 'zai', style: 'openai', urlEnv: 'AIS_GATEWAY_ZAI_URL', tokenEnv: 'AIS_GATEWAY_ZAI_TOKEN' },
+    ]);
+    const cfg = loadModelRoutes(
+      env({
+        AGENT_MODEL_ROUTES: blocked,
+        AGENT_MODEL: 'grok/g,zai/z',
+        AIS_GATEWAY_CLAUDE_URL: 'https://gw.example.com/claude',
+        AIS_GATEWAY_CLAUDE_TOKEN: 't',
+        AIS_GATEWAY_A_URL: 'https://gw.example.com/a',
+        AIS_GATEWAY_A_TOKEN: 't',
+        AIS_GATEWAY_TEAM_CLAUDE_URL: 'https://gw.example.com/a',
+        AIS_GATEWAY_OPENAI_URL: 'https://gw.example.com/a',
+        AIS_GATEWAY_X_AI_URL: 'https://gw.example.com/a',
+        AIS_GATEWAY_BYPASS_URL: 'https://gw.example.com/pool-claude/v1',
+        AIS_GATEWAY_CODEX_URL: 'https://gw.example.com/codex',
+        AIS_GATEWAY_CODEX_TOKEN: 't',
+        AIS_GATEWAY_GROK_URL: 'https://gw.example.com/grok',
+        AIS_GATEWAY_GROK_TOKEN: 't',
+        AIS_GATEWAY_KIMI_URL: 'https://gw.example.com/kimi',
+        AIS_GATEWAY_KIMI_TOKEN: 't',
+        AIS_GATEWAY_ZAI_URL: 'https://gw.example.com/zai',
+        AIS_GATEWAY_ZAI_TOKEN: 't',
+      }),
+    );
+    expect(cfg.routes.map(r => r.id)).toEqual(['zai']);
+    expect(cfg.skipped).toEqual([
+      'claude',
+      'claude-account-a',
+      'pool-claude',
+      'Team-Grok',
+      'ali-secret',
+      'alias-anthropic',
+      'alias-openai',
+      'alias-xai',
+      'alias-x-ai-env',
+      'url-bypass',
+      'codex',
+      'grok',
+      'kimi',
+    ]);
+  });
+
+  it('blocks legacy AIS_GATEWAY_URL pointing to OAuth/retired providers, encoded paths, query params, prefixes, responses style, or spoofed headers', () => {
+    for (const url of [
+      'https://gw.example.com/claude',
+      'https://claude.gw.example.com/v1',
+      'https://gw.example.com/team-codex/v1',
+      'https://api.anthropic.com/v1',
+      'https://api.openai.com/v1',
+      'https://api.xai.example.com/v1',
+      'https://api.x.ai/v1',
+      'https://chatgpt.com/backend-api',
+      'https://gw.example.com/clau%64e',
+      'https://gw.example.com/app?app=claude',
+      'https://gw.example.com/claudepool',
+      'https://gw.example.com/claudecode',
+      'https://gw.example.com/codexa',
+      'https://gw.example.com/chatgpt',
+      'https://gw.example.com/x-ai/v1',
+      'https://gw.example.com/x_ai/v1',
+      'https://gw.example.com/kimi',
+    ]) {
+      const cfg = loadModelRoutes(env({ AIS_GATEWAY_URL: url, AIS_GATEWAY_TOKEN: 't', AGENT_MODEL: 'm' }));
+      expect(cfg.routes).toEqual([]);
+      expect(cfg.skipped).toEqual(['gateway']);
+    }
+    const respCfg = loadModelRoutes(env({ AIS_GATEWAY_URL: 'https://gw.example.com/app', AIS_GATEWAY_TOKEN: 't', AGENT_MODEL_STYLE: ' Responses ' }));
+    expect(respCfg.routes).toEqual([]);
+    expect(respCfg.skipped).toEqual(['gateway']);
+    expect(() =>
+      loadModelRoutes(env({ AIS_GATEWAY_URL: 'https://gw.example.com/app', AIS_GATEWAY_TOKEN: 't', AGENT_MODEL_HEADERS: '{"User-Agent":"spoof/1.0"}' })),
+    ).toThrow(/spoofed client header/i);
+  });
+
+  it('blocks neutral routes declaring OAuth or retired model IDs', () => {
+    const blocked = JSON.stringify([
+      { id: 'neutral-c', style: 'anthropic', urlEnv: 'AIS_GATEWAY_N_URL', tokenEnv: 'AIS_GATEWAY_N_TOKEN', models: ['claude-sonnet-4-5'] },
+      { id: 'neutral-g', style: 'openai', urlEnv: 'AIS_GATEWAY_N_URL', tokenEnv: 'AIS_GATEWAY_N_TOKEN', models: ['grok-4'] },
+      { id: 'neutral-k', style: 'openai', urlEnv: 'AIS_GATEWAY_N_URL', tokenEnv: 'AIS_GATEWAY_N_TOKEN', models: ['kimi-k2'] },
+      { id: 'neutral-ok', style: 'openai', urlEnv: 'AIS_GATEWAY_N_URL', tokenEnv: 'AIS_GATEWAY_N_TOKEN', models: ['glm-5.3'] },
+    ]);
+    const cfg = loadModelRoutes(
+      env({
+        AGENT_MODEL_ROUTES: blocked,
+        AIS_GATEWAY_N_URL: 'https://gw.example.com/neutral',
+        AIS_GATEWAY_N_TOKEN: 't',
+      }),
+    );
+    expect(cfg.routes.map(r => r.id)).toEqual(['neutral-ok']);
+    expect(cfg.skipped).toEqual(['neutral-c', 'neutral-g', 'neutral-k']);
+  });
+
+  it('rejects spoofed client headers on configured routes', () => {
+    for (const header of [
+      'x-grok-client-version',
+      'x-client-version',
+      'x-custom-client-version',
+      'client-version',
+      'User-Agent',
+      'Anthropic-Beta',
+      'openai-beta',
+      'x-app',
+      'Originator',
+      'chatgpt-account-id',
+      'x-stainless-lang',
+      'x-xai-token-auth',
+      'x-claude-code-session-id',
+    ]) {
+      const spoofed = JSON.stringify([
+        { id: 'zai', style: 'openai', urlEnv: 'AIS_GATEWAY_ZAI_URL', tokenEnv: 'AIS_GATEWAY_ZAI_TOKEN', headers: { [header]: 'val' } },
+      ]);
+      expect(() =>
+        loadModelRoutes(env({ AGENT_MODEL_ROUTES: spoofed, AIS_GATEWAY_ZAI_URL: 'https://gw.example.com/zai', AIS_GATEWAY_ZAI_TOKEN: 't' })),
+      ).toThrow(/spoofed client header/i);
     }
   });
 
@@ -77,11 +208,11 @@ describe('model routes config', () => {
     expect(() => loadModelRoutes(env({ AGENT_MODEL_ROUTES: dup }))).toThrow(/twice/);
   });
 
-  it('builds one legacy route from the single-route variables', () => {
+  it('builds one legacy route from the single-route variables and ignores system prefix', () => {
     const cfg = loadConfig(
       env({ AIS_GATEWAY_URL: 'https://gw.example.com/app/', AIS_GATEWAY_TOKEN: 't', AGENT_MODEL: 'glm-5.3', AGENT_MODEL_STYLE: 'openai', AGENT_MODEL_HEADERS: '{"x-a":"{session}"}', AGENT_MODEL_SYSTEM_PREFIX: 'P' }),
     ).models;
-    expect(cfg.routes).toEqual([{ id: 'gateway', style: 'openai', baseUrl: 'https://gw.example.com/app', apiKey: 't', headers: { 'x-a': '{session}' }, systemPrefix: 'P', maxTokens: 4096, timeoutMs: 120000 }]);
+    expect(cfg.routes).toEqual([{ id: 'gateway', style: 'openai', baseUrl: 'https://gw.example.com/app', apiKey: 't', headers: { 'x-a': '{session}' }, maxTokens: 4096, timeoutMs: 120000 }]);
     expect(cfg.defaultModel).toBe('glm-5.3');
   });
 
@@ -94,18 +225,17 @@ describe('model routes config', () => {
 describe('model catalogue', () => {
   const cfg = (routes: ModelRoute[], defaultModel = ''): ModelRoutesConfig => ({ routes, defaultModel, skipped: [] });
 
-  it('parses the OpenAI, Anthropic and Codex list shapes', async () => {
+  it('parses the OpenAI and Anthropic list shapes without client_version query', async () => {
     const calls: string[] = [];
     vi.stubGlobal('fetch', async (url: string) => {
       calls.push(url);
       if (url.includes('/oa/')) return json({ data: [{ id: 'a' }, { id: 'b' }] });
-      if (url.includes('/an/')) return json({ data: [{ id: 'claude-x', display_name: 'Claude X' }] });
-      return json({ models: [{ slug: 'gpt-x', visibility: 'list', display_name: 'GPT X' }, { slug: 'gpt-hidden', visibility: 'hide' }] });
+      return json({ data: [{ id: 'ali-x', display_name: 'Ali X' }] });
     });
-    const c = new ModelCatalogue(cfg([route('oa/', { baseUrl: 'https://gw.example.com/oa' }), route('an', { style: 'anthropic', baseUrl: 'https://gw.example.com/an' }), route('cx', { style: 'responses', baseUrl: 'https://gw.example.com/cx' })]));
+    const c = new ModelCatalogue(cfg([route('oa/', { baseUrl: 'https://gw.example.com/oa' }), route('an', { style: 'anthropic', baseUrl: 'https://gw.example.com/an' })]));
     const list = await c.list();
-    expect(list.map(e => `${e.route}:${e.model}:${e.name}`)).toEqual(['oa/:a:a', 'oa/:b:b', 'an:claude-x:Claude X', 'cx:gpt-x:GPT X']);
-    expect(calls).toContain('https://gw.example.com/cx/models?client_version=1.0.0');
+    expect(list.map(e => `${e.route}:${e.model}:${e.name}`)).toEqual(['oa/:a:a', 'oa/:b:b', 'an:ali-x:Ali X']);
+    expect(calls.every(u => !u.includes('client_version'))).toBe(true);
   });
 
   it('tries /v1/models after a 404, sends a user agent and the route headers', async () => {
@@ -114,12 +244,12 @@ describe('model catalogue', () => {
       seen.push({ url, headers: init.headers });
       return url.endsWith('/v1/models') ? json({ data: [{ id: 'k' }] }) : new Response('', { status: 404 });
     });
-    const c = new ModelCatalogue(cfg([route('g', { headers: { 'x-grok-client-version': '1.0.70' } })]));
-    expect((await c.list()).map(e => e.id)).toEqual(['g/k']);
-    expect(seen.map(s => s.url)).toEqual(['https://gw.example.com/g/models', 'https://gw.example.com/g/v1/models']);
+    const c = new ModelCatalogue(cfg([route('op', { headers: { 'x-opencode-session': '{session}' } })]));
+    expect((await c.list()).map(e => e.id)).toEqual(['op/k']);
+    expect(seen.map(s => s.url)).toEqual(['https://gw.example.com/op/models', 'https://gw.example.com/op/v1/models']);
     expect(seen[0].headers['user-agent']).toMatch(/^headlamp-agent\//);
-    expect(seen[0].headers['x-grok-client-version']).toBe('1.0.70');
-    expect(seen[0].headers.authorization).toBe('Bearer key-g');
+    expect(seen[0].headers['x-opencode-session']).toBe('catalogue');
+    expect(seen[0].headers.authorization).toBe('Bearer key-op');
   });
 
   it('caches the list, and falls back to the configured models when listing fails', async () => {
@@ -238,130 +368,79 @@ describe('model client', () => {
     });
     return calls;
   };
-  const sse = (events: unknown[]) => events.map(e => `event: ${(e as any).type}\ndata: ${JSON.stringify(e)}\n\n`).join('');
-
-  it('sends a Responses request and parses the SSE stream without a content-type', async () => {
-    const calls = capture(
-      () =>
-        new Response(
-          sse([
-            { type: 'response.created', response: { id: 'r' } },
-            { type: 'response.output_text.delta', delta: 'He' },
-            {
-              type: 'response.completed',
-              response: {
-                status: 'completed',
-                output: [
-                  { type: 'message', content: [{ type: 'output_text', text: 'Hello' }] },
-                  { type: 'function_call', call_id: 'call_9', name: 'q', arguments: '{"x":2}' },
-                ],
-                usage: { input_tokens: 11, output_tokens: 4 },
-              },
-            },
-          ]),
-        ),
-    );
-    const client = new ModelClient(route('cx', { style: 'responses', systemPrefix: 'PRE', headers: { 'x-s': '{session}' } }), 'gpt-x');
-    const out = await client.complete({ ...req, forceTool: 'q' });
-    expect(out).toMatchObject({ text: 'Hello', toolCalls: [{ id: 'call_9', name: 'q', args: { x: 2 } }], usage: { input: 11, output: 4 } });
-    const [call] = calls;
-    expect(call.url).toBe('https://gw.example.com/cx/responses');
-    expect(call.headers['x-s']).toBe('sess-1');
-    expect(call.headers['user-agent']).toMatch(/^headlamp-agent\//);
-    expect(call.body).toMatchObject({
-      model: 'gpt-x',
-      instructions: 'PRE\n\nSYS',
-      store: false,
-      stream: true,
-      tools: [{ type: 'function', name: 'q', description: 'd', parameters: { type: 'object' } }],
-      tool_choice: { type: 'function', name: 'q' },
-      input: [
-        { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'go' }] },
-        { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'thinking' }] },
-        { type: 'function_call', call_id: 'c1', name: 'q', arguments: '{"a":1}' },
-        { type: 'function_call_output', call_id: 'c1', output: 'result' },
-      ],
+  it('fails closed with zero HTTP calls for OAuth-backed routes, retired kimi, baseUrl bypasses, and spoofed headers', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const blockedRoutes: ModelRoute[] = [
+      route('claude', { style: 'anthropic' }),
+      route('pool-claude', { style: 'anthropic', baseUrl: 'https://gw.example.com/a' }),
+      route('claude-account-a', { provider: 'claude', style: 'anthropic' }),
+      route('codex'),
+      route('grok'),
+      route('kimi', { style: 'anthropic' }),
+      route('gateway', { baseUrl: 'https://gw.example.com/team-claude/v1', style: 'anthropic' }),
+      route('zai', { headers: { 'x-grok-client-version': '1.0.70' } }),
+      route('zai', { headers: { 'user-agent': 'spoof/1.0' } }),
+      route('zai', { headers: { 'x-client-version': '1.0' } }),
+      route('zai', { headers: { 'anthropic-beta': 'oauth-2025-04-20' } }),
+      route('zai', { headers: { 'x-app': 'cli' } }),
+      route('zai', { headers: { originator: 'codex_cli_rs' } }),
+    ];
+    for (const r of blockedRoutes) {
+      await expect(new ModelClient(r, 'm').complete(req)).rejects.toThrow(BlockedRouteError);
+    }
+    await expect(new ModelClient(route('neutral', { baseUrl: 'https://gw.example.com/neutral' }), 'claude-sonnet-4-5').complete(req)).rejects.toThrow(BlockedRouteError);
+    const c = new ModelCatalogue({ routes: [route('claude', { style: 'anthropic', models: ['m'] })], defaultModel: 'claude/m', skipped: [] });
+    expect(await c.list()).toEqual([]);
+    expect(await c.list({ waitMs: 20 })).toEqual([]);
+    expect(c.defaultOrder).toEqual([]);
+    expect(c.currentDefault()).toBe('');
+    const mixed = new ModelCatalogue({
+      routes: [route('claude', { style: 'anthropic', models: ['m'] }), route('zai', { models: ['z'] })],
+      defaultModel: 'claude/m',
+      defaultOrder: ['claude/m', 'zai/z'],
+      skipped: [],
     });
-    expect(call.body).not.toHaveProperty('max_tokens');
-    expect(call.body).not.toHaveProperty('max_output_tokens');
+    expect(mixed.defaultOrder).toEqual(['zai/z']);
+    expect(mixed.currentDefault()).toBe('zai/z');
+    expect((await mixed.open()).name).toBe('zai/z');
+    expect(mixed.isPinned(undefined, 'zai/z')).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('builds the answer from output items when the stream has no completed event', async () => {
-    capture(() => new Response(sse([{ type: 'response.output_item.done', item: { type: 'message', content: [{ type: 'output_text', text: 'Hi' }] } }])));
-    const out = await new ModelClient(route('cx', { style: 'responses' }), 'm').complete(req);
-    expect(out.text).toBe('Hi');
-  });
-
-  it('fails on a failed stream', async () => {
-    capture(() => new Response(sse([{ type: 'response.failed', response: { error: { message: 'quota' } } }])));
-    await expect(new ModelClient(route('cx', { style: 'responses' }), 'm').complete(req)).rejects.toThrow(/quota/);
-  });
-
-  it('keeps the type, code and message of a stream failure wherever the upstream puts them', async () => {
-    const run = async (event: object) => {
-      capture(() => new Response(sse([event])));
-      return new ModelClient(route('cx', { style: 'responses' }), 'm').complete(req).then(
-        () => '',
-        (e: Error) => e.message,
-      );
-    };
-    expect(await run({ type: 'error', error: { type: 'server_error', code: 'internal', message: 'overloaded' } })).toBe(
+  it('describes stream failure events wherever the upstream puts the error fields', () => {
+    expect(describeStreamFailure({ type: 'error', error: { type: 'server_error', code: 'internal', message: 'overloaded' } })).toBe(
       'Model stream failed: error (internal): overloaded',
     );
-    expect(await run({ type: 'response.failed', response: { status: 'failed', error: { code: 'rate_limit_exceeded', message: 'slow down' } } })).toBe(
+    expect(describeStreamFailure({ type: 'response.failed', response: { status: 'failed', error: { code: 'rate_limit_exceeded', message: 'slow down' } } })).toBe(
       'Model stream failed: response.failed (rate_limit_exceeded): slow down',
     );
-    expect(await run({ type: 'error', status: 502, code: 'bad_gateway', message: 'upstream closed' })).toBe(
+    expect(describeStreamFailure({ type: 'error', status: 502, code: 'bad_gateway', message: 'upstream closed' })).toBe(
       'Model stream failed: error 502 (bad_gateway): upstream closed',
     );
+    const raw = describeStreamFailure({ type: 'response.failed', response: { id: 'resp_1', status: 'failed', error: null } });
+    expect(raw).toContain('response.failed');
+    expect(raw).toContain('"status":"failed"');
+    expect(raw).not.toContain('unknown error');
   });
 
-  it('shows the raw event when a stream failure has no message', async () => {
-    capture(() => new Response(sse([{ type: 'response.failed', response: { id: 'resp_1', status: 'failed', error: null } }])));
-    const err = await new ModelClient(route('cx', { style: 'responses' }), 'm').complete(req).catch((e: Error) => e);
-    expect((err as Error).message).toContain('response.failed');
-    expect((err as Error).message).toContain('"status":"failed"');
-    expect((err as Error).message).not.toContain('unknown error');
-  });
-
-  it('still sends Chat Completions and Messages requests', async () => {
+  it('sends Chat Completions and Messages requests cleanly without system prefixes', async () => {
     const oa = capture(() => json({ choices: [{ message: { content: 'ok', tool_calls: [{ id: 't', function: { name: 'q', arguments: '{}' } }] }, finish_reason: 'tool_calls' }], usage: { prompt_tokens: 3, completion_tokens: 2 } }));
     const a = await new ModelClient(route('oa'), 'glm').complete(req);
     expect(oa[0].url).toBe('https://gw.example.com/oa/chat/completions');
     expect(oa[0].body).toMatchObject({ model: 'glm', max_tokens: 100 });
+    expect(oa[0].body.messages[0]).toEqual({ role: 'system', content: 'SYS' });
     expect(a).toMatchObject({ text: 'ok', toolCalls: [{ id: 't', name: 'q' }], usage: { input: 3, output: 2 } });
     vi.unstubAllGlobals();
     const an = capture(() => json({ content: [{ type: 'text', text: 'yo' }], stop_reason: 'end_turn', usage: { input_tokens: 5, output_tokens: 1 } }));
-    const b = await new ModelClient(route('an', { style: 'anthropic', systemPrefix: 'You are Claude Code' }), 'claude-x').complete(req);
+    const b = await new ModelClient(route('an', { style: 'anthropic' }), 'ali-x').complete(req);
     expect(an[0].url).toBe('https://gw.example.com/an/v1/messages');
     expect(an[0].headers['x-api-key']).toBe('key-an');
-    expect(an[0].body.system).toEqual([{ type: 'text', text: 'You are Claude Code' }, { type: 'text', text: 'SYS' }]);
+    expect(an[0].body.system).toBe('SYS');
     expect(b).toMatchObject({ text: 'yo', usage: { input: 5, output: 1 } });
   });
 
-  it('sends a plain string system for anthropic without a prefix', async () => {
-    const calls = capture(() => json({ content: [], usage: {} }));
-    await new ModelClient(route('an2', { style: 'anthropic' }), 'm').complete(req);
-    expect(calls[0].body.system).toBe('SYS');
-  });
-
-  it('keeps the string system for openai and responses with a prefix', async () => {
-    const oa = capture(() => json({ choices: [{ message: { content: 'x' } }] }));
-    await new ModelClient(route('oa2', { systemPrefix: 'PRE' }), 'm').complete(req);
-    expect(oa[0].body.messages[0]).toEqual({ role: 'system', content: 'PRE\n\nSYS' });
-    vi.unstubAllGlobals();
-    const rs = capture(() => new Response(sse([{ type: 'response.completed', response: { status: 'completed', output: [], usage: {} } }])));
-    await new ModelClient(route('rs2', { style: 'responses', systemPrefix: 'PRE' }), 'm').complete(req);
-    expect(rs[0].body.instructions).toBe('PRE\n\nSYS');
-  });
-
   describe('forced tool', () => {
-    it('puts the forced-tool line in the second block when a prefix is set', async () => {
-      let n = 0;
-      const calls = capture(() => (n++ === 0 ? new Response('{"error":{"message":"tool_choice: type \\"tool\\" is not supported"}}', { status: 400 }) : json({ content: [], usage: {} })));
-      await new ModelClient(route('f6', { style: 'anthropic', systemPrefix: 'PRE' }), 'm').complete({ ...req, forceTool: 'q' });
-      expect(calls[1].body.system).toEqual([{ type: 'text', text: 'PRE' }, { type: 'text', text: 'SYS\n\nYou must call the q tool now.' }]);
-    });
 
     const two = [
       { name: 'q', description: 'd', parameters: { type: 'object' } },
@@ -403,19 +482,13 @@ describe('model client', () => {
       expect(calls).toHaveLength(1);
     });
 
-    it('works the same for the openai and responses styles', async () => {
+    it('works the same for the openai style', async () => {
       let n = 0;
       const oa = capture(() => (n++ === 0 ? new Response('tool_choice not supported', { status: 400 }) : json({ choices: [{ message: { content: 'x' } }] })));
       await new ModelClient(route('f4'), 'm').complete({ ...req, forceTool: 'q' });
       expect(oa[0].body.tool_choice).toBeDefined();
       expect(oa[1].body).not.toHaveProperty('tool_choice');
       expect(oa[1].body.messages[0].content).toContain('You must call the q tool now.');
-      vi.unstubAllGlobals();
-      n = 0;
-      const rs = capture(() => (n++ === 0 ? new Response('tool_choice not supported', { status: 400 }) : new Response(sse([{ type: 'response.completed', response: { output: [] } }]))));
-      await new ModelClient(route('f5', { style: 'responses' }), 'm').complete({ ...req, forceTool: 'q' });
-      expect(rs[1].body).not.toHaveProperty('tool_choice');
-      expect(rs[1].body.instructions).toContain('You must call the q tool now.');
     });
   });
 
@@ -439,13 +512,6 @@ describe('model client', () => {
       const calls = capture(() => json({ choices: [{ message: { content: 'ok' } }] }));
       await new ModelClient(route('e2'), 'm').complete({ ...req, messages });
       expect(calls[0].body.messages.filter((m: any) => m.role === 'assistant')).toHaveLength(0);
-    });
-
-    it('responses: sends no item for it', async () => {
-      const calls = capture(() => new Response(sse([{ type: 'response.completed', response: { output: [] } }])));
-      await new ModelClient(route('e3', { style: 'responses' }), 'm').complete({ ...req, messages });
-      expect(calls[0].body.input.filter((i: any) => i.role === 'assistant')).toHaveLength(0);
-      expect(calls[0].body.input).toHaveLength(2);
     });
 
     it('keeps an assistant message that has only tool calls', async () => {
@@ -477,14 +543,6 @@ describe('model client', () => {
       const calls = capture(() => json({ choices: [{ message: { content: 'done' } }] }));
       await new ModelClient(route('n2'), 'm').complete({ ...req, noTools: true });
       expect(hasToolBlocks(calls[0].body.messages)).toBe(true);
-      expect(calls[0].body.tools).toHaveLength(1);
-      expect(calls[0].body.tool_choice).toBe('none');
-    });
-
-    it('responses: keeps the tools and says tool_choice none', async () => {
-      const calls = capture(() => new Response(sse([{ type: 'response.completed', response: { output: [] } }])));
-      await new ModelClient(route('n3', { style: 'responses' }), 'm').complete({ ...req, noTools: true });
-      expect(hasToolBlocks(calls[0].body.input)).toBe(true);
       expect(calls[0].body.tools).toHaveLength(1);
       expect(calls[0].body.tool_choice).toBe('none');
     });
@@ -529,30 +587,30 @@ describe('model client', () => {
 describe('identities of a provider', () => {
   const two = (): ModelRoutesConfig => ({
     routes: [
-      route('claude', { provider: 'claude', identity: 'Pool', models: ['opus'], contextWindow: 200000, pricing: { input: 3, output: 15 } }),
-      route('claude-account-a', { provider: 'claude', identity: 'Account A', models: ['opus'] }),
-      route('grok', { models: ['g'] }),
+      route('ali', { provider: 'ali', identity: 'Pool', models: ['qwen-max'], contextWindow: 200000, pricing: { input: 3, output: 15 } }),
+      route('ali-account-a', { provider: 'ali', identity: 'Account A', models: ['qwen-max'] }),
+      route('zai', { models: ['g'] }),
     ],
-    defaultModel: 'grok/g',
+    defaultModel: 'zai/g',
     skipped: [],
   });
 
   it('reads provider, identity, context window and pricing from a route, and refuses bad values', () => {
     const file = JSON.stringify([
-      { id: 'claude-a', style: 'anthropic', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN', provider: 'claude', identity: 'Account A', contextWindow: 200000, pricing: { input: 3, output: 15 } },
+      { id: 'ali-a', style: 'anthropic', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN', provider: 'ali', identity: 'Account A', contextWindow: 200000, pricing: { input: 3, output: 15 } },
     ]);
-    const base = { AGENT_MODEL_ROUTES: file, AGENT_MODEL: 'claude-a/m', AIS_GATEWAY_A_URL: 'https://gw.example.com/a', AIS_GATEWAY_A_TOKEN: 't' };
-    expect(loadModelRoutes(env(base)).routes[0]).toMatchObject({ provider: 'claude', identity: 'Account A', contextWindow: 200000, pricing: { input: 3, output: 15 } });
+    const base = { AGENT_MODEL_ROUTES: file, AGENT_MODEL: 'ali-a/m', AIS_GATEWAY_A_URL: 'https://gw.example.com/a', AIS_GATEWAY_A_TOKEN: 't' };
+    expect(loadModelRoutes(env(base)).routes[0]).toMatchObject({ provider: 'ali', identity: 'Account A', contextWindow: 200000, pricing: { input: 3, output: 15 } });
     const bad = JSON.stringify([{ id: 'x', style: 'openai', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN', provider: 'not valid!' }]);
     expect(() => loadModelRoutes(env({ ...base, AGENT_MODEL_ROUTES: bad, AGENT_MODEL: 'x/m' }))).toThrow(/provider must be a short text/);
   });
 
   it('lists each model with its provider, its identity and its context window', async () => {
-    vi.stubGlobal('fetch', async () => json({ data: [{ id: 'opus', context_window: 123000 }] }));
+    vi.stubGlobal('fetch', async () => json({ data: [{ id: 'qwen-max', context_window: 123000 }] }));
     const entries = await new ModelCatalogue(two()).list();
-    expect(entries.find(e => e.id === 'claude/opus')).toMatchObject({ provider: 'claude', identity: 'Pool', contextWindow: 123000 });
-    expect(entries.find(e => e.id === 'claude-account-a/opus')).toMatchObject({ provider: 'claude', identity: 'Account A' });
-    expect(entries.find(e => e.id === 'grok/g')).toMatchObject({ provider: 'grok', identity: 'Pool' });
+    expect(entries.find(e => e.id === 'ali/qwen-max')).toMatchObject({ provider: 'ali', identity: 'Pool', contextWindow: 123000 });
+    expect(entries.find(e => e.id === 'ali-account-a/qwen-max')).toMatchObject({ provider: 'ali', identity: 'Account A' });
+    expect(entries.find(e => e.id === 'zai/g')).toMatchObject({ provider: 'zai', identity: 'Pool' });
   });
 
   it('reads the context size from the fields the gateways use', () => {
@@ -562,20 +620,20 @@ describe('identities of a provider', () => {
 
   it('gives a bare model the prefix of the identity, keeps a matching id, and refuses a mismatch or an unknown identity', () => {
     const c = new ModelCatalogue(two());
-    expect(c.withIdentity('opus', 'claude-account-a')).toBe('claude-account-a/opus');
-    expect(c.withIdentity('claude-account-a/opus', 'claude-account-a')).toBe('claude-account-a/opus');
-    expect(c.withIdentity('claude/opus', undefined)).toBe('claude/opus');
-    expect(() => c.withIdentity('claude/opus', 'claude-account-a')).toThrow(UnknownIdentityError);
-    expect(() => c.withIdentity('opus', 'nope')).toThrow(/Unknown identity "nope"/);
-    expect(() => c.withIdentity(undefined, 'grok')).toThrow(/needs a model/);
+    expect(c.withIdentity('qwen-max', 'ali-account-a')).toBe('ali-account-a/qwen-max');
+    expect(c.withIdentity('ali-account-a/qwen-max', 'ali-account-a')).toBe('ali-account-a/qwen-max');
+    expect(c.withIdentity('ali/qwen-max', undefined)).toBe('ali/qwen-max');
+    expect(() => c.withIdentity('ali/qwen-max', 'ali-account-a')).toThrow(UnknownIdentityError);
+    expect(() => c.withIdentity('qwen-max', 'nope')).toThrow(/Unknown identity "nope"/);
+    expect(() => c.withIdentity(undefined, 'zai')).toThrow(/needs a model/);
   });
 
   it('knows the context window and the price of a model of a route', () => {
     const c = new ModelCatalogue(two());
-    expect(c.contextWindow('claude/opus')).toBe(200000);
-    expect(c.pricing('claude/opus')).toEqual({ input: 3, output: 15 });
-    expect(c.labels('claude-account-a/opus')).toEqual({ provider: 'claude', identity: 'Account A' });
-    expect(c.contextWindow('grok/g')).toBeUndefined();
+    expect(c.contextWindow('ali/qwen-max')).toBe(200000);
+    expect(c.pricing('ali/qwen-max')).toEqual({ input: 3, output: 15 });
+    expect(c.labels('ali-account-a/qwen-max')).toEqual({ provider: 'ali', identity: 'Account A' });
+    expect(c.contextWindow('zai/g')).toBeUndefined();
   });
 });
 

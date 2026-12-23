@@ -15,12 +15,12 @@ import { MemoryDiagnosisStore } from '../src/store.js';
 
 const realFetch = globalThis.fetch;
 const env = (extra: Record<string, string>) => extra as NodeJS.ProcessEnv;
-const route = (id: string): ModelRoute => ({ id, style: 'openai', baseUrl: `http://gw.invalid/${id}`, apiKey: `key-${id}`, headers: {}, systemPrefix: '', maxTokens: 100, timeoutMs: 1000 });
+const route = (id: string): ModelRoute => ({ id, style: 'openai', baseUrl: `http://gw.invalid/${id}`, apiKey: `key-${id}`, headers: {}, maxTokens: 100, timeoutMs: 1000 });
 const req: CompleteRequest = { system: 's', messages: [{ role: 'user', text: 'hi' }], tools: [], session: 'x' };
 
-const ORDER = ['grok/g', 'qwen/q', 'glm/z', 'astra/a'];
+const ORDER = ['alpha/g', 'qwen/q', 'glm/z', 'astra/a'];
 const cfg = (order = ORDER, skipped: string[] = []): ModelRoutesConfig => ({
-  routes: ['grok', 'qwen', 'glm', 'astra'].filter(r => !skipped.includes(r)).map(route),
+  routes: ['alpha', 'qwen', 'glm', 'astra'].filter(r => !skipped.includes(r)).map(route),
   defaultModel: order[0]!,
   defaultOrder: order,
   skipped,
@@ -63,17 +63,17 @@ afterEach(() => {
 });
 
 describe('AGENT_MODEL list', () => {
-  const routes = JSON.stringify(['grok', 'qwen', 'glm', 'astra'].map(id => ({ id, style: 'openai', urlEnv: `AIS_GATEWAY_${id.toUpperCase()}_URL`, tokenEnv: `AIS_GATEWAY_${id.toUpperCase()}_TOKEN` })));
-  const creds = Object.fromEntries(['GROK', 'QWEN', 'GLM', 'ASTRA'].flatMap(r => [[`AIS_GATEWAY_${r}_URL`, `https://gw.example.com/${r}`], [`AIS_GATEWAY_${r}_TOKEN`, 't']]));
+  const routes = JSON.stringify(['alpha', 'qwen', 'glm', 'astra'].map(id => ({ id, style: 'openai', urlEnv: `AIS_GATEWAY_${id.toUpperCase()}_URL`, tokenEnv: `AIS_GATEWAY_${id.toUpperCase()}_TOKEN` })));
+  const creds = Object.fromEntries(['ALPHA', 'QWEN', 'GLM', 'ASTRA'].flatMap(r => [[`AIS_GATEWAY_${r}_URL`, `https://gw.example.com/${r}`], [`AIS_GATEWAY_${r}_TOKEN`, 't']]));
 
   it('reads an ordered, comma-separated list and keeps the first as the default', () => {
-    const c = loadModelRoutes(env({ AGENT_MODEL_ROUTES: routes, AGENT_MODEL: ' grok/grok-4.7, qwen/qwen4-max ,glm/glm-5.4,astra/gpt-6.2-astra', ...creds }));
-    expect(c.defaultOrder).toEqual(['grok/grok-4.7', 'qwen/qwen4-max', 'glm/glm-5.4', 'astra/gpt-6.2-astra']);
-    expect(c.defaultModel).toBe('grok/grok-4.7');
+    const c = loadModelRoutes(env({ AGENT_MODEL_ROUTES: routes, AGENT_MODEL: ' alpha/alpha-4.7, qwen/qwen4-max ,glm/glm-5.4,astra/gpt-6.2-astra', ...creds }));
+    expect(c.defaultOrder).toEqual(['alpha/alpha-4.7', 'qwen/qwen4-max', 'glm/glm-5.4', 'astra/gpt-6.2-astra']);
+    expect(c.defaultModel).toBe('alpha/alpha-4.7');
   });
 
   it('keeps a single value working, also a bare model id', () => {
-    expect(loadModelRoutes(env({ AGENT_MODEL_ROUTES: routes, AGENT_MODEL: 'grok/grok-4.7', ...creds })).defaultOrder).toEqual(['grok/grok-4.7']);
+    expect(loadModelRoutes(env({ AGENT_MODEL_ROUTES: routes, AGENT_MODEL: 'alpha/alpha-4.7', ...creds })).defaultOrder).toEqual(['alpha/alpha-4.7']);
     const legacy = loadModelRoutes(env({ AIS_GATEWAY_URL: 'https://gw.example.com', AIS_GATEWAY_TOKEN: 't', AGENT_MODEL: 'glm-5.3' }));
     expect(legacy.defaultModel).toBe('glm-5.3');
     expect(legacy.defaultOrder).toEqual(['glm-5.3']);
@@ -81,16 +81,16 @@ describe('AGENT_MODEL list', () => {
   });
 
   it('throws for an unknown route, a bare entry in a list and a repeated entry', () => {
-    expect(() => loadModelRoutes(env({ AGENT_MODEL_ROUTES: routes, AGENT_MODEL: 'grok/a,nope/b', ...creds }))).toThrow(/unknown route "nope"/);
-    expect(() => loadModelRoutes(env({ AGENT_MODEL_ROUTES: routes, AGENT_MODEL: 'grok/a,plain', ...creds }))).toThrow(/<route>\/<model>/);
-    expect(() => loadModelRoutes(env({ AGENT_MODEL_ROUTES: routes, AGENT_MODEL: 'grok/a,grok/a', ...creds }))).toThrow(/twice/);
+    expect(() => loadModelRoutes(env({ AGENT_MODEL_ROUTES: routes, AGENT_MODEL: 'alpha/a,nope/b', ...creds }))).toThrow(/unknown route "nope"/);
+    expect(() => loadModelRoutes(env({ AGENT_MODEL_ROUTES: routes, AGENT_MODEL: 'alpha/a,plain', ...creds }))).toThrow(/<route>\/<model>/);
+    expect(() => loadModelRoutes(env({ AGENT_MODEL_ROUTES: routes, AGENT_MODEL: 'alpha/a,alpha/a', ...creds }))).toThrow(/twice/);
   });
 
   it('accepts a route with no credentials, so the run can skip it', () => {
     const { AIS_GATEWAY_QWEN_TOKEN: _t, ...rest } = creds;
-    const c = loadModelRoutes(env({ AGENT_MODEL_ROUTES: routes, AGENT_MODEL: 'grok/a,qwen/b', ...rest }));
+    const c = loadModelRoutes(env({ AGENT_MODEL_ROUTES: routes, AGENT_MODEL: 'alpha/a,qwen/b', ...rest }));
     expect(c.skipped).toEqual(['qwen']);
-    expect(c.defaultOrder).toEqual(['grok/a', 'qwen/b']);
+    expect(c.defaultOrder).toEqual(['alpha/a', 'qwen/b']);
   });
 });
 
@@ -155,42 +155,42 @@ describe('ordered default models', () => {
     const { c } = catalogue();
     const m = await open(c);
     expect((await m.complete(req)).text).toBe('ok');
-    expect(m.name).toBe('grok/g');
-    expect(gateway.hits).toEqual(['grok']);
+    expect(m.name).toBe('alpha/g');
+    expect(gateway.hits).toEqual(['alpha']);
   });
 
   it('falls through on a 429 at once, names the answering model and counts the move', async () => {
-    gateway.answers = { grok: [fail(429, 'limit', { 'retry-after': '120' })], qwen: [ok('from qwen')] };
+    gateway.answers = { alpha: [fail(429, 'limit', { 'retry-after': '120' })], qwen: [ok('from qwen')] };
     const { c, metrics } = catalogue();
     const m = await open(c);
     expect((await m.complete(req)).text).toBe('from qwen');
     expect(m.name).toBe('qwen/q');
     // No retries on the model that has no usage left.
-    expect(gateway.hits).toEqual(['grok', 'qwen']);
-    expect(metrics.get('headlamp_agent_model_fallback_total', { from: 'grok/g', to: 'qwen/q', reason: 'rate_limit' })).toBe(1);
-    expect(metrics.get('headlamp_agent_model_exhausted', { model: 'grok/g' })).toBe(1);
-    expect(metrics.render()).toContain('headlamp_agent_model_exhausted{model="grok/g"} 1');
+    expect(gateway.hits).toEqual(['alpha', 'qwen']);
+    expect(metrics.get('headlamp_agent_model_fallback_total', { from: 'alpha/g', to: 'qwen/q', reason: 'rate_limit' })).toBe(1);
+    expect(metrics.get('headlamp_agent_model_exhausted', { model: 'alpha/g' })).toBe(1);
+    expect(metrics.render()).toContain('headlamp_agent_model_exhausted{model="alpha/g"} 1');
   });
 
   it('falls through on a 403 whose body names a quota, and on to the next model again', async () => {
-    gateway.answers = { grok: [fail(403, { error: { message: 'Quota exceeded for this plan' } })], qwen: [fail(402, 'payment required')], glm: [ok('from glm')] };
+    gateway.answers = { alpha: [fail(403, { error: { message: 'Quota exceeded for this plan' } })], qwen: [fail(402, 'payment required')], glm: [ok('from glm')] };
     const { c, metrics } = catalogue();
     const m = await open(c);
     expect((await m.complete(req)).text).toBe('from glm');
     expect(m.name).toBe('glm/z');
-    expect(metrics.get('headlamp_agent_model_fallback_total', { from: 'grok/g', to: 'qwen/q', reason: 'quota' })).toBe(1);
+    expect(metrics.get('headlamp_agent_model_fallback_total', { from: 'alpha/g', to: 'qwen/q', reason: 'quota' })).toBe(1);
     expect(metrics.get('headlamp_agent_model_fallback_total', { from: 'qwen/q', to: 'glm/z', reason: 'payment' })).toBe(1);
   });
 
   it('falls through at once, with no retries, when the gateway has no upstream credential', async () => {
     const credential = () => fail(502, { error: { message: 'AIS gateway: upstream credential unavailable' } }, { [GATEWAY_ERROR_HEADER]: 'credential_unavailable' });
-    gateway.answers = { grok: [credential()], qwen: [ok('from qwen')] };
+    gateway.answers = { alpha: [credential()], qwen: [ok('from qwen')] };
     const { c, metrics } = catalogue();
     const m = await open(c);
     expect((await m.complete(req)).text).toBe('from qwen');
-    expect(gateway.hits).toEqual(['grok', 'qwen']);
-    expect(metrics.get('headlamp_agent_model_fallback_total', { from: 'grok/g', to: 'qwen/q', reason: 'missing_credentials' })).toBe(1);
-    expect(c.isExhausted('grok/g')).toBe(true);
+    expect(gateway.hits).toEqual(['alpha', 'qwen']);
+    expect(metrics.get('headlamp_agent_model_fallback_total', { from: 'alpha/g', to: 'qwen/q', reason: 'missing_credentials' })).toBe(1);
+    expect(c.isExhausted('alpha/g')).toBe(true);
     // Also the last entry makes one call only: a credential does not come back in seconds.
     gateway.hits = [];
     gateway.answers = { astra: [credential()] };
@@ -201,7 +201,7 @@ describe('ordered default models', () => {
 
   it('keeps retrying a plain 502 that the gateway does not mark as a credential failure', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout'] });
-    gateway.answers = { grok: [fail(502, 'bad gateway', { [GATEWAY_ERROR_HEADER]: 'upstream_unreachable' })], qwen: [ok('from qwen')] };
+    gateway.answers = { alpha: [fail(502, 'bad gateway', { [GATEWAY_ERROR_HEADER]: 'upstream_unreachable' })], qwen: [ok('from qwen')] };
     const { c } = catalogue();
     const m = await open(c);
     const done = m.complete(req).then(
@@ -210,18 +210,8 @@ describe('ordered default models', () => {
     );
     await vi.runAllTimersAsync();
     expect(await done).toMatch(/answered 502/);
-    expect(gateway.hits.every(h => h === 'grok')).toBe(true);
+    expect(gateway.hits.every(h => h === 'alpha')).toBe(true);
     expect(gateway.hits.length).toBeGreaterThan(1);
-  });
-
-  it('falls through on a failed Responses stream with a usage code', async () => {
-    const sse = `data: ${JSON.stringify({ type: 'response.failed', response: { error: { code: 'usage_limit_reached', message: 'The usage limit has been reached' } } })}\n\n`;
-    const config = cfg();
-    config.routes[0] = { ...config.routes[0]!, style: 'responses' };
-    gateway.answers = { grok: [new Response(sse, { status: 200 })], qwen: [ok('from qwen')] };
-    const { c } = catalogue(config);
-    const m = await open(c);
-    expect((await m.complete(req)).text).toBe('from qwen');
   });
 
   it.each([
@@ -229,18 +219,18 @@ describe('ordered default models', () => {
     ['401', () => fail(401, 'unauthorised')],
     ['403 without a usage word', () => fail(403, '<html>Forbidden</html>')],
   ])('does not fall through on a %s', async (_name, answer) => {
-    gateway.answers = { grok: [answer()], qwen: [ok('from qwen')] };
+    gateway.answers = { alpha: [answer()], qwen: [ok('from qwen')] };
     const { c, metrics } = catalogue();
     const m = await open(c);
     await expect(m.complete(req)).rejects.toThrow(/Model endpoint answered/);
-    expect(gateway.hits).toEqual(['grok']);
-    expect(m.name).toBe('grok/g');
-    expect(metrics.get('headlamp_agent_model_exhausted', { model: 'grok/g' })).toBe(0);
+    expect(gateway.hits).toEqual(['alpha']);
+    expect(m.name).toBe('alpha/g');
+    expect(metrics.get('headlamp_agent_model_exhausted', { model: 'alpha/g' })).toBe(0);
   });
 
   it('does not fall through on a 500 or a timeout', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout'] });
-    gateway.answers = { grok: [fail(500, 'boom')], qwen: [ok('from qwen')] };
+    gateway.answers = { alpha: [fail(500, 'boom')], qwen: [ok('from qwen')] };
     const { c } = catalogue();
     const m = await open(c);
     const done = m.complete(req).then(
@@ -249,10 +239,10 @@ describe('ordered default models', () => {
     );
     await vi.runAllTimersAsync();
     expect(await done).toMatch(/answered 500/);
-    expect(gateway.hits.every(h => h === 'grok')).toBe(true);
+    expect(gateway.hits.every(h => h === 'alpha')).toBe(true);
     gateway.hits = [];
     gateway.answers = {
-      grok: [
+      alpha: [
         () => {
           throw new Error('The operation was aborted due to timeout');
         },
@@ -266,65 +256,65 @@ describe('ordered default models', () => {
     );
     await vi.runAllTimersAsync();
     expect(await done2).toMatch(/timeout/);
-    expect(gateway.hits.every(h => h === 'grok')).toBe(true);
+    expect(gateway.hits.every(h => h === 'alpha')).toBe(true);
   });
 
   it('does not fall through after the model has answered in this run', async () => {
-    gateway.answers = { grok: [ok('looking', [{ name: 'get_resource' }]), fail(429, 'limit')], qwen: [ok('from qwen')] };
+    gateway.answers = { alpha: [ok('looking', [{ name: 'get_resource' }]), fail(429, 'limit')], qwen: [ok('from qwen')] };
     const { c } = catalogue();
     const m = await open(c);
     expect((await m.complete(req)).toolCalls).toHaveLength(1);
     // A usage failure on the second call comes after output: it is reported, not hidden.
     await expect(m.complete(req)).rejects.toMatchObject({ status: 429 });
-    expect(m.name).toBe('grok/g');
-    expect(gateway.hits).toEqual(['grok', 'grok']);
+    expect(m.name).toBe('alpha/g');
+    expect(gateway.hits).toEqual(['alpha', 'alpha']);
   });
 
   it('skips an exhausted model for the Retry-After time, then tries it again', async () => {
-    gateway.answers = { grok: [fail(429, 'limit', { 'retry-after': '120' }), ok('grok is back')], qwen: [ok('from qwen')] };
+    gateway.answers = { alpha: [fail(429, 'limit', { 'retry-after': '120' }), ok('alpha is back')], qwen: [ok('from qwen')] };
     const { c, metrics } = catalogue();
     await (await open(c)).complete(req);
-    expect(gateway.hits).toEqual(['grok', 'qwen']);
+    expect(gateway.hits).toEqual(['alpha', 'qwen']);
     gateway.hits = [];
-    // Inside the cool-down grok is not called.
+    // Inside the cool-down alpha is not called.
     clock.t += 119_000;
     const during = await open(c);
     expect((await during.complete(req)).text).toBe('from qwen');
     expect(during.name).toBe('qwen/q');
     expect(gateway.hits).toEqual(['qwen']);
     expect(c.currentDefault()).toBe('qwen/q');
-    // After it, grok comes first again.
+    // After it, alpha comes first again.
     clock.t += 2_000;
     gateway.hits = [];
     const after = await open(c);
-    expect((await after.complete(req)).text).toBe('grok is back');
-    expect(gateway.hits).toEqual(['grok']);
-    expect(c.currentDefault()).toBe('grok/g');
+    expect((await after.complete(req)).text).toBe('alpha is back');
+    expect(gateway.hits).toEqual(['alpha']);
+    expect(c.currentDefault()).toBe('alpha/g');
     c.refreshMetrics();
-    expect(metrics.get('headlamp_agent_model_exhausted', { model: 'grok/g' })).toBe(0);
+    expect(metrics.get('headlamp_agent_model_exhausted', { model: 'alpha/g' })).toBe(0);
   });
 
   it('cools down for 5 minutes when the endpoint gives no Retry-After', async () => {
-    gateway.answers = { grok: [fail(429, 'limit')], qwen: [ok()] };
+    gateway.answers = { alpha: [fail(429, 'limit')], qwen: [ok()] };
     const { c } = catalogue();
     await (await open(c)).complete(req);
     clock.t += COOLDOWN_MS - 1000;
-    expect(c.isExhausted('grok/g')).toBe(true);
+    expect(c.isExhausted('alpha/g')).toBe(true);
     clock.t += 2000;
-    expect(c.isExhausted('grok/g')).toBe(false);
+    expect(c.isExhausted('alpha/g')).toBe(false);
   });
 
   it('skips a route with no credentials and counts it', async () => {
-    const { c, metrics } = catalogue(cfg(ORDER, ['grok']));
+    const { c, metrics } = catalogue(cfg(ORDER, ['alpha']));
     const m = await open(c);
     await m.complete(req);
     expect(m.name).toBe('qwen/q');
     expect(gateway.hits).toEqual(['qwen']);
-    expect(metrics.get('headlamp_agent_model_fallback_total', { from: 'grok/g', to: 'qwen/q', reason: 'missing_credentials' })).toBe(1);
+    expect(metrics.get('headlamp_agent_model_fallback_total', { from: 'alpha/g', to: 'qwen/q', reason: 'missing_credentials' })).toBe(1);
   });
 
   it('reports the usage failure of the last model as it is', async () => {
-    gateway.answers = { grok: [fail(429, 'a')], qwen: [fail(429, 'b')], glm: [fail(429, 'c')], astra: [fail(429, 'last')] };
+    gateway.answers = { alpha: [fail(429, 'a')], qwen: [fail(429, 'b')], glm: [fail(429, 'c')], astra: [fail(429, 'last')] };
     vi.useFakeTimers({ toFake: ['setTimeout'] });
     const { c } = catalogue();
     const m = await open(c);
@@ -338,9 +328,9 @@ describe('ordered default models', () => {
     expect(gateway.hits.filter(h => h === 'astra')).toHaveLength(3);
     // All four are now in a cool-down. The next run probes the one that recovers first.
     gateway.hits = [];
-    gateway.answers = { grok: [ok('grok again')] };
+    gateway.answers = { alpha: [ok('alpha again')] };
     const next = await open(c);
-    expect(next.name).toBe('grok/g');
+    expect(next.name).toBe('alpha/g');
   });
 
   it('uses an explicit pick as it is, with no fallback', async () => {
@@ -361,16 +351,16 @@ describe('ordered default models', () => {
   });
 
   it('never retries a gateway credential failure, also with one default model', async () => {
-    const one: ModelRoutesConfig = { routes: [route('grok')], defaultModel: 'grok/g', defaultOrder: ['grok/g'], skipped: [] };
-    gateway.answers = { grok: [fail(502, { error: { message: 'AIS gateway: upstream credential unavailable' } }, { [GATEWAY_ERROR_HEADER]: 'credential_unavailable' })] };
+    const one: ModelRoutesConfig = { routes: [route('alpha')], defaultModel: 'alpha/g', defaultOrder: ['alpha/g'], skipped: [] };
+    gateway.answers = { alpha: [fail(502, { error: { message: 'AIS gateway: upstream credential unavailable' } }, { [GATEWAY_ERROR_HEADER]: 'credential_unavailable' })] };
     const { c } = catalogue(one);
     await expect((await open(c)).complete(req)).rejects.toMatchObject({ status: 502 });
-    expect(gateway.hits).toEqual(['grok']);
+    expect(gateway.hits).toEqual(['alpha']);
   });
 
   it('is plain with one default model', async () => {
-    const one: ModelRoutesConfig = { routes: [route('grok')], defaultModel: 'grok/g', defaultOrder: ['grok/g'], skipped: [] };
-    gateway.answers = { grok: [fail(429, 'limit')] };
+    const one: ModelRoutesConfig = { routes: [route('alpha')], defaultModel: 'alpha/g', defaultOrder: ['alpha/g'], skipped: [] };
+    gateway.answers = { alpha: [fail(429, 'limit')] };
     vi.useFakeTimers({ toFake: ['setTimeout'] });
     const { c } = catalogue(one);
     const m = await open(c);
@@ -410,16 +400,16 @@ describe('records the model that answered', () => {
   };
 
   it('an unpicked chat moves to the next model and records which one answered', async () => {
-    gateway.answers = { grok: [fail(429, 'limit', { 'retry-after': '60' })], qwen: [ok('from qwen')] };
+    gateway.answers = { alpha: [fail(429, 'limit', { 'retry-after': '60' })], qwen: [ok('from qwen')] };
     const { chats } = chatService();
     const { id } = await chats.create({});
-    expect(chats.get(id)).toMatchObject({ model: 'grok/g' });
+    expect(chats.get(id)).toMatchObject({ model: 'alpha/g' });
     await chats.send(id, 'hello');
     await until(() => !(chats.get(id) as any).running);
     const chat = chats.get(id) as any;
     expect(chat.messages[1]).toMatchObject({ status: 'done', text: 'from qwen', model: 'qwen/q' });
     expect(chat.model).toBe('qwen/q');
-    // The next turn does not try grok inside its cool-down, and the chat is still not pinned.
+    // The next turn does not try alpha inside its cool-down, and the chat is still not pinned.
     gateway.hits = [];
     await chats.send(id, 'again');
     await until(() => !(chats.get(id) as any).running);
@@ -450,7 +440,7 @@ describe('records the model that answered', () => {
 
   it('a default chat uses the first live entry when the first route has no credentials', async () => {
     gateway.answers = { qwen: [ok('from qwen')] };
-    const { chats } = chatService(cfg(ORDER, ['grok']));
+    const { chats } = chatService(cfg(ORDER, ['alpha']));
     // Create and send go through the chat service, not open(): the first entry must not be resolved.
     const { id } = await chats.create({});
     expect(chats.get(id)).toMatchObject({ model: 'qwen/q' });
@@ -465,7 +455,7 @@ describe('records the model that answered', () => {
   });
 
   it('a chat or diagnosis record with no modelPinned follows the new order', async () => {
-    gateway.answers = { grok: [ok('from grok')] };
+    gateway.answers = { alpha: [ok('from alpha')] };
     const { chats, store } = chatService();
     const { id } = await chats.create({});
     // An old record: the old default, no flag.
@@ -475,13 +465,13 @@ describe('records the model that answered', () => {
     store.save(old);
     await chats.send(id, 'hello');
     await until(() => !(chats.get(id) as any).running);
-    expect((chats.get(id) as any).messages[1]).toMatchObject({ status: 'done', model: 'grok/g' });
-    expect(chats.get(id)).toMatchObject({ model: 'grok/g' });
-    expect(gateway.hits).toEqual(['grok']);
+    expect((chats.get(id) as any).messages[1]).toMatchObject({ status: 'done', model: 'alpha/g' });
+    expect(chats.get(id)).toMatchObject({ model: 'alpha/g' });
+    expect(gateway.hits).toEqual(['alpha']);
     // With one default model the old inference stays: a model other than the default counts as picked.
-    const one = new ModelCatalogue({ routes: cfg().routes, defaultModel: 'grok/g', defaultOrder: ['grok/g'], skipped: [] });
+    const one = new ModelCatalogue({ routes: cfg().routes, defaultModel: 'alpha/g', defaultOrder: ['alpha/g'], skipped: [] });
     expect(one.isPinned(undefined, 'qwen/q')).toBe(true);
-    expect(one.isPinned(undefined, 'grok/g')).toBe(false);
+    expect(one.isPinned(undefined, 'alpha/g')).toBe(false);
     expect(one.isPinned(false, 'qwen/q')).toBe(false);
     const ordered = new ModelCatalogue(cfg());
     expect(ordered.isPinned(undefined, 'qwen/q')).toBe(false);
@@ -493,20 +483,20 @@ describe('records the model that answered', () => {
     expect(PREVIOUS_DEFAULTS).toContain('codex/gpt-6.2-sol');
     const pinned = (id: string) => store.get(id)!.modelPinned;
     // The older plugin sent the default it showed. Any entry of the order, and the old default, is an echo.
-    for (const echo of ['grok/g', 'qwen/q', 'glm/z', 'astra/a', 'codex/gpt-6.2-sol']) {
+    for (const echo of ['alpha/g', 'qwen/q', 'glm/z', 'astra/a', 'codex/gpt-6.2-sol']) {
       const { id } = await chats.create({ model: echo });
       expect(pinned(id)).toBe(false);
       expect(chats.get(id)).toMatchObject({ model: c.currentDefault() });
     }
     // Any other model is a pick.
-    const real = await chats.create({ model: 'grok/x' });
-    expect(store.get(real.id)).toMatchObject({ model: 'grok/x', modelPinned: true });
+    const real = await chats.create({ model: 'alpha/x' });
+    expect(store.get(real.id)).toMatchObject({ model: 'alpha/x', modelPinned: true });
   });
 
   it('a create with the pick header pins any model, also the current default', async () => {
     const { chats, store } = chatService();
-    const a = await chats.create({ model: 'grok/g' }, { pickHeader: true });
-    expect(store.get(a.id)).toMatchObject({ model: 'grok/g', modelPinned: true });
+    const a = await chats.create({ model: 'alpha/g' }, { pickHeader: true });
+    expect(store.get(a.id)).toMatchObject({ model: 'alpha/g', modelPinned: true });
     const b = await chats.create({ model: 'qwen/q' }, { pickHeader: true });
     expect(store.get(b.id)).toMatchObject({ model: 'qwen/q', modelPinned: true });
     // The header with no model is no pick.
@@ -515,31 +505,31 @@ describe('records the model that answered', () => {
   });
 
   it('a send or patch with any model is a real pick, also the current default', async () => {
-    gateway.answers = { grok: [ok('from grok')], glm: [ok('from glm')] };
+    gateway.answers = { alpha: [ok('from alpha')], glm: [ok('from glm')] };
     const { chats, store } = chatService();
-    // A chat pinned to glm. The user picks the current default (grok) and sends: it runs on grok and stays pinned.
+    // A chat pinned to glm. The user picks the current default (alpha) and sends: it runs on alpha and stays pinned.
     const { id } = await chats.create({ model: 'glm/z' }, { pickHeader: true });
     expect(store.get(id)).toMatchObject({ model: 'glm/z', modelPinned: true });
-    await chats.send(id, 'hello', 'grok/g');
+    await chats.send(id, 'hello', 'alpha/g');
     await until(() => !(chats.get(id) as any).running);
-    expect((chats.get(id) as any).messages[1]).toMatchObject({ status: 'done', text: 'from grok', model: 'grok/g' });
-    expect(gateway.hits).toEqual(['grok']);
-    expect(store.get(id)).toMatchObject({ model: 'grok/g', modelPinned: true });
+    expect((chats.get(id) as any).messages[1]).toMatchObject({ status: 'done', text: 'from alpha', model: 'alpha/g' });
+    expect(gateway.hits).toEqual(['alpha']);
+    expect(store.get(id)).toMatchObject({ model: 'alpha/g', modelPinned: true });
     // A patch to the current default pins as well.
     const other = await chats.create({ model: 'glm/z' }, { pickHeader: true });
-    await chats.patch(other.id, { model: 'grok/g' });
-    expect(store.get(other.id)).toMatchObject({ model: 'grok/g', modelPinned: true });
+    await chats.patch(other.id, { model: 'alpha/g' });
+    expect(store.get(other.id)).toMatchObject({ model: 'alpha/g', modelPinned: true });
     // An old default on send is a real pick too, and it is refused when the model is not listed.
     await expect(chats.send(id, 'again', 'codex/gpt-6.2-sol')).rejects.toMatchObject({ status: 400 });
     // An empty model on patch unpins and uses the order.
     await chats.patch(other.id, { model: '' });
-    expect(store.get(other.id)).toMatchObject({ model: 'grok/g', modelPinned: false });
+    expect(store.get(other.id)).toMatchObject({ model: 'alpha/g', modelPinned: false });
   });
 
   it('a diagnosis run records the model that answered', async () => {
     const calls: string[] = [];
     const model = {
-      name: 'grok/g',
+      name: 'alpha/g',
       async complete() {
         calls.push(this.name);
         model.name = 'qwen/q';
@@ -551,24 +541,47 @@ describe('records the model that answered', () => {
   });
 
   it('serves the order on /api/models and the fallback metrics on /metrics', async () => {
-    gateway.answers = { grok: [fail(429, 'limit', { 'retry-after': '60' })], qwen: [ok('from qwen')] };
+    gateway.answers = { alpha: [fail(429, 'limit', { 'retry-after': '60' })], qwen: [ok('from qwen')] };
     const config = { ...loadConfig({} as NodeJS.ProcessEnv), port: 0, host: '127.0.0.1', kubeApi: 'http://127.0.0.1:1', kubeTokenFile: '/nonexistent', dataDir: dir, models: cfg() };
     const server = await startServer(config, 'test');
     const base = `http://127.0.0.1:${server.port}`;
     try {
       const get = async (p: string) => realFetch(`${base}${p}`);
       let listed = (await (await get('/api/models')).json()) as any;
-      expect(listed.default).toBe('grok/g');
+      expect(listed.default).toBe('alpha/g');
       expect(listed.defaultOrder).toEqual(ORDER);
       const created = await (await realFetch(`${base}/api/chats`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).json();
       await realFetch(`${base}/api/chats/${created.id}/messages`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: 'hi' }) });
       await until(() => gateway.hits.includes('qwen'));
       const text = await (await get('/metrics')).text();
-      expect(text).toContain('headlamp_agent_model_fallback_total{from="grok/g",reason="rate_limit",to="qwen/q"} 1');
-      expect(text).toContain('headlamp_agent_model_exhausted{model="grok/g"} 1');
+      expect(text).toContain('headlamp_agent_model_fallback_total{from="alpha/g",reason="rate_limit",to="qwen/q"} 1');
+      expect(text).toContain('headlamp_agent_model_exhausted{model="alpha/g"} 1');
       expect(text).toContain('headlamp_agent_model_exhausted{model="qwen/q"} 0');
       listed = (await (await get('/api/models')).json()) as any;
       expect(listed.default).toBe('qwen/q');
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('reports the filtered default on /api/models when a blocked route is first in AGENT_MODEL', async () => {
+    const models = loadModelRoutes({
+      AGENT_MODEL_ROUTES: JSON.stringify([
+        { id: 'claude', style: 'anthropic', urlEnv: 'AIS_GATEWAY_CLAUDE_URL', tokenEnv: 'AIS_GATEWAY_CLAUDE_TOKEN', models: ['m'] },
+        { id: 'zai', style: 'openai', urlEnv: 'AIS_GATEWAY_ZAI_URL', tokenEnv: 'AIS_GATEWAY_ZAI_TOKEN', models: ['z'] },
+      ]),
+      AGENT_MODEL: 'claude/m,zai/z',
+      AIS_GATEWAY_CLAUDE_URL: 'http://gw.invalid/claude',
+      AIS_GATEWAY_CLAUDE_TOKEN: 't',
+      AIS_GATEWAY_ZAI_URL: 'http://gw.invalid/zai',
+      AIS_GATEWAY_ZAI_TOKEN: 't',
+    } as NodeJS.ProcessEnv);
+    const config = { ...loadConfig({} as NodeJS.ProcessEnv), port: 0, host: '127.0.0.1', kubeApi: 'http://127.0.0.1:1', kubeTokenFile: '/nonexistent', dataDir: dir, models };
+    const server = await startServer(config, 'test');
+    try {
+      const listed = (await (await realFetch(`http://127.0.0.1:${server.port}/api/models`)).json()) as any;
+      expect(listed.default).toBe('zai/z');
+      expect(listed.defaultOrder).toEqual(['zai/z']);
     } finally {
       await server.close();
     }
@@ -582,8 +595,8 @@ describe('records the model that answered', () => {
     const base = `http://127.0.0.1:${server.port}`;
     const post = async (path: string, body: unknown, headers: Record<string, string> = {}) => realFetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
     const run = async (headers: Record<string, string>) => {
-      gateway.answers = { grok: [credential()], qwen: [ok('from qwen')] };
-      const res = await post('/api/chats', { model: 'grok/g' }, headers);
+      gateway.answers = { alpha: [credential()], qwen: [ok('from qwen')] };
+      const res = await post('/api/chats', { model: 'alpha/g' }, headers);
       expect(res.status).toBe(201);
       const { id } = (await res.json()) as { id: string };
       expect((await post(`/api/chats/${id}/messages`, { text: 'hi' })).status).toBe(202);
@@ -600,12 +613,12 @@ describe('records the model that answered', () => {
       };
       gateway.hits = [];
       const withHeader = await waitDone(await run({ 'x-incidents-model-pick': '1' }));
-      expect(withHeader.messages[1]).toMatchObject({ status: 'failed', model: 'grok/g' });
-      expect(gateway.hits).toEqual(['grok']);
+      expect(withHeader.messages[1]).toMatchObject({ status: 'failed', model: 'alpha/g' });
+      expect(gateway.hits).toEqual(['alpha']);
       gateway.hits = [];
       const noHeader = await waitDone(await run({}));
       expect(noHeader.messages[1]).toMatchObject({ status: 'done', text: 'from qwen', model: 'qwen/q' });
-      expect(gateway.hits).toEqual(['grok', 'qwen']);
+      expect(gateway.hits).toEqual(['alpha', 'qwen']);
     } finally {
       await server.close();
     }

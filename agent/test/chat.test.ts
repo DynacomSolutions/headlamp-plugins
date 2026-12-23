@@ -17,7 +17,7 @@ const FAKE_TOKEN = ['abc', '123'].join('');
 const GW = 'http://gw.invalid/gateway';
 
 const models = (): ModelRoutesConfig => ({
-  routes: [{ id: 'gateway', style: 'openai', baseUrl: GW, apiKey: 'k', headers: {}, systemPrefix: '', models: ['m1', 'm2'], maxTokens: 100, timeoutMs: 1000 }],
+  routes: [{ id: 'gateway', style: 'openai', baseUrl: GW, apiKey: 'k', headers: {}, models: ['m1', 'm2'], maxTokens: 100, timeoutMs: 1000 }],
   defaultModel: 'gateway/m1',
   skipped: [],
 });
@@ -430,8 +430,8 @@ describe('chat service', () => {
   it('answers from the identity the person picked, and refuses a model of another identity', async () => {
     const config: ModelRoutesConfig = {
       routes: [
-        { id: 'gateway', provider: 'claude', identity: 'Pool', style: 'openai', baseUrl: GW, apiKey: 'k', headers: {}, systemPrefix: '', models: ['m1'], maxTokens: 100, timeoutMs: 1000 },
-        { id: 'gateway-a', provider: 'claude', identity: 'Account A', style: 'openai', baseUrl: `${GW}/a`, apiKey: 'k', headers: {}, systemPrefix: '', models: ['m1'], maxTokens: 100, timeoutMs: 1000 },
+        { id: 'gateway', provider: 'ali', identity: 'Pool', style: 'openai', baseUrl: GW, apiKey: 'k', headers: {}, models: ['m1'], maxTokens: 100, timeoutMs: 1000 },
+        { id: 'gateway-a', provider: 'ali', identity: 'Account A', style: 'openai', baseUrl: `${GW}/a`, apiKey: 'k', headers: {}, models: ['m1'], maxTokens: 100, timeoutMs: 1000 },
       ],
       defaultModel: 'gateway/m1',
       skipped: [],
@@ -450,7 +450,7 @@ describe('chat service', () => {
     await chats.send(id, 'hello');
     await until(() => !(chats.get(id) as any).running);
     expect(urls[0]).toBe(`${GW}/a/chat/completions`);
-    expect((chats.get(id) as any).messages[1].usage).toMatchObject({ identity: 'Account A', provider: 'claude' });
+    expect((chats.get(id) as any).messages[1].usage).toMatchObject({ identity: 'Account A', provider: 'ali' });
     // A send with the other identity switches the chat and pins it.
     await chats.send(id, 'again', 'm1', undefined, 'gateway');
     await until(() => !(chats.get(id) as any).running);

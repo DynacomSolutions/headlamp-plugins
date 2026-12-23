@@ -7,7 +7,7 @@ import { LOGO_MIN_CONTRAST, logoToneOn, ownLogoColours, shownLogoColours } from 
 import { PROVIDER_LOGOS } from './providerIcons.generated';
 
 const MODES: Mode[] = ['dark', 'light'];
-const PROVIDERS = ['Anthropic', 'OpenAI', 'xAI', 'Kimi', 'Z.ai', 'OpenCode', 'Alibaba', 'Pi'];
+const PROVIDERS = ['Anthropic', 'OpenAI', 'xAI', 'Z.ai', 'OpenCode', 'Alibaba', 'Pi'];
 
 /** Every fill that a logo can sit on in the agents sunburst: pools, shades and providers. */
 function fillsOf(mode: Mode): string[] {

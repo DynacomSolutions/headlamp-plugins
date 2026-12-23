@@ -44,7 +44,6 @@ describe('iconForProcess', () => {
       deno: 'deno',
       cargo: 'rust',
       java: 'openjdk',
-      kimi: 'kimi',
       gh: 'github',
       zsh: 'zsh',
       firefox: 'firefox',

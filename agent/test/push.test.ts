@@ -472,7 +472,7 @@ describe('push in the server', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const models = (): ModelRoutesConfig => ({ routes: [{ id: 'gateway', style: 'openai', baseUrl: GW, apiKey: 'k', headers: {}, systemPrefix: '', models: ['m1'], maxTokens: 100, timeoutMs: 1000 }], defaultModel: 'gateway/m1', skipped: [] });
+  const models = (): ModelRoutesConfig => ({ routes: [{ id: 'gateway', style: 'openai', baseUrl: GW, apiKey: 'k', headers: {}, models: ['m1'], maxTokens: 100, timeoutMs: 1000 }], defaultModel: 'gateway/m1', skipped: [] });
   const start = async (push = true) => {
     const store = new MemoryDiagnosisStore();
     const config = {

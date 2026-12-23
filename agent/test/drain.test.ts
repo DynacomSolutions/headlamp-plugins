@@ -38,7 +38,7 @@ vi.mock('../src/agent/engine.js', () => ({
 }));
 
 const legacyModels = () => ({
-  routes: [{ id: 'gateway', style: 'openai' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, systemPrefix: '', maxTokens: 10, timeoutMs: 500 }],
+  routes: [{ id: 'gateway', style: 'openai' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, maxTokens: 10, timeoutMs: 500 }],
   defaultModel: 'm',
   skipped: [],
 });
@@ -508,7 +508,7 @@ describe('hourly cap across pods', () => {
 describe('model choice per run', () => {
   const two = () => {
     const config = { ...loadConfig({} as NodeJS.ProcessEnv), port: 0, host: '127.0.0.1', kubeApi: 'http://127.0.0.1:1', kubeTokenFile: '/nonexistent', dataDir: dir };
-    const route = (id: string, models: string[]) => ({ id, style: 'openai' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, systemPrefix: '', models, maxTokens: 10, timeoutMs: 500 });
+    const route = (id: string, models: string[]) => ({ id, style: 'openai' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, models, maxTokens: 10, timeoutMs: 500 });
     config.models = { routes: [route('one', ['a', 'b']), route('two', ['c'])], defaultModel: 'one/a', skipped: [] };
     return config;
   };
