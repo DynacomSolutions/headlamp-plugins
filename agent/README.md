@@ -359,7 +359,7 @@ and this environment:
 
 ```sh
 HEADLAMP_AGENT_MCP_URL=https://agent.example.com/mcp
-AGENT_MODEL=<model>  AGENT_MODEL_STYLE=openai|anthropic|responses
+AGENT_MODEL=<model>  AGENT_MODEL_STYLE=openai|anthropic
 AIS_GATEWAY_URL=<gateway app URL>  AIS_GATEWAY_TOKEN=<app token>
 # or several providers: AGENT_MODEL_ROUTES_FILE (see Model)
 HEADLAMP_INCIDENTS_URL=https://headlamp.example.com/c/main/incidents   # optional link
@@ -374,11 +374,12 @@ Any model that the AIS Gateway serves can run a diagnosis. Model calls go only
 through gateway apps. There is no raw base URL and no raw API key setting. The
 model is chosen per run.
 
-A gateway app serves one provider, so each provider is one route. Three API
-styles exist: `anthropic` (Messages), `openai` (Chat Completions) and
-`responses` (OpenAI Responses, streamed). A model id is `<route>/<model>`, for
-example `claude/claude-sonnet-5-5`. A bare id uses the first route that lists
-it.
+A gateway app serves one provider, so each provider is one route. Two API
+styles exist for standard API-key-backed routes: `anthropic` (Messages) and
+`openai` (Chat Completions). OAuth-backed routes (`claude`, `codex`, `grok`)
+fail closed with zero raw HTTP calls pending migration onto
+`@ergondev/agent-gateway`. A model id is `<route>/<model>`, for example
+`zai/glm-5.4`. A bare id uses the first route that lists it.
 
 | Variable | Meaning |
 | --- | --- |
@@ -395,12 +396,6 @@ skipped and logged. The other routes keep working.
 ```json
 [
   { "id": "zai", "style": "openai", "urlEnv": "AIS_GATEWAY_ZAI_URL", "tokenEnv": "AIS_GATEWAY_ZAI_TOKEN" },
-  { "id": "claude", "style": "anthropic", "urlEnv": "AIS_GATEWAY_CLAUDE_URL", "tokenEnv": "AIS_GATEWAY_CLAUDE_TOKEN",
-    "systemPrefix": "You are Claude Code, Anthropic's official CLI for Claude." },
-  { "id": "codex", "style": "responses", "urlEnv": "AIS_GATEWAY_CODEX_URL", "tokenEnv": "AIS_GATEWAY_CODEX_TOKEN" },
-  { "id": "kimi", "style": "anthropic", "urlEnv": "AIS_GATEWAY_KIMI_URL", "tokenEnv": "AIS_GATEWAY_KIMI_TOKEN" },
-  { "id": "grok", "style": "openai", "urlEnv": "AIS_GATEWAY_GROK_URL", "tokenEnv": "AIS_GATEWAY_GROK_TOKEN",
-    "headers": { "x-grok-client-version": "1.0.70" } },
   { "id": "opencode", "style": "openai", "urlEnv": "AIS_GATEWAY_OPENCODE_URL", "tokenEnv": "AIS_GATEWAY_OPENCODE_TOKEN",
     "headers": { "x-opencode-session": "{session}" } },
   { "id": "ali", "style": "anthropic", "urlEnv": "AIS_GATEWAY_ALI_URL", "tokenEnv": "AIS_GATEWAY_ALI_TOKEN" }
@@ -409,15 +404,13 @@ skipped and logged. The other routes keep working.
 
 ```sh
 AGENT_MODEL_ROUTES_FILE=/etc/headlamp-agent/routes.json
-AGENT_MODEL=claude/claude-sonnet-5-5
-AIS_GATEWAY_CLAUDE_URL=https://gateway.example.com/gateway/headlamp-agent-claude
-AIS_GATEWAY_CLAUDE_TOKEN=<app token>
+AGENT_MODEL=zai/glm-5.4
+AIS_GATEWAY_ZAI_URL=https://gateway.example.com/gateway/headlamp-agent-zai
+AIS_GATEWAY_ZAI_TOKEN=<app token>
 ```
 
 Route fields: `id`, `style`, `urlEnv`, `tokenEnv`, and optional `headers`
-(`{session}` becomes the diagnosis id), `systemPrefix` (text put before the
-system prompt; the anthropic style sends it as its own first system block,
-because the upstream rejects it inside one string with 429), `models` (allowlist, also the list used when the gateway cannot
+(`{session}` becomes the diagnosis id), `models` (allowlist, also the list used when the gateway cannot
 list models), `maxTokens` and `timeoutMs`.
 
 A gateway app serves one provider, with one identity: the pool, or one account
@@ -425,8 +418,8 @@ A gateway app serves one provider, with one identity: the pool, or one account
 app and give the routes the same `provider` and different `identity` names:
 
 ```json
-{ "id": "claude", "provider": "claude", "identity": "Pool", "style": "anthropic", ... },
-{ "id": "claude-account-a", "provider": "claude", "identity": "Account A", "style": "anthropic", ... }
+{ "id": "zai", "provider": "zai", "identity": "Pool", "style": "openai", ... },
+{ "id": "zai-account-a", "provider": "zai", "identity": "Account A", "style": "openai", ... }
 ```
 
 `provider` groups the routes and defaults to the route id. `identity` is the name
@@ -439,25 +432,22 @@ with `model`: the model must belong to that identity, or the agent answers 400.
 
 Provider notes:
 
-- **claude**: the system prompt must start with the Claude Code identity line.
-  Set `systemPrefix` as shown.
-- **codex**: Responses API only (`POST {base}/responses`, streamed, `store:false`).
-  The agent sends no token limit there. The model list needs a client version,
-  which the agent adds.
-- **grok**: send the `x-grok-client-version` header on every call.
+- **OAuth-backed providers (`claude`, `codex`, `grok`)**: blocked from raw HTTP
+  calls and identity spoofing. Legacy route entries for these providers are
+  skipped at load time, and direct calls fail closed. Future support will
+  migrate onto `@ergondev/agent-gateway`.
 - **opencode**: send the `x-opencode-session` header on every call.
-- **kimi, zai, ali**: `anthropic` or `openai`, as the gateway app is set up.
+- **zai, ali**: `anthropic` or `openai`, as the gateway app is set up.
 - Every call carries a `headlamp-agent/<version>` user agent, because some
   providers refuse a default library one.
 
 The agent lists models from `GET {base}/models` (then `{base}/v1/models`) and
-caches the result for 10 minutes. It accepts the OpenAI, Anthropic and Codex
-list shapes.
+caches the result for 10 minutes. It accepts the OpenAI and Anthropic list shapes.
 
 **Single route (older setting).** With no routes configured, one route named
 `gateway` is built from `AIS_GATEWAY_URL`, `AIS_GATEWAY_TOKEN`,
-`AGENT_MODEL_STYLE` (`openai`, `anthropic` or `responses`), `AGENT_MODEL_HEADERS`
-(JSON) and `AGENT_MODEL_SYSTEM_PREFIX`. `AGENT_MODEL` is the model id.
+`AGENT_MODEL_STYLE` (`openai` or `anthropic`), and `AGENT_MODEL_HEADERS`
+(JSON). `AGENT_MODEL` is the model id.
 
 **Choosing the model.**
 
@@ -483,7 +473,7 @@ diagnosed.
 before, also a bare model id.
 
 ```sh
-AGENT_MODEL=grok/grok-4.7,opencode/qwen4-max,zai/glm-5.4,codex/gpt-6.2-astra
+AGENT_MODEL=opencode/qwen4-max,zai/glm-5.4,ali/qwen4-plus
 ```
 
 - Each entry must be `<route>/<model>`, and its route must be in the routes

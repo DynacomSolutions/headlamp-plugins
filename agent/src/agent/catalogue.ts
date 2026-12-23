@@ -1,7 +1,7 @@
-import { modelConfigured, type ModelRoute, type ModelRoutesConfig } from '../config.js';
+import { blockedRouteReason, modelConfigured, type ModelRoute, type ModelRoutesConfig } from '../config.js';
 import type { Metrics } from '../metrics.js';
 import { FallbackModel, type Candidate, type FallbackReason, type UsageFailure } from './fallback.js';
-import { ModelClient, routeHeaders, type ChatModel } from './model.js';
+import { assertRouteAllowed, BlockedRouteError, ModelClient, routeHeaders, type ChatModel } from './model.js';
 
 /** Lists the models each gateway route serves, so a run can pick one. */
 
@@ -67,8 +67,6 @@ const COOLDOWN_MIN_MS = 1000;
 const COOLDOWN_MAX_MS = 6 * 3_600_000;
 const LIST_TIMEOUT_MS = 8000;
 const FAILURE_TTL_MS = 30_000;
-/** The Codex backend refuses a model list without a client version. */
-const CODEX_CLIENT_VERSION = '1.0.0';
 
 /** Reads the model ids from the three list shapes the gateway returns. */
 export function parseModelList(body: unknown): ListedModel[] {
@@ -234,16 +232,17 @@ export class ModelCatalogue {
   }
 
   private fallback(route: ModelRoute): Listed['models'] {
+    if (blockedRouteReason(route)) return [];
     return (route.models ?? []).map(id => ({ id, name: id }));
   }
 
   private async fetchList(route: ModelRoute): Promise<Listed['models']> {
-    const query = route.style === 'responses' ? `?client_version=${CODEX_CLIENT_VERSION}` : '';
+    assertRouteAllowed(route);
     const headers = routeHeaders(route, 'catalogue');
     delete headers['content-type'];
     let res: Response | undefined;
     for (const path of ['/models', '/v1/models']) {
-      res = await fetch(`${route.baseUrl}${path}${query}`, { headers, signal: AbortSignal.timeout(LIST_TIMEOUT_MS) });
+      res = await fetch(`${route.baseUrl}${path}`, { headers, signal: AbortSignal.timeout(LIST_TIMEOUT_MS) });
       if (res.status !== 404) break;
     }
     if (!res || !res.ok) throw new Error(`Model list answered ${res?.status}`);
@@ -262,8 +261,8 @@ export class ModelCatalogue {
         let models: Listed['models'];
         try {
           models = await this.fetchList(route);
-        } catch {
-          models = this.fallback(route);
+        } catch (err) {
+          models = err instanceof BlockedRouteError ? [] : this.fallback(route);
           // A failed listing is remembered briefly, so each run does not wait for the timeout.
           const entry = { at: this.now() - this.ttlMs + FAILURE_TTL_MS, models };
           this.cache.set(route.id, entry);
@@ -303,7 +302,7 @@ export class ModelCatalogue {
     for (const def of this.defaultOrder) {
       if (!def || out.some(e => e.id === def || (!def.includes('/') && e.model === def))) continue;
       const target = this.qualified(def) ?? (this.defaultOrder.length < 2 ? this.legacy() : undefined);
-      if (!target) continue;
+      if (!target || blockedRouteReason(target.route)) continue;
       const id = `${target.route.id}/${target.model}`;
       if (!out.some(e => e.id === id)) out.push({ id, route: target.route.id, model: target.model, name: target.model, ...routeLabels(target.route) });
     }

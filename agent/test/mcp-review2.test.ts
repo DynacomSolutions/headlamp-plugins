@@ -66,7 +66,7 @@ beforeAll(async () => {
   file = join(dir, 'tokens.json');
   writeTokens(Object.keys(T) as Who[]);
   const config = { ...loadConfig({} as NodeJS.ProcessEnv), port: 0, host: '127.0.0.1', kubeApi: 'http://127.0.0.1:1', kubeTokenFile: '/nonexistent' };
-  config.models = { routes: [{ id: 'one', style: 'openai' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, systemPrefix: '', models: ['a'], maxTokens: 10, timeoutMs: 500 }], defaultModel: 'one/a', skipped: [] };
+  config.models = { routes: [{ id: 'one', style: 'openai' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, models: ['a'], maxTokens: 10, timeoutMs: 500 }], defaultModel: 'one/a', skipped: [] };
   config.diagnosis = { ...config.diagnosis, maxPerHour: 100_000 };
   config.mcp = { tokensFile: file, auth: 'optional' };
   store = new MemoryDiagnosisStore();
