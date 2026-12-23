@@ -18,7 +18,7 @@ import { McpMetrics } from './mcp/metrics.js';
 import { PvWatch } from './mcp/pv-watch.js';
 import { IncidentService } from './incidents/service.js';
 import { fromSetting, type AutomaticInvestigationsView } from './incidents/settings.js';
-import { publishSchema, storePublished } from './publish.js';
+import { PublishConflictError, publishSchema, storePublished } from './publish.js';
 import { Runtime, serviceGet, serviceGetBytes } from './runtime.js';
 import { PanelError, buildPanel, listPanels } from './widgets.js';
 import { DiagnosisStore, openDiagnosisStore, PgDiagnosisStore } from './store.js';
@@ -904,7 +904,10 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
         // Publish a diagnosis an agent made elsewhere (the ACP agent in T3 Code, a CLI run).
         const parsed = publishSchema.safeParse(body);
         if (!parsed.success) throw new HttpError(400, z.prettifyError(parsed.error));
-        const d = await storePublished(store, parsed.data.diagnosis);
+        const d = await storePublished(store, parsed.data.diagnosis).catch(error => {
+          if (error instanceof PublishConflictError) throw new HttpError(409, error.message);
+          throw error;
+        });
         if (d.status === 'done') void push.notifyDiagnosis(d);
         return send(res, 201, { id: d.id });
       }

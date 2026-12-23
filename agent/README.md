@@ -319,6 +319,10 @@ the store at each check, so a change shows on all pods at once.
 - **ACP over the network**: the same agent on `/acp` (WebSocket, bearer token with
   the scope `agent:investigate`). See [docs/acp-endpoint.md](../docs/acp-endpoint.md).
 
+A publish only creates a record. When the body has an `id` that is stored already, the answer is `409`,
+nothing changes and no push notification goes out. That is so for each state of the record and for each
+source. Leave `id` out to get a new one.
+
 `GET /api/diagnoses` and `GET /api/diagnoses/<id>` serve the Incidents plugin.
 `GET /api/diagnoses?limit=<n>&offset=<n>` answers `{ total, diagnoses }`, newest first. `limit` is 200 at most.
 `total` counts every stored diagnosis, so a client can page with `offset`.

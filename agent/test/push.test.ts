@@ -606,6 +606,59 @@ describe('push in the server', () => {
     }
   });
 
+  it('answers 409 to a publish over a record that exists, keeps the record and sends no push', async () => {
+    const { server, store, api } = await start();
+    const d = device();
+    try {
+      await api('POST', `/api/push/subscriptions/${d.id}`, subscribeBody(d));
+      const result = { summary: 'S', likelyCause: 'Forged.', confidence: 'high', signals: [], fixes: [{ title: 'f', detail: 'd', recommended: true }], verify: 'v' };
+      const publish = (id: string | undefined, source = 'api') => api('POST', '/api/diagnoses', { diagnosis: { id, source, alert: { name: 'Forged', severity: 'critical' }, status: 'done', result } });
+      const stored = (n: number, fields: Partial<Diagnosis>): Diagnosis => ({
+        id: `00000000-0000-4000-8000-00000000000${n}`,
+        createdAt: '2026-12-01T00:00:00.000Z',
+        status: 'done',
+        source: 'webhook',
+        alert: { name: 'NodeNotReady', severity: 'critical', labels: {}, annotations: {}, startsAt: '', fingerprint: `f${n}` },
+        evidence: [],
+        toolCalls: 3,
+        model: 'one/a',
+        a2ui: [],
+        ...fields,
+      });
+      const lease = (ms: number) => new Date(Date.now() + ms).toISOString();
+      const records = [
+        stored(1, {}),
+        stored(2, { status: 'failed', error: 'x' }),
+        stored(3, { status: 'skipped' }),
+        stored(4, { resolvedAt: '2026-12-01T01:00:00.000Z' }),
+        stored(5, { status: 'running', owner: 'another-pod', leaseUntil: lease(60_000) }),
+        // Nobody holds these two, so a plain write of the store would take them over.
+        stored(6, { status: 'running', owner: 'another-pod', leaseUntil: lease(-60_000) }),
+        stored(7, { status: 'queued' }),
+      ];
+      for (const record of records) {
+        await store.put(record);
+        const before = JSON.stringify(await store.get(record.id));
+        const res = await publish(record.id);
+        expect(res.status, record.id).toBe(409);
+        expect(res.body.error).toContain(record.id);
+        expect(JSON.stringify(await store.get(record.id)), record.id).toBe(before);
+      }
+
+      // A published record is a record too, also for a second publish from the same source.
+      const first = await publish('00000000-0000-4000-8000-000000000009', 'cli');
+      expect(first).toMatchObject({ status: 201, body: { id: '00000000-0000-4000-8000-000000000009' } });
+      expect((await publish('00000000-0000-4000-8000-000000000009', 'cli')).status).toBe(409);
+      expect((await publish(undefined)).status).toBe(201);
+      await until(() => svc.sent.length >= 2);
+      await new Promise(r => setTimeout(r, 100));
+      expect(svc.sent).toHaveLength(2); // the two that were created
+      expect((await store.page()).total).toBe(records.length + 2);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('never stores a client label from the body of a published diagnosis', async () => {
     const { server, store, api } = await start();
     try {

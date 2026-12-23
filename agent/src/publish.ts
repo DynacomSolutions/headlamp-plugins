@@ -71,9 +71,19 @@ interface EvidenceLike {
 /** The parsed body, plus the audit label that only the ACP endpoint may set (the name of the token that started the run). */
 export type PublishInput = z.infer<typeof publishSchema>['diagnosis'] & { client?: string };
 
+/** The id of a published diagnosis is taken. Nothing was written. */
+export class PublishConflictError extends Error {
+  constructor(id: string) {
+    super(`A diagnosis with the id ${id} exists already, and a publish never replaces a record. Publish without an id, or with a new one.`);
+    this.name = 'PublishConflictError';
+  }
+}
+
 /**
  * Stores a diagnosis that an outside agent made. Its full tool data is dropped: a launch brief never trusts it.
  * The HTTP route and the in-process ACP endpoint both call this, so Headlamp shows both the same way.
+ * It only creates: the caller picks the id, so an update would let it rewrite an investigation of the cluster.
+ * Throws `PublishConflictError` when a record with this id exists, whatever its state.
  */
 export async function storePublished(store: DiagnosisStore, p: PublishInput): Promise<Diagnosis> {
   const known = new Set(p.evidence.map(e => e.id));
@@ -95,6 +105,6 @@ export async function storePublished(store: DiagnosisStore, p: PublishInput): Pr
     a2ui: [],
   });
   d.a2ui = renderDiagnosis(d);
-  await store.put(d);
+  if (!(await store.putNew(d))) throw new PublishConflictError(d.id);
   return d;
 }
