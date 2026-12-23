@@ -49,6 +49,15 @@ describe('get_resource', () => {
     expect(out.data.object).toEqual({ env: [{ value: MASK, name: 'MY_COOKIE' }], cookie: MASK, args: ['--password', MASK] });
   });
 
+  it('masks a section that is the value of a secret field', async () => {
+    const section = async (path: string) => (await call('get_resource', { kind: 'ConfigMap', name: 'app', section: path }, { object: object(10) })).data.object;
+    expect(await section('spec.cookie')).toBe(MASK);
+    expect(await section('spec.env.0.value')).toBe(MASK);
+    expect(await section('spec.args.1')).toBe(MASK);
+    expect(await section('metadata.name')).toBe('app');
+    expect(await section('spec.none')).toBeNull();
+  });
+
   it('masks an event message before it cuts the message', async () => {
     const message = `${'x'.repeat(370)} postgres://app:${S}${'y'.repeat(40)}@db/x`;
     const out = await call('list_events', {}, { events: [{ message, lastTimestamp: '2026-01-01T00:00:00Z', involvedObject: {} }] });

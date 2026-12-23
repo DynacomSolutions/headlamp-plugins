@@ -112,15 +112,15 @@ const getResource = defineTool({
     const { info, object } = await ctx.kube.get(args.kind, args.name, args.namespace);
     const typed = { ...object, kind: info.kind } as KubeObject;
     const row = summarize(typed, ctx.now.getTime());
-    let part: unknown = typed;
+    // Mask the whole object first. A section can be the value of a secret field, and the cap turns a large object into
+    // one text. In neither can the name of the field show any more that the value is secret.
+    let part: unknown = mask(typed);
     if (args.section) {
       for (const key of args.section.split('.')) part = part && typeof part === 'object' ? (part as Record<string, unknown>)[key] : undefined;
     }
     const evts = args.includeEvents ? (await events(ctx, { namespace: args.namespace, kind: info.kind, name: args.name, limit: 20 })).events : undefined;
-    // Mask first: the cap turns a large object into one text, and in a text the field names no longer say what is secret.
-    const capped = capJson(mask(part ?? null));
     return {
-      data: { kind: info.kind, name: args.name, namespace: args.namespace, summary: row, object: capped, events: evts },
+      data: { kind: info.kind, name: args.name, namespace: args.namespace, summary: row, object: capJson(part ?? null), events: evts },
       summary: `${info.kind} ${args.namespace ? `${args.namespace}/` : ''}${args.name}: ${row.status}${row.detail ? ` (${row.detail})` : ''}.`,
       view: {
         title: `${info.kind} ${args.name}`,
