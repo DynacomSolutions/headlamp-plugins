@@ -178,7 +178,9 @@ environment:
   (`meta.projectId`, `meta.projectTitle`), the thread id (`meta.threadId`), the parent thread (`meta.parentId`, only for a
   delegated child) and an `icon` of the form `icons/work/<node>/<projectId>.svg`. The agent serves that path at
   `GET /api/widgets/icons/work/<node>/<projectId>.svg`: it reads `/projects/<projectId>/icon` from the node address (cached for
-  `WORK_CACHE_SECONDS`) and passes SVG or PNG only, else 404. The browser never calls a node.
+  `WORK_CACHE_SECONDS`) and passes SVG or PNG only, else 404. A project that no thread list names gives 404 and no call to the node.
+  All cached icons share 16 MiB. The icon that nobody asked for the longest goes first, and the next request reads it again.
+  The browser never calls a node.
 - `WORK_GATEWAY_URL`: comma separated in-cluster URLs (`*.svc`) of AIS Console endpoints
   (`/api/processes` or `/api/widgets/agents`). Active and waiting non-T3 gateway sessions,
   sub-agents and background jobs are merged into `work-in-flight`, with T3 threads deduplicated
