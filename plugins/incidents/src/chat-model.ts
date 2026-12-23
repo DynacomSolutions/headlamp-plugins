@@ -213,7 +213,6 @@ const PROVIDER_NAMES: Record<string, string> = {
   zai: 'Z.ai',
   claude: 'Claude',
   codex: 'Codex',
-  kimi: 'Kimi',
   grok: 'Grok',
   opencode: 'OpenCode',
 };
@@ -222,7 +221,6 @@ const PROVIDER_ICONS: Record<string, string> = {
   claude: 'simple-icons:anthropic',
   codex: 'simple-icons:openai',
   grok: 'simple-icons:x',
-  kimi: 'simple-icons:kimi',
   opencode: 'simple-icons:opencode',
   zai: 'mdi:alpha-z-box',
 };

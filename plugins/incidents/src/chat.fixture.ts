@@ -14,7 +14,7 @@ export const MODELS: ModelOption[] = [
   pool('claude', 'opus', 'Claude Opus', 200000),
   pool('claude', 'sonnet', 'Claude Sonnet', 200000),
   pool('codex', 'gpt-5', 'GPT 5', 400000),
-  pool('kimi', 'k2', 'Kimi K2'),
+  pool('zai', 'glm-5', 'GLM 5'),
 ];
 
 /** The same list with a second Claude identity, a pinned account, as the agent lists it when it has two Claude routes. */

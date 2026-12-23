@@ -57,7 +57,7 @@ const limits = parsePanel({
     lim('Anthropic / blue', 'Weekly', 0.4),
     lim('Anthropic / green', '5-hour', 0.1),
     lim('OpenAI / red', 'Monthly', 0.5),
-    lim('Kimi / red', 'Weekly', 0.2),
+    lim('Z.ai / red', 'Weekly', 0.2),
   ],
 });
 const identities = parsePanel({
@@ -160,7 +160,7 @@ describe('joinAis', () => {
 
   it('lists identities that are in no pool under their real provider name, in no Other group', () => {
     const m = model();
-    expect(m.groups.map(g => g.title)).toEqual(['pool-one', 'Anthropic', 'OpenAI', 'Kimi', 'Pi']);
+    expect(m.groups.map(g => g.title)).toEqual(['pool-one', 'Anthropic', 'OpenAI', 'Z.ai', 'Pi']);
     expect(m.groups.slice(1).every(g => g.kind === 'provider')).toBe(true);
     expect(m.groups.some(g => /other|ungrouped/i.test(g.title))).toBe(false);
     expect(m.groups[1].members.map(x => x.name)).toEqual(['green']);
@@ -170,7 +170,7 @@ describe('joinAis', () => {
     const m = model();
     const keys = m.groups.flatMap(g => g.members.map(x => x.key));
     expect(new Set(keys).size).toBe(keys.length);
-    // 3 pool members, one more Anthropic identity, and one each for OpenAI, Kimi and Pi.
+    // 3 pool members, one more Anthropic identity, and one each for OpenAI, Z.ai and Pi.
     expect(m.identityCount).toBe(7);
     expect(keys).toHaveLength(7);
   });
@@ -1168,7 +1168,7 @@ describe('multi-provider pools and minimised overview', () => {
           lim('OpenAI / codex-a', 'Weekly', 0.85, 'warn'),
           lim('Google / gem-a', 'Weekly', 0.3),
           lim('SubQ / sub-a', 'Weekly', 0.1),
-          lim('Kimi / solo', 'Weekly', 0.4),
+          lim('Z.ai / solo', 'Weekly', 0.4),
         ],
       }),
       pools: parsePanel({
@@ -1304,7 +1304,7 @@ describe('multi-provider pools and minimised overview', () => {
     expect(c.querySelector('[data-ais-row="anthropic/claudea"]')).toBeNull();
     expect(c.querySelector('[data-ais-row="openai/codexa"]')).toBeNull();
     // Standalone provider group stays visible.
-    expect(c.querySelector('[data-ais-row="kimi/solo"]')).not.toBeNull();
+    expect(c.querySelector('[data-ais-row="zai/solo"]')).not.toBeNull();
 
     // Clicking Claude expands only Claude's accounts, including the Not allowed indicator.
     fireEvent.click(

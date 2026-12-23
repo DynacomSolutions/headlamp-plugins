@@ -407,7 +407,7 @@ describe('agentsToSunburst with the Agents table', () => {
     tableRow('', 'solo', 'claude', 'session-marker'),
     tableRow('', 'solo', 'codex', 'config-dir'),
     tableRow('pool-two', '', 'claude', 'unresolved'),
-    tableRow('', '', 'kimi', 'unresolved'),
+    tableRow('', '', 'zai', 'unresolved'),
   ]);
   const data = agentsToSunburst(agents, swap);
   it('draws pool or Direct, then the real identity, then the tool', () => {
@@ -525,7 +525,7 @@ describe('gateway apps', () => {
     const apps = gatewayApps(
       panel('gateway-usage', [
         grouped('agents-claude', 'Claude, 7 days', '1M', 'agents'),
-        row('solo', 'Kimi, 7 days', '5M'),
+        row('solo', 'Z.ai, 7 days', '5M'),
         grouped('agents-codex', 'Codex, 7 days', '1M', 'agents'),
         grouped('blank', 'Codex, 7 days', '1', '  '),
       ])
@@ -539,8 +539,8 @@ describe('gateway apps', () => {
   it('keeps zero-value rows and breaks ties by name', () => {
     const apps = gatewayApps(
       panel('gateway-usage', [
-        grouped('b-key', 'Kimi, 7 days', '0', 'b'),
-        grouped('a-key', 'Kimi, 7 days', '0', 'a'),
+        grouped('b-key', 'Z.ai, 7 days', '0', 'b'),
+        grouped('a-key', 'Z.ai, 7 days', '0', 'a'),
       ])
     );
     expect(apps.map(a => a.label)).toEqual(['a', 'b']);
@@ -574,19 +574,19 @@ describe('gateway slices', () => {
     const s = gatewaySlices(
       panel('gateway-usage', [
         row('small', 'Codex, 7 days', '1M'),
-        row('zero', 'Kimi, 7 days', '0'),
+        row('zero', 'Z.ai, 7 days', '0'),
         row('big', 'Claude, 7 days', '3B'),
       ])
     );
     expect(s.map(x => [x.label, x.group])).toEqual([
       ['big', 'Claude'],
       ['small', 'Codex'],
-      ['zero', 'Kimi'],
+      ['zero', 'Z.ai'],
     ]);
   });
   it('gives known providers a fixed colour index and others a stable one after them', () => {
     expect(providerIndex('Claude', [])).toBe(0);
-    expect(providerIndex('Kimi', [])).toBe(4);
+    expect(providerIndex('OpenCode', [])).toBe(4);
     expect(providerIndex('Zeta', ['Zeta', 'Alpha'])).toBeGreaterThan(providerIndex('Ali', []));
     expect(providerIndex('Alpha', ['Zeta', 'Alpha'])).toBeLessThan(
       providerIndex('Zeta', ['Zeta', 'Alpha'])
@@ -602,7 +602,7 @@ describe('PieChart', () => {
   const slices = [
     { key: 'a', label: 'app-a', group: 'Claude', value: 90, valueText: '90' },
     { key: 'b', label: 'app-b', group: 'Codex', value: 10, valueText: '10' },
-    { key: 'z', label: 'app-z', group: 'Kimi', value: 0, valueText: '0' },
+    { key: 'z', label: 'app-z', group: 'Z.ai', value: 0, valueText: '0' },
   ];
   const draw = () =>
     render(
@@ -742,7 +742,6 @@ describe('agent rings: pool, identity, provider', () => {
       ['claude', 'Anthropic'],
       ['codex', 'OpenAI'],
       ['grok', 'xAI'],
-      ['kimi', 'Kimi'],
       ['zai', 'Z.ai'],
       ['ali', 'Alibaba'],
       ['opencode', 'OpenCode'],

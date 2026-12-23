@@ -16,7 +16,6 @@ const LOGOS = [
   { id: 'claude', from: lobe, file: 'claude-color.svg', brand: 'Claude' },
   { id: 'anthropic', from: simple, file: 'anthropic.svg', brand: 'Anthropic' },
   { id: 'openai', from: lobe, file: 'openai.svg', brand: 'OpenAI' },
-  { id: 'kimi', from: lobe, file: 'kimi-color.svg', brand: 'Kimi' },
   { id: 'opencode', from: simple, file: 'opencode.svg', brand: 'OpenCode' },
   { id: 'xai', from: lobe, file: 'xai.svg', brand: 'xAI' },
   { id: 'zai', from: lobe, file: 'zai.svg', brand: 'Z.ai' },

@@ -46,7 +46,6 @@ const LIVE_NAMES = [
   // The group titles of the console (join.ts).
   'Anthropic',
   'OpenAI',
-  'Kimi',
   'OpenCode Go',
   'xAI',
   'Z.ai',
@@ -57,7 +56,6 @@ const LIVE_NAMES = [
   'xAI',
   'OpenCode',
   'Z.ai',
-  'Kimi',
   'Ali',
 ];
 
@@ -169,7 +167,6 @@ describe('logos in the AIS widget', () => {
       lim('Anthropic / blue', 'Weekly', 0.4),
       lim('Anthropic / solo', 'Weekly', 0.3),
       lim('OpenAI / red', 'Weekly', 0.5),
-      lim('Kimi / red', 'Weekly', 0.2),
       lim('OpenCode Go / red', 'Weekly', 0.2),
       lim('xAI / red', 'Weekly', 0.2),
       lim('Z.ai / red', 'Weekly', 0.2),
@@ -234,7 +231,7 @@ describe('logos in the AIS widget', () => {
     const keys = Array.from(c.querySelectorAll('[data-group-kind="provider"] [data-provider-icon]'))
       .map(i => i.getAttribute('data-provider-icon'))
       .sort();
-    expect(keys).toEqual(['anthropic', 'kimi', 'openai', 'opencode', 'pi', 'xai', 'zai'].sort());
+    expect(keys).toEqual(['anthropic', 'openai', 'opencode', 'pi', 'xai', 'zai'].sort());
   });
 
   it('shows no logo on a pool line, and shows the provider logo on pool provider rows and provider groups', () => {

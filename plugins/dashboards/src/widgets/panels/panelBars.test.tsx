@@ -126,8 +126,8 @@ describe('grouped bars', () => {
 
   it('has no fixed slots: a group with one limit has a single fill, not a row of empty slots', () => {
     const c = view(bars, 'light', LIMIT_ROWS);
-    const kimi = c.querySelector('[data-bar-group="Kimi / team-a"]') as HTMLElement;
-    expect(kimi.querySelectorAll('[data-segment]')).toHaveLength(1);
+    const ali = c.querySelector('[data-bar-group="Alibaba / team-a"]') as HTMLElement;
+    expect(ali.querySelectorAll('[data-segment]')).toHaveLength(1);
     expect(c.querySelector('[data-segment-empty]')).toBeNull();
   });
 
@@ -296,7 +296,7 @@ const LIMIT_ROWS = parsePanel({
     row('Anthropic / phoenix-court-group', '5-hour', 0.1),
     row('Z.ai / team-a', 'Burst', 0.2),
     row('Z.ai / team-a', 'Daily', 0.4),
-    row('Kimi / team-a', 'Tokens', 0.5),
+    row('Alibaba / team-a', 'Tokens', 0.5),
   ],
 });
 
