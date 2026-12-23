@@ -70,12 +70,12 @@ describe('ModelPicker', () => {
     expect(screen.getByText('No favourites yet')).toBeTruthy();
   });
   it('shows favourites and toggles a star', () => {
-    const props = setup({ favourites: ['kimi/k2'] });
+    const props = setup({ favourites: ['zai/glm-5'] });
     openPicker();
     fireEvent.click(screen.getByRole('tab', { name: 'Favourites' }));
-    expect(optionNames().join('|')).toContain('Kimi K2');
-    fireEvent.click(screen.getByRole('button', { name: 'Remove Kimi K2 from favourites' }));
-    expect(props.onToggleFavourite).toHaveBeenCalledWith('kimi/k2');
+    expect(optionNames().join('|')).toContain('GLM 5');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove GLM 5 from favourites' }));
+    expect(props.onToggleFavourite).toHaveBeenCalledWith('zai/glm-5');
   });
   it('adds a favourite from a provider list', () => {
     const props = setup();
@@ -86,11 +86,11 @@ describe('ModelPicker', () => {
   it('searches across providers and identities, in one list with the same row shape', () => {
     setup();
     openPicker();
-    fireEvent.change(search(), { target: { value: 'k' } });
+    fireEvent.change(search(), { target: { value: 'glm' } });
     const list = screen.getByRole('listbox');
-    expect(within(list).getByText('Kimi K2')).toBeTruthy();
+    expect(within(list).getByText('GLM 5')).toBeTruthy();
     // The provider is named for screen readers on every row, not in a group heading.
-    expect(within(list).getByRole('option', { name: /Kimi K2, Kimi/ })).toBeTruthy();
+    expect(within(list).getByRole('option', { name: /GLM 5, Z\.ai/ })).toBeTruthy();
     fireEvent.change(search(), { target: { value: 'zzz' } });
     expect(screen.getByText('No models found')).toBeTruthy();
   });
@@ -150,7 +150,7 @@ describe('ModelPicker', () => {
       setup({ models: MODELS_TWO_IDENTITIES });
       openPicker();
       const names = screen.getAllByRole('tab').map(t => t.getAttribute('aria-label'));
-      expect(names).toEqual(['Favourites', 'Claude · Pool', 'Codex', 'Kimi', 'Claude · Account A']);
+      expect(names).toEqual(['Favourites', 'Claude · Pool', 'Codex', 'Z.ai', 'Claude · Account A']);
       // The badge carries the initials of the identity.
       expect(screen.getByRole('tab', { name: 'Claude · Account A' }).textContent).toBe('AA');
     });

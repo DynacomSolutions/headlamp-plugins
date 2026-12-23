@@ -50,7 +50,6 @@ const TOOL_PROVIDERS: Record<string, string> = {
   openai: 'OpenAI',
   grok: 'xAI',
   xai: 'xAI',
-  kimi: 'Kimi',
   zai: 'Z.ai',
   ali: 'Alibaba',
   alibaba: 'Alibaba',
@@ -349,7 +348,7 @@ export interface GatewaySlice {
 }
 
 /** The providers in a fixed order, so a provider keeps its colour when the data changes. */
-export const PROVIDER_ORDER = ['claude', 'codex', 'xai', 'zai', 'kimi', 'opencode', 'ali'];
+export const PROVIDER_ORDER = ['claude', 'codex', 'xai', 'zai', 'opencode', 'ali'];
 
 /** The colour index of a provider group. Known providers have a fixed index. */
 export function providerIndex(group: string, all: ReadonlyArray<string>): number {

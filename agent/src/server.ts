@@ -742,7 +742,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
       }
       if (path === '/api/models' && req.method === 'GET') {
         const models = await runner.catalogue.list({ waitMs: 5000 });
-        let def = config.models.defaultModel;
+        let def = runner.catalogue.currentDefault();
         try {
           const r = await runner.catalogue.resolve();
           def = `${r.route.id}/${r.model}`;

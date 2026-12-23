@@ -33,7 +33,7 @@ type Rpc = { call(method: string, params: unknown): Promise<any>; close(): void;
 /** Connects the ACP app to an in-memory stream pair and returns a small JSON-RPC client. */
 function harness(deps: Partial<AcpDeps> = {}) {
   const config = loadConfig({} as NodeJS.ProcessEnv);
-  config.models = { routes: [{ id: 'one', style: 'openai', baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, systemPrefix: '', models: ['a'], maxTokens: 10, timeoutMs: 500 }], defaultModel: 'one/a', skipped: [] };
+  config.models = { routes: [{ id: 'one', style: 'openai', baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, models: ['a'], maxTokens: 10, timeoutMs: 500 }], defaultModel: 'one/a', skipped: [] };
   const catalogue = { configured: false, defaultOrder: [], open: async () => ({ name: 'one/a', complete: async () => undefined }) } as any;
   const released: string[] = [];
   let acquired = 0;

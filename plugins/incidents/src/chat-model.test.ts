@@ -58,16 +58,16 @@ describe('picker helpers', () => {
     expect(providerIcon('other')).toBe('mdi:robot-outline');
   });
   it('gives every known provider its own icon', () => {
-    const routes = ['claude', 'codex', 'grok', 'kimi', 'opencode', 'zai'];
+    const routes = ['claude', 'codex', 'grok', 'opencode', 'zai'];
     const icons = routes.map(providerIcon);
     expect(new Set(icons).size).toBe(routes.length);
     expect(icons).not.toContain('mdi:robot-outline');
   });
   it('lists one instance per identity, in first-seen order, with a badge only when a provider has several', () => {
-    expect(instancesOf(MODELS).map(i => i.route)).toEqual(['claude', 'codex', 'kimi']);
+    expect(instancesOf(MODELS).map(i => i.route)).toEqual(['claude', 'codex', 'zai']);
     expect(instancesOf(MODELS).some(i => i.showBadge)).toBe(false);
     const two = instancesOf(MODELS_TWO_IDENTITIES);
-    expect(two.map(i => i.route)).toEqual(['claude', 'codex', 'kimi', 'claude-pinned']);
+    expect(two.map(i => i.route)).toEqual(['claude', 'codex', 'zai', 'claude-pinned']);
     expect(two.find(i => i.route === 'claude')).toMatchObject({ showBadge: true, badge: 'PO', label: 'Claude \u00b7 Pool' });
     expect(two.find(i => i.route === 'claude-pinned')).toMatchObject({ showBadge: true, badge: 'AA', label: 'Claude \u00b7 Account A' });
     expect(two.find(i => i.route === 'codex')?.showBadge).toBe(false);
@@ -76,7 +76,7 @@ describe('picker helpers', () => {
   it('lists an identity, favourites, or search results across every identity', () => {
     expect(pickerRows(MODELS, 'claude', '', [])).toHaveLength(2);
     expect(pickerRows(MODELS, FAVOURITES, '', [])).toEqual([]);
-    expect(pickerRows(MODELS, FAVOURITES, '', ['kimi/k2'])[0].id).toBe('kimi/k2');
+    expect(pickerRows(MODELS, FAVOURITES, '', ['zai/glm-5'])[0].id).toBe('zai/glm-5');
     const found = pickerRows(MODELS, 'claude', 'gpt', []);
     expect(found.map(m => m.id)).toEqual(['codex/gpt-5']);
     expect(pickerRows(MODELS_TWO_IDENTITIES, 'claude', 'account a opus', []).map(m => m.id)).toEqual(['claude-pinned/opus']);

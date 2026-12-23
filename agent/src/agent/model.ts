@@ -1,13 +1,34 @@
-import type { ModelRoute } from '../config.js';
+import { blockedRouteReason, type ModelRoute } from '../config.js';
 
 /**
- * One chat client for three API styles, so the model is configuration only:
+ * Chat client for standard API-key-backed routes over two API styles:
  * - `anthropic`: Messages API (`POST {base}/v1/messages`)
  * - `openai`: Chat Completions (`POST {base}/chat/completions`)
- * - `responses`: OpenAI Responses API, streamed (`POST {base}/responses`)
- * All work through the AIS Gateway, whose app URL is the base and whose app
- * token is the key. No SDK, no provider is hard-coded.
+ *
+ * OAuth-backed routes (`claude`, `codex`, `grok`) and retired providers (`kimi`)
+ * fail closed here with zero raw HTTP calls and zero spoofed headers or prompts.
+ * Future support for OAuth-backed providers will migrate onto `@ergondev/agent-gateway`
+ * (or official provider SDKs such as `@anthropic-ai/claude-agent-sdk` and `@openai/codex-sdk`).
  */
+
+/** Thrown when a route is blocked from raw HTTP calls (OAuth-backed, retired, or spoofed headers). */
+export class BlockedRouteError extends Error {
+  constructor(
+    readonly routeId: string,
+    readonly reason: string,
+  ) {
+    super(`Route "${routeId}" is blocked: ${reason}`);
+  }
+}
+
+/** Fail closed before any HTTP request leaves the process. */
+export function assertRouteAllowed(route: ModelRoute, model?: string): void {
+  const reason = blockedRouteReason(model ? { ...route, models: [...(route.models ?? []), model] } : route);
+  if (reason) throw new BlockedRouteError(route.id, reason);
+  if (route.style !== 'anthropic' && route.style !== 'openai') {
+    throw new BlockedRouteError(route.id, `Unsupported raw HTTP style "${String(route.style)}"`);
+  }
+}
 
 /** Sent on every call: some gateway providers answer a default library agent with a 403 page. */
 export function userAgent(): string {
@@ -16,6 +37,7 @@ export function userAgent(): string {
 
 /** The headers a route needs on every call, with `{session}` filled in. */
 export function routeHeaders(route: ModelRoute, session: string): Record<string, string> {
+  assertRouteAllowed(route);
   const out: Record<string, string> = { 'content-type': 'application/json', 'user-agent': userAgent() };
   for (const [k, v] of Object.entries(route.headers)) out[k] = v.replaceAll('{session}', session);
   if (route.style === 'anthropic') {
@@ -189,6 +211,7 @@ export class ModelClient implements ChatModel {
   }
 
   private dispatch(req: CompleteRequest, force: boolean, noTools?: 'none' | 'prompt'): Promise<Completion> {
+    assertRouteAllowed(this.route, this.model);
     const tools = req.forceTool ? req.tools.filter(t => t.name === req.forceTool) : req.tools;
     const r: Req = {
       ...req,
@@ -200,20 +223,11 @@ export class ModelClient implements ChatModel {
       mustNotCall: noTools === 'prompt' || (noTools === 'none' && tools.length === 0),
     };
     if (this.route.style === 'anthropic') return this.anthropic(r);
-    if (this.route.style === 'responses') return this.responses(r);
     return this.openai(r);
   }
 
-  /** Anthropic style: a prefix goes out as its own first block, as the upstream rejects it inside one string. */
-  private systemBlocks(req: Req): string | Array<{ type: 'text'; text: string }> {
-    const prefix = this.route.systemPrefix;
-    if (!prefix) return this.system(req);
-    return [{ type: 'text', text: prefix }, { type: 'text', text: withRule(req.system, req) }];
-  }
-
   private system(req: Req): string {
-    const text = withRule(req.system, req);
-    return this.route.systemPrefix ? `${this.route.systemPrefix}\n\n${text}` : text;
+    return withRule(req.system, req);
   }
 
   /** POST with retries on 429, 5xx and network errors. Returns the raw body text. */
@@ -267,7 +281,7 @@ export class ModelClient implements ChatModel {
     const body: any = {
       model: this.model,
       max_tokens: this.route.maxTokens,
-      system: this.systemBlocks(req),
+      system: this.system(req),
       messages,
       tools: req.tools.map(t => ({ name: t.name, description: t.description, input_schema: t.parameters })),
     };
@@ -326,32 +340,6 @@ export class ModelClient implements ChatModel {
       usage: { input: res.usage?.prompt_tokens ?? 0, output: res.usage?.completion_tokens ?? 0 },
     };
   }
-
-  private async responses(req: Req): Promise<Completion> {
-    const input: any[] = [];
-    for (const m of req.messages) {
-      if (m.role === 'user') input.push({ type: 'message', role: 'user', content: [{ type: 'input_text', text: m.text }] });
-      else if (m.role === 'assistant') {
-        if (m.text) input.push({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: m.text }] });
-        for (const c of m.toolCalls) input.push({ type: 'function_call', call_id: c.id, name: c.name, arguments: JSON.stringify(c.args ?? {}) });
-      } else {
-        for (const r of m.results) input.push({ type: 'function_call_output', call_id: r.id, output: r.content });
-      }
-    }
-    // No max-token field: the backend behind this style does not accept one.
-    const body: any = {
-      model: this.model,
-      instructions: this.system(req),
-      input,
-      tools: req.tools.map(t => ({ type: 'function', name: t.name, description: t.description, parameters: t.parameters })),
-      store: false,
-      stream: true,
-    };
-    if (req.forceTool) body.tool_choice = { type: 'function', name: req.forceTool };
-    else if (req.choiceNone) body.tool_choice = 'none';
-    const text = await this.postText(`${this.route.baseUrl}/responses`, routeHeaders(this.route, req.session), body, req.signal);
-    return parseResponses(text);
-  }
 }
 
 /** The system prompt with the call rule of this request: a tool that must be called, or no tool at all. */
@@ -362,7 +350,7 @@ function withRule(text: string, req: Req): string {
 }
 
 /**
- * One line for a failed Responses stream: the event type, the HTTP status and the error code when
+ * One line for a failed stream: the event type, the HTTP status and the error code when
  * the upstream sends them, then its message. The upstream puts the error in `response.error`, in
  * `error` or at the top of the event, so all three are read. With no message, the raw event shows.
  */
@@ -378,59 +366,4 @@ function streamFailureFields(event: any): { message: string; code: string; statu
   const code = [err.code, err.type].find(c => typeof c === 'string' && c && c !== event?.type) ?? '';
   const status = event?.status ?? event?.status_code ?? err.status ?? err.status_code;
   return { message, code, status: typeof status === 'number' ? status : undefined };
-}
-
-/** The final response object from a Responses stream (SSE, with or without a content-type) or from a plain JSON body. */
-function parseResponses(text: string): Completion {
-  let response: any;
-  const items: any[] = [];
-  const trimmed = text.trim();
-  if (trimmed.startsWith('{')) {
-    response = JSON.parse(trimmed);
-  } else {
-    for (const block of text.split(/\r?\n\r?\n/)) {
-      const data = block
-        .split(/\r?\n/)
-        .filter(l => l.startsWith('data:'))
-        .map(l => l.slice(5).trim())
-        .join('\n');
-      if (!data || data === '[DONE]') continue;
-      let event: any;
-      try {
-        event = JSON.parse(data);
-      } catch {
-        continue;
-      }
-      if (event.type === 'response.completed' || event.type === 'response.incomplete') response = event.response;
-      else if (event.type === 'response.failed' || event.type === 'error') {
-        throw new ModelStreamError(describeStreamFailure(event), streamFailureFields(event).code, streamFailureFields(event).status);
-      } else if (event.type === 'response.output_item.done' && event.item) items.push(event.item);
-    }
-  }
-  if (!response) {
-    if (!items.length) throw new Error('Model stream ended without a completed response');
-    response = { output: items };
-  }
-  const output: any[] = Array.isArray(response.output) && response.output.length ? response.output : items;
-  const textParts: string[] = [];
-  const toolCalls: ToolCall[] = [];
-  for (const [i, item] of output.entries()) {
-    if (item.type === 'message') {
-      for (const part of item.content ?? []) if (part.type === 'output_text' && typeof part.text === 'string') textParts.push(part.text);
-    } else if (item.type === 'function_call') {
-      let args: unknown = {};
-      try {
-        args = typeof item.arguments === 'string' ? JSON.parse(item.arguments || '{}') : (item.arguments ?? {});
-      } catch {
-        args = { __unparsable: String(item.arguments ?? '') };
-      }
-      toolCalls.push({ id: item.call_id ?? item.id ?? `call_${i}`, name: item.name ?? '', args });
-    }
-  }
-  return {
-    text: textParts.join('\n'),
-    toolCalls,
-    stop: toolCalls.length ? 'tool_use' : (response.status ?? 'completed'),
-    usage: { input: response.usage?.input_tokens ?? 0, output: response.usage?.output_tokens ?? 0 },
-  };
 }

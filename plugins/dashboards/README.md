@@ -576,7 +576,7 @@ source without `pools`, it falls back to `claude-swap` cleanly with no error.
   in a grid of 3 in each row. The lines are the same. A size of 3 columns by 23 rows shows every identity
   without a scroll on a 1920 px wall display.
 - **Joins**: the login panel names an identity as `tool / name` and the limits panel as `Provider / name`.
-  The tool names `claude`, `codex`, `grok`, `kimi`, `zai`, `opencode`, `gemini`, `google`,
+  The tool names `claude`, `codex`, `grok`, `zai`, `opencode`, `gemini`, `google`,
   `google-one-ai` and `subq` map to their providers. A tool with no limits (for example `pi`) is
   its own group. A legacy `claude-swap` pool maps its members under a single `Claude` provider row.
   A member with no limit row of its own shows the limit value from the pool panel.

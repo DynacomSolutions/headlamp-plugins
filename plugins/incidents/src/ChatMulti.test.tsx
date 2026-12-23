@@ -41,6 +41,7 @@ beforeEach(() => {
   calls = [];
   chat = {
     ...JSON.parse(JSON.stringify(CHAT)),
+    updatedAt: new Date(Date.now() - 60_000).toISOString(),
     diagnosisId: 'a1',
     diagnosisIds: ['a1', 'b2', 'c3'],
   };
