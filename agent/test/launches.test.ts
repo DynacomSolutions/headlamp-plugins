@@ -1063,8 +1063,9 @@ describe('who may run agents', () => {
     // The same peer on the main port has no session.
     for (const [path, body] of writes(id)) expect((await call('POST', path, body)).status, path).toBe(401);
     // A credential of any kind makes the request no session, so a bad one is never trusted.
-    for (const headers of [{ authorization: bearer('launcher') }, { authorization: 'Basic abc' }, { cookie: 'headlamp-auth-example.0=credential' }, { 'x-storage-operator-token': '' }]) {
-      for (const [path, body] of writes(id)) expect((await viaSession('POST', path, body, headers as Record<string, string>)).status, `${path} ${Object.keys(headers)}`).toBe(401);
+    const credentials: Array<Record<string, string>> = [{ authorization: bearer('launcher') }, { authorization: 'Basic abc' }, { cookie: 'headlamp-auth-example.0=credential' }, { 'x-storage-operator-token': '' }];
+    for (const headers of credentials) {
+      for (const [path, body] of writes(id)) expect((await viaSession('POST', path, body, headers)).status, `${path} ${Object.keys(headers)}`).toBe(401);
     }
     // The checks on each write stay.
     expect((await viaSession('POST', `/api/launches/${id}/approve`, {}, { origin: 'https://evil.example.com' })).status).toBe(403);
