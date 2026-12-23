@@ -141,7 +141,10 @@ export interface ProfilesResult {
   refresh: () => void;
 }
 
-/** Polls the launcher backend through the Kubernetes API service proxy. */
+/**
+ * Polls the launcher backend through the Kubernetes API service proxy. The wait for the next poll starts
+ * when the last one is over, so polls never overlap. A refresh drops the answer of a request that still runs.
+ */
 export function useProfiles(s: Settings, pollIntervalMs?: number): ProfilesResult {
   const [res, setRes] = React.useState<Omit<ProfilesResult, 'refresh'>>({
     data: null,
@@ -154,6 +157,7 @@ export function useProfiles(s: Settings, pollIntervalMs?: number): ProfilesResul
 
   React.useEffect(() => {
     let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       try {
         const parsed = await fetchProfiles(s);
@@ -174,12 +178,12 @@ export function useProfiles(s: Settings, pollIntervalMs?: number): ProfilesResul
           }));
         }
       }
+      if (alive) timer = setTimeout(load, effectiveInterval);
     };
     load();
-    const timer = setInterval(load, effectiveInterval);
     return () => {
       alive = false;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [s.namespace, s.service, s.port, effectiveInterval, tick]);
 
