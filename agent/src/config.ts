@@ -231,6 +231,16 @@ export function blockedRouteReason(route: {
   return undefined;
 }
 
+/** Why a model may not be used on any route, from its name alone. */
+export function blockedModelName(model: string): string | undefined {
+  return blockedProviderText(model);
+}
+
+/** The rule for one model of a route. The catalogue, the default models and the call itself all use it. */
+export function blockedModelReason(route: Parameters<typeof blockedRouteReason>[0], model: string): string | undefined {
+  return blockedRouteReason({ ...route, models: [...(route.models ?? []), model] });
+}
+
 /** One AIS Gateway app. A gateway app serves one provider, so each provider is one route. */
 export interface ModelRoute {
   id: string;
@@ -258,6 +268,14 @@ export interface ModelRoute {
   timeoutMs: number;
 }
 
+/** A configured route that was not loaded, and why. */
+export interface SkippedRoute {
+  id: string;
+  reason: string;
+  /** True when a rule refuses the route. False when only its URL or its token is empty. */
+  blocked: boolean;
+}
+
 export interface ModelRoutesConfig {
   routes: ModelRoute[];
   /** Model id used when a run names none: `<route>/<model>` or a bare model id. The first entry of `defaultOrder`. */
@@ -267,8 +285,8 @@ export interface ModelRoutesConfig {
    * model tries them in order and moves to the next only on a usage failure. Absent means just `defaultModel`.
    */
   defaultOrder?: string[];
-  /** Routes left out because their URL or token variable is empty. */
-  skipped: string[];
+  /** Routes left out: a rule blocks them, or their URL or token variable is empty. The log names each one at the start. */
+  skipped: SkippedRoute[];
 }
 
 /** The wall-clock limit of one run when AGENT_RUN_TIMEOUT_MS is not set. */
@@ -378,6 +396,12 @@ function checkDefaultOrder(order: string[], routeIds: Set<string>): void {
   }
 }
 
+/** Why a route has no credentials, or undefined when it has them. */
+function missingCredentials(urlEnv: string, url: string, tokenEnv: string, token: string): string | undefined {
+  const empty = [...(url ? [] : [urlEnv]), ...(token ? [] : [tokenEnv])];
+  return empty.length ? `${empty.join(' and ')} ${empty.length > 1 ? 'are' : 'is'} empty` : undefined;
+}
+
 /** Reads the routes from AGENT_MODEL_ROUTES_FILE or AGENT_MODEL_ROUTES, else builds the single legacy route. */
 export function loadModelRoutes(env: NodeJS.ProcessEnv): ModelRoutesConfig {
   const defaultOrder = list(env.AGENT_MODEL, []);
@@ -388,21 +412,22 @@ export function loadModelRoutes(env: NodeJS.ProcessEnv): ModelRoutesConfig {
   if (env.AGENT_MODEL_ROUTES_FILE) raw = readFileSync(env.AGENT_MODEL_ROUTES_FILE, 'utf8');
   else if (env.AGENT_MODEL_ROUTES) raw = env.AGENT_MODEL_ROUTES;
   const routes: ModelRoute[] = [];
-  const skipped: string[] = [];
+  const skipped: SkippedRoute[] = [];
   if (raw === undefined || raw.trim() === '') {
     const url = (env.AIS_GATEWAY_URL ?? '').replace(/\/+$/, '');
     const token = env.AIS_GATEWAY_TOKEN ?? '';
     const headers = headerMap(env.AGENT_MODEL_HEADERS ? JSON.parse(env.AGENT_MODEL_HEADERS) : undefined, 'AGENT_MODEL_HEADERS');
-    if (blockedRouteReason({ id: 'gateway', baseUrl: url, style: env.AGENT_MODEL_STYLE, headers, models: defaultOrder })) {
-      skipped.push('gateway');
+    const blocked = blockedRouteReason({ id: 'gateway', baseUrl: url, style: env.AGENT_MODEL_STYLE, headers, models: defaultOrder });
+    if (blocked) {
+      skipped.push({ id: 'gateway', reason: blocked, blocked: true });
       checkDefaultOrder(defaultOrder, new Set(['gateway']));
       return { routes, defaultModel, defaultOrder, skipped };
     }
     const where = 'AGENT_MODEL_STYLE';
     const st = style(env.AGENT_MODEL_STYLE, where);
-    if (url && token) {
-      routes.push({ id: 'gateway', style: st, baseUrl: url, apiKey: token, headers, maxTokens, timeoutMs });
-    } else skipped.push('gateway');
+    const missing = missingCredentials('AIS_GATEWAY_URL', url, 'AIS_GATEWAY_TOKEN', token);
+    if (missing) skipped.push({ id: 'gateway', reason: missing, blocked: false });
+    else routes.push({ id: 'gateway', style: st, baseUrl: url, apiKey: token, headers, maxTokens, timeoutMs });
     checkDefaultOrder(defaultOrder, new Set(['gateway']));
     return { routes, defaultModel, defaultOrder, skipped };
   }
@@ -428,13 +453,15 @@ export function loadModelRoutes(env: NodeJS.ProcessEnv): ModelRoutesConfig {
       if (!Array.isArray(e.models) || e.models.some(m => typeof m !== 'string')) throw new Error(`${where}: models must be an array of strings`);
       models = e.models as string[];
     }
-    if (blockedRouteReason({ id, provider, baseUrl: url, style: typeof e.style === 'string' ? e.style : undefined, urlEnv, tokenEnv, models })) {
-      skipped.push(id);
+    const blocked = blockedRouteReason({ id, provider, baseUrl: url, style: typeof e.style === 'string' ? e.style : undefined, urlEnv, tokenEnv, models });
+    if (blocked) {
+      skipped.push({ id, reason: blocked, blocked: true });
       continue;
     }
     const st = style(e.style, where);
-    if (!url || !token) {
-      skipped.push(id);
+    const missing = missingCredentials(urlEnv, url, tokenEnv, token);
+    if (missing) {
+      skipped.push({ id, reason: missing, blocked: false });
       continue;
     }
     const contextWindow = typeof e.contextWindow === 'number' && e.contextWindow > 0 ? Math.floor(e.contextWindow) : undefined;
@@ -577,8 +604,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   };
 }
 
+/** True when a run could use this default entry now. */
+function servesDefault(models: ModelRoutesConfig, entry: string): boolean {
+  const slash = entry.indexOf('/');
+  const routeId = slash > 0 ? entry.slice(0, slash) : undefined;
+  const own = models.routes.find(r => r.id === routeId);
+  if (own) return !blockedModelReason(own, entry.slice(slash + 1));
+  if (models.skipped.some(s => s.id === routeId)) return false;
+  // A bare model id. The single older route takes any id. A route with no allowlist may list it.
+  return models.routes.some(r => (r.id === 'gateway' || !r.models || r.models.includes(entry)) && !blockedModelReason(r, entry));
+}
+
+/** True when a run that names no model can start: at least one default is on a loaded route, and no rule blocks it. */
 export function modelConfigured(models: ModelRoutesConfig): boolean {
-  return models.routes.length > 0 && Boolean(models.defaultModel);
+  const order = models.defaultOrder?.length ? models.defaultOrder : [models.defaultModel];
+  return order.some(entry => entry !== '' && servesDefault(models, entry));
 }
 
 export function loadProviderSettings(file: string): Record<string, Record<string, unknown>> {

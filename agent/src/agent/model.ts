@@ -1,4 +1,4 @@
-import { blockedRouteReason, type ModelRoute } from '../config.js';
+import { blockedModelReason, blockedRouteReason, type ModelRoute } from '../config.js';
 
 /**
  * Chat client for standard API-key-backed routes over two API styles:
@@ -23,7 +23,7 @@ export class BlockedRouteError extends Error {
 
 /** Fail closed before any HTTP request leaves the process. */
 export function assertRouteAllowed(route: ModelRoute, model?: string): void {
-  const reason = blockedRouteReason(model ? { ...route, models: [...(route.models ?? []), model] } : route);
+  const reason = model ? blockedModelReason(route, model) : blockedRouteReason(route);
   if (reason) throw new BlockedRouteError(route.id, reason);
   if (route.style !== 'anthropic' && route.style !== 'openai') {
     throw new BlockedRouteError(route.id, `Unsupported raw HTTP style "${String(route.style)}"`);

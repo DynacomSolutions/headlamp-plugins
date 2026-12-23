@@ -23,7 +23,7 @@ const cfg = (order = ORDER, skipped: string[] = []): ModelRoutesConfig => ({
   routes: ['alpha', 'qwen', 'glm', 'astra'].filter(r => !skipped.includes(r)).map(route),
   defaultModel: order[0]!,
   defaultOrder: order,
-  skipped,
+  skipped: skipped.map(id => ({ id, reason: 'no token', blocked: false })),
 });
 
 /** One scripted answer per route. A function answers each call in turn. */
@@ -89,7 +89,7 @@ describe('AGENT_MODEL list', () => {
   it('accepts a route with no credentials, so the run can skip it', () => {
     const { AIS_GATEWAY_QWEN_TOKEN: _t, ...rest } = creds;
     const c = loadModelRoutes(env({ AGENT_MODEL_ROUTES: routes, AGENT_MODEL: 'alpha/a,qwen/b', ...rest }));
-    expect(c.skipped).toEqual(['qwen']);
+    expect(c.skipped).toEqual([{ id: 'qwen', reason: 'AIS_GATEWAY_QWEN_TOKEN is empty', blocked: false }]);
     expect(c.defaultOrder).toEqual(['alpha/a', 'qwen/b']);
   });
 });

@@ -1,4 +1,4 @@
-import { blockedRouteReason, modelConfigured, type ModelRoute, type ModelRoutesConfig } from '../config.js';
+import { blockedModelName, blockedModelReason, blockedRouteReason, modelConfigured, type ModelRoute, type ModelRoutesConfig } from '../config.js';
 import type { Metrics } from '../metrics.js';
 import { FallbackModel, type Candidate, type FallbackReason, type UsageFailure } from './fallback.js';
 import { assertRouteAllowed, BlockedRouteError, ModelClient, routeHeaders, type ChatModel } from './model.js';
@@ -103,7 +103,7 @@ export class ModelCatalogue {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** At least one usable route and a default model. */
+  /** At least one default model that a run can use. */
   get configured(): boolean {
     return modelConfigured(this.config);
   }
@@ -112,16 +112,12 @@ export class ModelCatalogue {
     return this.config.defaultModel;
   }
 
+  /** A rule refuses this default. An entry whose route only has no credentials is not blocked: a run counts it as a move to the next one. */
   private isBlockedDefault(entry: string): boolean {
     const q = this.qualified(entry);
-    if (q) return Boolean(blockedRouteReason({ ...q.route, models: [...(q.route.models ?? []), q.model] }));
-    const slash = entry.indexOf('/');
-    if (slash > 0 && slash < entry.length - 1) {
-      return Boolean(blockedRouteReason({ id: entry.slice(0, slash), models: [entry.slice(slash + 1)] }));
-    }
-    const leg = this.legacy();
-    if (leg) return Boolean(blockedRouteReason({ ...leg.route, models: [...(leg.route.models ?? []), entry] }));
-    return Boolean(blockedRouteReason({ id: 'gateway', models: [entry] }));
+    if (q) return Boolean(blockedModelReason(q.route, q.model));
+    const skipped = this.config.skipped.find(s => entry.startsWith(`${s.id}/`));
+    return Boolean(skipped?.blocked || blockedModelName(entry));
   }
 
   /** The ordered default models. One entry when AGENT_MODEL holds one id. */

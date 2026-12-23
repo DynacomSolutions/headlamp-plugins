@@ -197,4 +197,29 @@ describe('an alert with no model configured', () => {
     await done(d!.id);
     expect(engine.ids).toEqual([d!.id]);
   });
+
+  it('counts a default on a route that was not loaded as no model, and logs why each route is missing', async () => {
+    const c = config();
+    c.models = loadConfig({
+      AGENT_MODEL: 'grok/g',
+      AGENT_MODEL_ROUTES: JSON.stringify([
+        { id: 'grok', style: 'openai', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+        { id: 'empty', style: 'openai', urlEnv: 'AIS_GATEWAY_B_URL', tokenEnv: 'AIS_GATEWAY_B_TOKEN' },
+        { id: 'zai', style: 'openai', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      ]),
+      AIS_GATEWAY_A_URL: 'https://gw.example.com/a',
+      AIS_GATEWAY_A_TOKEN: 't',
+    } as NodeJS.ProcessEnv).models;
+    const server = await startServer(c, 'test', { store, watchVolumes: false });
+    servers.push(server);
+    expect(lines.filter(l => l.message === 'model route not loaded').map(l => [l.level, l.route, l.reason])).toEqual([
+      ['warn', 'grok', expect.stringMatching(/"grok" is blocked/)],
+      ['warn', 'empty', 'AIS_GATEWAY_B_URL and AIS_GATEWAY_B_TOKEN are empty'],
+    ]);
+    expect(await fire(server.port, ago(60_000))).toBe(0);
+    const [d] = await all();
+    expect(d).toMatchObject({ status: 'skipped', skipped: { cause: 'no_model' } });
+    const rerun = await fetch(`http://127.0.0.1:${server.port}/api/diagnoses/${d!.id}/rerun`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    expect(rerun.status).toBe(503);
+  });
 });

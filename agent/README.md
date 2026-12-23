@@ -399,8 +399,11 @@ fail closed with zero raw HTTP calls pending migration onto
 
 Each route names the environment variables that hold its gateway URL and app
 token. Both names must match `^AIS_GATEWAY_[A-Z0-9_]*(URL|TOKEN)$`, so a route
-cannot point at another endpoint. A route whose URL or token is empty is
-skipped and logged. The other routes keep working.
+cannot point at another endpoint. A route whose URL or token is empty, and a
+route that a rule blocks, is not loaded. The other routes keep working. At the
+start the log has one warning `model route not loaded` for each such route, with
+the reason. The agent has a model only when at least one default model is on a
+loaded route.
 
 ```json
 [

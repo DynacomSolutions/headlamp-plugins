@@ -42,7 +42,7 @@ describe('model routes config', () => {
       }),
     );
     expect(cfg.routes.map(r => r.id)).toEqual(['ali', 'zai']);
-    expect(cfg.skipped).toEqual(['opencode']);
+    expect(cfg.skipped).toEqual([{ id: 'opencode', reason: 'AIS_GATEWAY_OPENCODE_TOKEN is empty', blocked: false }]);
     expect(cfg.routes[0]).toMatchObject({ style: 'anthropic', baseUrl: 'https://gw.example.com/ali', apiKey: 't1', models: ['m1'] });
     expect(cfg.defaultModel).toBe('ali/m1');
     expect(modelConfigured(cfg)).toBe(true);
@@ -100,7 +100,8 @@ describe('model routes config', () => {
       }),
     );
     expect(cfg.routes.map(r => r.id)).toEqual(['zai']);
-    expect(cfg.skipped).toEqual([
+    expect(cfg.skipped.every(s => s.blocked && s.reason)).toBe(true);
+    expect(cfg.skipped.map(s => s.id)).toEqual([
       'claude',
       'claude-account-a',
       'pool-claude',
@@ -139,11 +140,11 @@ describe('model routes config', () => {
     ]) {
       const cfg = loadModelRoutes(env({ AIS_GATEWAY_URL: url, AIS_GATEWAY_TOKEN: 't', AGENT_MODEL: 'm' }));
       expect(cfg.routes).toEqual([]);
-      expect(cfg.skipped).toEqual(['gateway']);
+      expect(cfg.skipped).toEqual([{ id: 'gateway', reason: expect.any(String), blocked: true }]);
     }
     const respCfg = loadModelRoutes(env({ AIS_GATEWAY_URL: 'https://gw.example.com/app', AIS_GATEWAY_TOKEN: 't', AGENT_MODEL_STYLE: ' Responses ' }));
     expect(respCfg.routes).toEqual([]);
-    expect(respCfg.skipped).toEqual(['gateway']);
+    expect(respCfg.skipped).toEqual([{ id: 'gateway', reason: expect.stringMatching(/Responses API/), blocked: true }]);
     expect(() =>
       loadModelRoutes(env({ AIS_GATEWAY_URL: 'https://gw.example.com/app', AIS_GATEWAY_TOKEN: 't', AGENT_MODEL_HEADERS: '{"User-Agent":"spoof/1.0"}' })),
     ).toThrow(/spoofed client header/i);
@@ -164,7 +165,7 @@ describe('model routes config', () => {
       }),
     );
     expect(cfg.routes.map(r => r.id)).toEqual(['neutral-ok']);
-    expect(cfg.skipped).toEqual(['neutral-c', 'neutral-g', 'neutral-k']);
+    expect(cfg.skipped.map(s => s.id)).toEqual(['neutral-c', 'neutral-g', 'neutral-k']);
   });
 
   it('rejects spoofed client headers on configured routes', () => {
@@ -219,6 +220,44 @@ describe('model routes config', () => {
   it('is not configured without a route or a default model', () => {
     expect(modelConfigured(loadModelRoutes(env({})))).toBe(false);
     expect(modelConfigured(loadModelRoutes(env({ AIS_GATEWAY_URL: 'https://gw.example.com', AIS_GATEWAY_TOKEN: 't' })))).toBe(false);
+    expect(loadModelRoutes(env({})).skipped).toEqual([{ id: 'gateway', reason: 'AIS_GATEWAY_URL and AIS_GATEWAY_TOKEN are empty', blocked: false }]);
+  });
+
+  // The old flag was true for the first three, and then each run failed. The flag and a run must agree.
+  it.each([
+    ['grok/g', false],
+    ['empty/m', false],
+    ['grok/g,empty/m', false],
+    ['', false],
+    ['zai/m', true],
+    ['grok/g,empty/m,zai/m', true],
+    ['m', true],
+    ['vendor/model-x', true],
+  ])('with AGENT_MODEL "%s" the configured flag is %s, and a run agrees', async (model, usable) => {
+    vi.stubGlobal('fetch', async () => json({ data: [{ id: 'vendor/model-x' }, { id: 'm' }] }));
+    const config = loadModelRoutes(
+      env({
+        AGENT_MODEL: model,
+        AGENT_MODEL_ROUTES: JSON.stringify([
+          { id: 'grok', style: 'openai', urlEnv: 'AIS_GATEWAY_N_URL', tokenEnv: 'AIS_GATEWAY_N_TOKEN' },
+          { id: 'empty', style: 'openai', urlEnv: 'AIS_GATEWAY_E_URL', tokenEnv: 'AIS_GATEWAY_E_TOKEN' },
+          { id: 'zai', style: 'openai', urlEnv: 'AIS_GATEWAY_N_URL', tokenEnv: 'AIS_GATEWAY_N_TOKEN' },
+        ]),
+        AIS_GATEWAY_N_URL: 'https://gw.example.com/n',
+        AIS_GATEWAY_N_TOKEN: 't',
+      }),
+    );
+    const catalogue = new ModelCatalogue(config);
+    expect(modelConfigured(config)).toBe(usable);
+    expect(catalogue.configured).toBe(usable);
+    if (usable) expect((await catalogue.open()).name).toMatch(/^zai\//);
+    else await expect(catalogue.open()).rejects.toThrow();
+  });
+
+  it('is not configured by a bare default that no allowlist holds', () => {
+    const only = (model: string) => ({ routes: [route('zai', { models: ['a'] })], defaultModel: model, skipped: [] });
+    expect(modelConfigured(only('a'))).toBe(true);
+    expect(modelConfigured(only('b'))).toBe(false);
   });
 });
 

@@ -540,6 +540,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
     now: deps.now,
     log: (level, message, extra) => log(level, message, extra),
   });
+  for (const { id, reason } of config.models.skipped) log('warn', 'model route not loaded', { route: id, reason });
   const metrics = new Metrics();
   const automatic = new AutomaticInvestigations(store, log);
   // A start path must never lose an alert because the setting cannot be read: an unreadable setting counts as off.

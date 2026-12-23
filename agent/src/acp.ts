@@ -430,5 +430,6 @@ export function startAcp(): void {
   const { app } = createAcpApp({ config, catalogue, log, defaultMcpUrl });
   const stream = ndJsonStream(Writable.toWeb(process.stdout) as WritableStream<Uint8Array>, Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>);
   app.connect(stream);
+  for (const { id, reason } of config.models.skipped) log(`model route ${id} not loaded: ${reason}`);
   log(`ready (MCP ${defaultMcpUrl || 'from session'}, model ${config.models.defaultModel || 'unset'}, routes ${config.models.routes.map(r => r.id).join(',') || 'none'})`);
 }
