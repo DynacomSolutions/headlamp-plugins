@@ -65,6 +65,15 @@ class HttpError extends Error {
   }
 }
 
+/** The URL of a request, or undefined when the request target is not one. A client can send any text, for example `//`. */
+function requestUrl(req: IncomingMessage): URL | undefined {
+  try {
+    return new URL(req.url ?? '/', 'http://localhost');
+  } catch {
+    return undefined;
+  }
+}
+
 function send(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): void {
   const text = JSON.stringify(body);
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...headers });
@@ -629,7 +638,8 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
   });
 
   const handleRequest = async (req: IncomingMessage, res: ServerResponse, privateListener = false): Promise<void> => {
-    const url = new URL(req.url ?? '/', 'http://localhost');
+    const url = requestUrl(req);
+    if (!url) return send(res, 400, { error: 'The request target is not a valid URL' });
     const path = url.pathname.replace(/\/+$/, '') || '/';
     try {
       if (path === '/healthz') return send(res, 200, { ok: true });
@@ -1014,10 +1024,12 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
     }
   };
   server.on('upgrade', (req, socket, head) => {
-    const path = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
-    if (path === ACP_PATH) return acp.upgrade(req, socket, head);
+    // This runs before any authentication, and nothing catches an error that it throws.
+    const url = requestUrl(req);
+    if (url && url.pathname.replace(/\/+$/, '') === ACP_PATH) return acp.upgrade(req, socket, head);
     socket.on('error', () => undefined);
-    socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    // Without the destroy, a client that does not close its side keeps the socket open, also through a drain.
+    socket.end(`HTTP/1.1 ${url ? '404 Not Found' : '400 Bad Request'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`, () => socket.destroy());
   });
   // Session trust (see STORAGE_SESSION_PORT) lives only on this second listener, so the public route to the main port never reaches it.
   const sessionServer = storage.sessionPort === undefined ? undefined : createServer(onRequest);
