@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import { rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Message } from './agent/model.js';
 
@@ -91,28 +92,57 @@ export function chatDiagnosisIds(chat: Pick<Chat, 'diagnosisId' | 'diagnosisIds'
 
 export const DEFAULT_TITLE = 'New chat';
 
+/** The steps of a running turn go to the disk together, once in this time at most. */
+export const WRITE_DELAY_MS = 1000;
+const CHAT_ID = /^[A-Za-z0-9_-]+$/;
+
+type Log = (level: 'warn' | 'error', message: string, extra?: Record<string, unknown>) => void;
+
+/** The code of a file error, for a log line. The full message of a parse error quotes the chat, so it is never logged. */
+const cause = (error: unknown): string => (error as NodeJS.ErrnoException)?.code ?? (error instanceof Error ? error.name : 'error');
+
 /**
  * Chats, kept until a user deletes one: no count limit drops them. With a data directory each chat is one JSON file,
  * `<dir>/chats/<id>.json`, written by atomic rename. Without one they live in
  * memory only. A turn that a restart interrupted is marked failed on load.
+ *
+ * Memory is the truth and the file follows it. `save` marks a chat as changed, and the file is written up to
+ * `WRITE_DELAY_MS` later. `flush` writes at once. The end of a turn and the shutdown of the agent use it.
  */
 export class ChatStore {
   private readonly chats = new Map<string, Chat>();
   private readonly dir: string;
+  /** Chats with a change that no write has picked up yet. */
+  private readonly changed = new Set<string>();
+  private readonly timers = new Map<string, NodeJS.Timeout>();
+  /** The write in flight of each chat. One at a time, so an older text never lands on a newer one. */
+  private readonly writes = new Map<string, Promise<void>>();
 
-  constructor(dataDir: string) {
+  constructor(
+    dataDir: string,
+    private readonly log: Log = () => undefined,
+  ) {
     this.dir = dataDir ? join(dataDir, 'chats') : '';
     if (!this.dir) return;
     mkdirSync(this.dir, { recursive: true });
     for (const name of readdirSync(this.dir)) {
       if (!name.endsWith('.json')) continue;
+      let chat: Chat;
       try {
-        const chat = JSON.parse(readFileSync(join(this.dir, name), 'utf8')) as Chat;
-        if (!chat?.id || !Array.isArray(chat.messages)) continue;
-        if (this.recover(chat)) this.writeFile(chat);
-        this.chats.set(chat.id, chat);
-      } catch {
-        // A half-written or foreign file. Skip it.
+        chat = JSON.parse(readFileSync(join(this.dir, name), 'utf8')) as Chat;
+      } catch (error) {
+        // The file stays where it is, so a person can repair it.
+        this.log('warn', 'chat file skipped', { file: name, reason: error instanceof SyntaxError ? 'it is not valid JSON' : cause(error) });
+        continue;
+      }
+      if (typeof chat?.id !== 'string' || !CHAT_ID.test(chat.id) || !Array.isArray(chat.messages)) {
+        this.log('warn', 'chat file skipped', { file: name, reason: 'it has no valid id or no messages' });
+        continue;
+      }
+      this.chats.set(chat.id, chat);
+      if (this.recover(chat)) {
+        this.save(chat, false);
+        void this.flushOrLog(chat.id);
       }
     }
   }
@@ -137,16 +167,21 @@ export class ChatStore {
   }
 
   private file(id: string): string {
-    if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error(`Invalid chat id: ${id}`);
+    if (!CHAT_ID.test(id)) throw new Error(`Invalid chat id: ${id}`);
     return join(this.dir, `${id}.json`);
   }
 
-  private writeFile(chat: Chat): void {
-    if (!this.dir) return;
+  private async writeFile(chat: Chat): Promise<void> {
     const target = this.file(chat.id);
     const tmp = `${target}.tmp-${randomUUID()}`;
-    writeFileSync(tmp, JSON.stringify(chat));
-    renameSync(tmp, target);
+    try {
+      await writeFile(tmp, JSON.stringify(chat));
+      await rename(tmp, target);
+    } catch (error) {
+      // A full disk leaves a part of the file.
+      await unlink(tmp).catch(() => undefined);
+      throw error;
+    }
   }
 
   create(fields: { model: string; modelPinned?: boolean; diagnosisId?: string; diagnosisIds?: string[]; groupName?: string; summaryIds?: string[]; groupOmitted?: number }): Chat {
@@ -179,22 +214,58 @@ export class ChatStore {
     return [...this.chats.values()].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   }
 
-  /** Writes the chat. `touch` sets updatedAt to now. */
+  /** Marks the chat as changed. Its file follows in `WRITE_DELAY_MS` at most. `touch` sets updatedAt to now. */
   save(chat: Chat, touch = true): void {
-    if (!this.chats.has(chat.id)) return;
+    const { id } = chat;
+    if (!this.chats.has(id)) return;
     if (touch) chat.updatedAt = new Date().toISOString();
-    this.writeFile(chat);
+    if (!this.dir) return;
+    this.changed.add(id);
+    if (this.timers.has(id)) return;
+    // The shutdown flushes, so the timer does not need to keep the process alive.
+    this.timers.set(id, setTimeout(() => void this.flushOrLog(id), WRITE_DELAY_MS).unref());
   }
 
-  delete(id: string): boolean {
+  /** Writes the changes of a chat now. Resolves when they are in its file. A failed write rejects, and the next flush tries again. */
+  async flush(id: string): Promise<void> {
+    clearTimeout(this.timers.get(id));
+    this.timers.delete(id);
+    // Two callers can wait for the same write. The first one then starts the next write, and the other one waits for that one too.
+    for (let write = this.writes.get(id); write; write = this.writes.get(id)) await write.catch(() => undefined);
+    const chat = this.chats.get(id);
+    if (!this.changed.delete(id) || !chat) return;
+    const write = this.writeFile(chat)
+      .catch(error => {
+        this.changed.add(id);
+        throw error;
+      })
+      .finally(() => this.writes.delete(id));
+    this.writes.set(id, write);
+    await write;
+  }
+
+  /** `flush` for a caller that has nobody to tell about a failure. The chat stays complete in memory. */
+  async flushOrLog(id: string): Promise<void> {
+    await this.flush(id).catch(error => this.log('error', 'chat not written to disk', { id, reason: cause(error) }));
+  }
+
+  /** Writes every change that is not in a file yet. For the shutdown, so it never rejects. */
+  async flushAll(): Promise<void> {
+    await Promise.all([...new Set([...this.changed, ...this.writes.keys()])].map(id => this.flushOrLog(id)));
+  }
+
+  /** Forgets the chat at once, then removes its file. */
+  async delete(id: string): Promise<boolean> {
     if (!this.chats.delete(id)) return false;
-    if (this.dir && existsSync(this.file(id))) {
-      try {
-        unlinkSync(this.file(id));
-      } catch {
-        // Already gone.
-      }
-    }
+    clearTimeout(this.timers.get(id));
+    this.timers.delete(id);
+    this.changed.delete(id);
+    if (!this.dir) return true;
+    // A write in flight would bring the file back. No new one can start: the chat is gone from the map.
+    await this.writes.get(id)?.catch(() => undefined);
+    await unlink(this.file(id)).catch(error => {
+      if (cause(error) !== 'ENOENT') this.log('error', 'chat file not removed', { id, reason: cause(error) });
+    });
     return true;
   }
 

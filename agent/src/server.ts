@@ -565,7 +565,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
     },
   });
   const chats = new ChatService({
-    store: new ChatStore(config.dataDir),
+    store: new ChatStore(config.dataDir, log),
     diagnoses: store,
     tools: runtime.toolHost(),
     catalogue: runner.catalogue,
@@ -966,7 +966,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
           if (id && !action && req.method === 'GET') return send(res, 200, chats.get(id));
           if (id && !action && req.method === 'PATCH') return send(res, 200, await chats.patch(id, await chatBody(req, patchChatSchema)));
           if (id && !action && req.method === 'DELETE') {
-            chats.delete(id);
+            await chats.delete(id);
             res.writeHead(204, { 'cache-control': 'no-store' });
             return void res.end();
           }

@@ -238,7 +238,9 @@ export class ChatService {
     const picked = this.createPick(requested, options.pickHeader === true || !!body.identity);
     const model = await this.modelId(picked);
     const modelPinned = picked !== undefined;
-    return { id: this.deps.store.create({ model, modelPinned, diagnosisIds: ids, ...(body.groupName ? { groupName: body.groupName } : {}), summaryIds: known, ...(body.groupOmitted ? { groupOmitted: body.groupOmitted } : {}) }).id };
+    const { id } = this.deps.store.create({ model, modelPinned, diagnosisIds: ids, ...(body.groupName ? { groupName: body.groupName } : {}), summaryIds: known, ...(body.groupOmitted ? { groupOmitted: body.groupOmitted } : {}) });
+    await this.deps.store.flush(id);
+    return { id };
   }
 
   private chat(id: string): Chat {
@@ -270,13 +272,14 @@ export class ChatService {
     }
     if (body.title !== undefined) chat.title = body.title.trim() || DEFAULT_TITLE;
     this.deps.store.save(chat);
+    await this.deps.store.flush(id);
     return summary(this.deps.store, chat);
   }
 
-  delete(id: string): void {
+  async delete(id: string): Promise<void> {
     this.chat(id);
     this.cancel(id);
-    this.deps.store.delete(id);
+    await this.deps.store.delete(id);
   }
 
   /** Starts one assistant turn. Returns the id of the assistant message. */
@@ -304,9 +307,12 @@ export class ChatService {
     const reply: ChatMessage = { id: randomUUID(), role: 'assistant', text: '', createdAt: now, status: 'running', model: resolved, steps: [] };
     chat.messages.push(reply);
     store.save(chat);
+    const stored = store.flushOrLog(id);
     const run = this.run(chat, reply, controller, subscription).catch(() => undefined);
     this.running.add(run);
     void run.then(() => this.running.delete(run));
+    // The message of the person is on the disk before the caller hears that it was accepted.
+    await stored;
     return { messageId: reply.id };
   }
 
@@ -323,6 +329,7 @@ export class ChatService {
   async drain(): Promise<void> {
     for (const id of [...this.turns.keys()]) this.stop(id, 'failed', RESTART_NOTE);
     await Promise.all(this.running);
+    await this.deps.store.flushAll();
   }
 
   private stop(id: string, status: 'cancelled' | 'failed', error?: string): void {
@@ -569,6 +576,7 @@ export class ChatService {
       store.save(chat);
     } finally {
       if (this.turns.get(chat.id) === controller) this.turns.delete(chat.id);
+      await store.flushOrLog(chat.id);
     }
   }
 }

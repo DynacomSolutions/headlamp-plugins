@@ -102,7 +102,7 @@ describe('chat service', () => {
     expect(chats.list(50).map(c => c.id)).toEqual([second.id, id]);
     expect(await chats.patch(id, { title: 'Disk alarm', model: 'gateway/m2' })).toMatchObject({ id, title: 'Disk alarm', model: 'gateway/m2', running: false });
     await expect(chats.patch(id, { model: 'bad/x' })).rejects.toMatchObject({ status: 400 });
-    chats.delete(id);
+    await chats.delete(id);
     expect(() => chats.get(id)).toThrow(ChatError);
     expect(existsSync(join(dir, 'chats', `${id}.json`))).toBe(false);
     await expect(chats.create({ diagnosisId: 'missing' })).rejects.toMatchObject({ status: 404 });
@@ -345,6 +345,7 @@ describe('chat service', () => {
     expect(script.requests).toHaveLength(3);
     expect(script.requests[2].tool_choice).toBe('none');
     // The wrap-up call ignored its tool calls: they are not in the saved history, which has no results for them.
+    await chats.drain();
     const stored = (store => store.get(id))(new ChatStore(dir));
     expect(stored?.messages[1].trace ?? []).toEqual([]);
   });
@@ -500,6 +501,7 @@ describe('chat service', () => {
     expect(system).toContain('Diagnosis d2');
     expect(system).toContain('NodeDiskPressure');
     // The file keeps the list, and a chat written before the list existed still loads.
+    await chats.drain();
     const file = JSON.parse(readFileSync(join(dir, 'chats', `${id}.json`), 'utf8'));
     expect(file.diagnosisIds).toEqual(['d1', 'd2']);
     const old = await chats.create({ diagnosisId: 'd1' });
@@ -580,8 +582,42 @@ describe('chat service', () => {
   });
 });
 
+describe('chat turns on the disk', () => {
+  const onDisk = (id: string) => JSON.parse(readFileSync(join(dir, 'chats', `${id}.json`), 'utf8')) as Chat;
+
+  it('writes a turn with many steps a few times, and has all of it on the disk when the turn ends', async () => {
+    const { chats, store } = service();
+    const writes = vi.spyOn(store as any, 'writeFile');
+    for (let i = 0; i < 20; i++) script.queue.push({ calls: [{ name: 'get_resource', args: { reason: `step ${i}` } }] });
+    script.queue.push({ text: 'Done.' });
+    const { id } = await chats.create({});
+    await chats.send(id, 'go');
+    expect(onDisk(id).messages[0]).toMatchObject({ role: 'user', text: 'go' });
+    await until(() => !(chats.get(id) as any).running);
+    // Not the delayed write: the end of the turn writes at once.
+    await vi.waitFor(() => expect(onDisk(id).messages[1]).toMatchObject({ status: 'done', text: 'Done.' }), { timeout: 500 });
+    expect(onDisk(id).messages[1]!.steps).toHaveLength(20);
+    // The new chat, the message of the person and the end of the turn. A slow machine adds one for each second.
+    expect(writes.mock.calls.length).toBeLessThan(10);
+  });
+
+  it('has a turn that the shutdown stopped on the disk when the drain ends', async () => {
+    let started = false;
+    const slow: ToolHost = { ...host(), call: () => ((started = true), new Promise(() => undefined)) };
+    const store = new ChatStore(dir);
+    const chats = new ChatService({ store, diagnoses: new MemoryDiagnosisStore(), tools: slow, catalogue: new ModelCatalogue(models()), maxTurns: 3 });
+    script.queue.push({ calls: [{ name: 'get_resource', args: { reason: 'wait' } }] });
+    const { id } = await chats.create({});
+    await chats.send(id, 'go');
+    await until(() => started);
+    await chats.drain();
+    expect(onDisk(id).messages[0]).toMatchObject({ role: 'user', text: 'go' });
+    expect(onDisk(id).messages[1]).toMatchObject({ status: 'failed', error: expect.stringContaining('restart') });
+  });
+});
+
 describe('chat store', () => {
-  it('marks an interrupted turn failed on load and caps the number of chats', () => {
+  it('marks an interrupted turn failed on load, and no count limit drops a chat', async () => {
     const chat: Chat = {
       id: 'c1',
       title: 't',
@@ -599,9 +635,11 @@ describe('chat store', () => {
     const loaded = store.get('c1')!;
     expect(loaded.messages[1]).toMatchObject({ status: 'failed', error: 'interrupted by restart', text: 'part' });
     expect(loaded.messages[1].steps[0]).toMatchObject({ status: 'done', ok: false });
+    await store.flushAll();
     expect(JSON.parse(readFileSync(join(dir, 'chats', 'c1.json'), 'utf8')).messages[1].status).toBe('failed');
     // No count limit drops a chat: the old one stays however many are made.
     for (let i = 0; i < 205; i++) store.create({ model: 'm' });
+    await store.flushAll();
     expect(store.list()).toHaveLength(206);
     expect(store.get('c1')).toBeDefined();
     expect(new ChatStore(dir).list()).toHaveLength(206);
