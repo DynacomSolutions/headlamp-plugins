@@ -4,7 +4,8 @@
 # given directories, including the file names. The deny-list comes from
 # $IDENTIFIERS_DENYLIST (the content, as the CI secret) or from the untracked
 # ./.identifiers-denylist file, plus $IDENTIFIERS_DENYLIST_EXTRA (comma-separated).
-# The check fails when no deny-list entry is found.
+# The check fails when no deny-list entry is found, or when an entry is malformed. The line number of a
+# malformed entry counts the entries of both sources, without comments and blank lines.
 # Output is file:line only: neither the pattern nor the match is printed.
 #
 # Usage: check-bundle.sh DIR...

@@ -5,6 +5,7 @@ check: check-identifiers check-secrets check-dashboard-links
 
 check-identifiers:
 	scripts/check-identifiers.sh --all
+	node --test scripts/check-identifiers.test.mjs
 
 # No link in a dashboard or kiosk view leaves the dashboard (AGENTS.md, "Dashboard and kiosk links").
 check-dashboard-links:
