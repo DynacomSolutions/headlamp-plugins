@@ -62,6 +62,10 @@ Every tool is annotated `readOnlyHint: true` and has an `inputSchema` and
 3. an embedded resource with MIME type `application/a2ui+json`: an A2UI
    `updateDataModel` for the shared view template.
 
+The `grep` argument of `get_pod_logs` is literal text, not a regular expression, and it
+ignores case. Give a list to keep the lines that contain any of its items, for example
+`["error", "timeout"]`. The search runs on the masked log.
+
 The template is the resource `a2ui://headlamp-agent/views/summary-list`
 (`createSurface` plus `updateComponents` with data bindings). Each tool
 descriptor points at it in `_meta.ui`. Diagnoses are also resources
