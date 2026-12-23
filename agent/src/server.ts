@@ -681,6 +681,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
         return send(res, 404, { error: 'not found' });
       }
       if (path === ACP_PATH) {
+        if (config.acp.maxSessions === 0) return send(res, 404, { error: 'The ACP endpoint is off' });
         res.setHeader('upgrade', 'websocket');
         return send(res, 426, { error: 'Open /acp with a WebSocket upgrade and a bearer token' });
       }

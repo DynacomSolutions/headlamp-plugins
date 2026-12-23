@@ -322,9 +322,14 @@ describe('ACP over WebSocket', () => {
     expect(await metric('headlamp_agent_acp_errors_total')).toContain('headlamp_agent_acp_errors_total{kind="protocol"} 2');
   });
 
-  it('turns the endpoint off with a limit of 0', async () => {
-    await start(0);
+  it('turns the endpoint off with AGENT_ACP_MAX_SESSIONS=0', async () => {
+    const sessions = (value?: string) => loadConfig({ AGENT_ACP_MAX_SESSIONS: value } as NodeJS.ProcessEnv).acp.maxSessions;
+    expect(sessions('0')).toBe(0);
+    expect(['7', '1', undefined, '', '-1', 'x'].map(sessions)).toEqual([7, 1, 4, 4, 4, 4]);
+    await start(sessions('0'));
     await expect(connect()).rejects.toMatchObject({ status: 404 });
+    const plain = await fetch(`http://127.0.0.1:${server.port}/acp`);
+    expect([plain.status, await plain.json()]).toEqual([404, { error: 'The ACP endpoint is off' }]);
   });
 
   it('survives a late update after the client closed the socket', async () => {

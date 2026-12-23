@@ -340,9 +340,10 @@ function list(value: string | undefined, fallback: string[]): string[] {
     .filter(Boolean);
 }
 
-function int(value: string | undefined, fallback: number): number {
+/** A whole number from the environment. Text that is no number, and a number below `min`, give the fallback. */
+function int(value: string | undefined, fallback: number, min = 1): number {
   const n = Number.parseInt(value ?? '', 10);
-  return Number.isFinite(n) && n > 0 ? n : fallback;
+  return Number.isFinite(n) && n >= min ? n : fallback;
 }
 
 const GATEWAY_ENV = /^AIS_GATEWAY_[A-Z0-9_]*(URL|TOKEN)$/;
@@ -594,7 +595,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       maxPer10Min: int(env.PUSH_MAX_PER_10_MIN, 10),
     },
     acp: {
-      maxSessions: Math.max(0, int(env.AGENT_ACP_MAX_SESSIONS, 4)),
+      maxSessions: int(env.AGENT_ACP_MAX_SESSIONS, 4, 0),
       tokensFile: env.AGENT_API_TOKENS_FILE ?? '',
       drainTimeoutMs: Math.max(0, int(env.AGENT_ACP_DRAIN_TIMEOUT_MS, 20_000)),
     },
