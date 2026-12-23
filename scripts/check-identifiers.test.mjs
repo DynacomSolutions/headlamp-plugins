@@ -97,11 +97,12 @@ test('a required deny-list without a pattern fails', () => {
 
 test('a grep error fails the check, whichever grep call it is', () => {
   const grep = execFileSync('bash', ['-c', 'command -v grep'], { encoding: 'utf8' }).trim();
-  // A grep that takes a number for each call (mkdir is atomic) and fails with status 2 for one number.
+  // A grep that takes a number for each call and fails with status 2 for one number. The shell makes the file with
+  // O_EXCL, so two calls at the same time never get the same number. Not every mkdir gives that guarantee.
   const bin = folder({
-    grep: `#!/bin/sh
+    grep: `#!/usr/bin/env bash
 n=1
-while ! mkdir "$CALLS/$n" 2>/dev/null; do n=$((n + 1)); done
+until (set -C; : >"$CALLS/$n") 2>/dev/null; do n=$((n + 1)); done
 [ "$n" = "$FAIL_AT" ] && exit 2
 exec ${grep} "$@"
 `,
