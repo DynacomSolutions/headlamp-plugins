@@ -70,6 +70,7 @@ describe('model routes config', () => {
       { id: 'alias-anthropic', provider: 'Anthropic', style: 'anthropic', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
       { id: 'alias-openai', style: 'openai', urlEnv: 'AIS_GATEWAY_OPENAI_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
       { id: 'alias-xai', provider: 'team-xai', style: 'openai', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      { id: 'alias-x-ai-env', style: 'openai', urlEnv: 'AIS_GATEWAY_X_AI_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
       { id: 'url-bypass', style: 'anthropic', urlEnv: 'AIS_GATEWAY_BYPASS_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
       { id: 'codex', style: ' Responses ', urlEnv: 'AIS_GATEWAY_CODEX_URL', tokenEnv: 'AIS_GATEWAY_CODEX_TOKEN' },
       { id: 'grok', style: 'openai', urlEnv: 'AIS_GATEWAY_GROK_URL', tokenEnv: 'AIS_GATEWAY_GROK_TOKEN', headers: { 'x-grok-client-version': '1.0.70' } },
@@ -86,6 +87,7 @@ describe('model routes config', () => {
         AIS_GATEWAY_A_TOKEN: 't',
         AIS_GATEWAY_TEAM_CLAUDE_URL: 'https://gw.example.com/a',
         AIS_GATEWAY_OPENAI_URL: 'https://gw.example.com/a',
+        AIS_GATEWAY_X_AI_URL: 'https://gw.example.com/a',
         AIS_GATEWAY_BYPASS_URL: 'https://gw.example.com/pool-claude/v1',
         AIS_GATEWAY_CODEX_URL: 'https://gw.example.com/codex',
         AIS_GATEWAY_CODEX_TOKEN: 't',
@@ -107,6 +109,7 @@ describe('model routes config', () => {
       'alias-anthropic',
       'alias-openai',
       'alias-xai',
+      'alias-x-ai-env',
       'url-bypass',
       'codex',
       'grok',
@@ -131,6 +134,7 @@ describe('model routes config', () => {
       'https://gw.example.com/codexa',
       'https://gw.example.com/chatgpt',
       'https://gw.example.com/x-ai/v1',
+      'https://gw.example.com/x_ai/v1',
       'https://gw.example.com/kimi',
     ]) {
       const cfg = loadModelRoutes(env({ AIS_GATEWAY_URL: url, AIS_GATEWAY_TOKEN: 't', AGENT_MODEL: 'm' }));
@@ -399,6 +403,8 @@ describe('model client', () => {
     });
     expect(mixed.defaultOrder).toEqual(['zai/z']);
     expect(mixed.currentDefault()).toBe('zai/z');
+    expect((await mixed.open()).name).toBe('zai/z');
+    expect(mixed.isPinned(undefined, 'zai/z')).toBe(false);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

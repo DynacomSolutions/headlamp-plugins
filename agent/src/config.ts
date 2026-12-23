@@ -120,8 +120,8 @@ export type ModelStyle = 'anthropic' | 'openai';
 const OAUTH_PROVIDER_PREFIXES = ['claude', 'codex', 'grok', 'anthropic', 'openai', 'xai', 'chatgpt'];
 /** Retired providers removed across all projects. */
 const RETIRED_PROVIDER_PREFIXES = ['kimi', 'moonshot'];
-/** Matches x.ai / x-ai host or path tokens (e.g. https://api.x.ai/v1, x-ai). */
-const X_AI_PATTERN = /(?:^|[^a-z0-9])x[.-]ai(?:[^a-z0-9]|$)/;
+/** Matches x.ai / x-ai / x_ai host, path, or env tokens (e.g. https://api.x.ai/v1, x-ai, AIS_GATEWAY_X_AI_URL). */
+const X_AI_PATTERN = /(?:^|[^a-z0-9])x[._-]ai(?:[^a-z0-9]|$)/;
 /** Headers used to spoof upstream CLI or client identities are never permitted. */
 const BLOCKED_SPOOF_HEADERS = new Set([
   'user-agent',

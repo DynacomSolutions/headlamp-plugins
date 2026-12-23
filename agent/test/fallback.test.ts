@@ -564,6 +564,29 @@ describe('records the model that answered', () => {
     }
   });
 
+  it('reports the filtered default on /api/models when a blocked route is first in AGENT_MODEL', async () => {
+    const models = loadModelRoutes({
+      AGENT_MODEL_ROUTES: JSON.stringify([
+        { id: 'claude', style: 'anthropic', urlEnv: 'AIS_GATEWAY_CLAUDE_URL', tokenEnv: 'AIS_GATEWAY_CLAUDE_TOKEN', models: ['m'] },
+        { id: 'zai', style: 'openai', urlEnv: 'AIS_GATEWAY_ZAI_URL', tokenEnv: 'AIS_GATEWAY_ZAI_TOKEN', models: ['z'] },
+      ]),
+      AGENT_MODEL: 'claude/m,zai/z',
+      AIS_GATEWAY_CLAUDE_URL: 'http://gw.invalid/claude',
+      AIS_GATEWAY_CLAUDE_TOKEN: 't',
+      AIS_GATEWAY_ZAI_URL: 'http://gw.invalid/zai',
+      AIS_GATEWAY_ZAI_TOKEN: 't',
+    } as NodeJS.ProcessEnv);
+    const config = { ...loadConfig({} as NodeJS.ProcessEnv), port: 0, host: '127.0.0.1', kubeApi: 'http://127.0.0.1:1', kubeTokenFile: '/nonexistent', dataDir: dir, models };
+    const server = await startServer(config, 'test');
+    try {
+      const listed = (await (await realFetch(`http://127.0.0.1:${server.port}/api/models`)).json()) as any;
+      expect(listed.default).toBe('zai/z');
+      expect(listed.defaultOrder).toEqual(['zai/z']);
+    } finally {
+      await server.close();
+    }
+  });
+
   it('reads the pick header on chat create over HTTP, and the strict create schema accepts it', async () => {
     // A gateway credential failure is never retried, so a pinned chat fails at once and an unpinned one moves to the next model.
     const credential = () => fail(502, { error: { message: 'AIS gateway: upstream credential unavailable' } }, { [GATEWAY_ERROR_HEADER]: 'credential_unavailable' });

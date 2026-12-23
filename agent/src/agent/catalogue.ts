@@ -181,7 +181,7 @@ export class ModelCatalogue {
   isPinned(flag: boolean | undefined, model: string): boolean {
     if (flag !== undefined) return flag;
     if (this.defaultOrder.length > 1) return false;
-    return model !== '' && model !== this.config.defaultModel;
+    return model !== '' && model !== this.currentDefault();
   }
 
   /** The default model a run would try first now: the first one that is usable and not in a cool-down. */
@@ -355,7 +355,7 @@ export class ModelCatalogue {
   async resolve(id?: string): Promise<Resolved> {
     if (!this.config.routes.length) throw new Error('No model route is usable. Set AGENT_MODEL_ROUTES_FILE (or AIS_GATEWAY_URL and AIS_GATEWAY_TOKEN).');
     const explicit = id !== undefined && id !== '';
-    const target = explicit ? id : this.config.defaultModel;
+    const target = explicit ? id : this.currentDefault();
     if (!target) throw new Error('No default model is set. Set AGENT_MODEL.');
     const q = this.qualified(target);
     if (q) {
