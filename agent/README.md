@@ -235,8 +235,8 @@ the store at each check, so a change shows on all pods at once.
   (`path="resume"`), and a diagnosis that still waits in the queue when the switch turns off
   (`path="queued"`). A diagnosis that is already running finishes.
 - The incident still opens, still sends the push notification and still shows in the list and the
-  incident event stream. Its status is `skipped`. It has `skipped: {reason, at}` with the marker
-  "Automatic investigation skipped: setting off". A skipped incident does not use the hourly limit.
+  incident event stream. Its status is `skipped`. It has `skipped: {reason, at, cause}` with the marker
+  "Automatic investigation skipped: setting off" and the cause `setting_off`. A skipped incident does not use the hourly limit.
   A repeat of the alert joins it while the switch is off. Once the switch is on, a repeat starts the
   investigation as usual. Skipped incidents do not start by themselves when the switch turns on again.
 - **Manual starts work when it is off**: `POST /api/diagnoses {"alert"}`, a chat, and
@@ -278,6 +278,14 @@ the store at each check, so a change shows on all pods at once.
   one diagnosis per activation, limited to `AGENT_MAX_DIAGNOSES_PER_HOUR`
   (default 6). Diagnoses run one at a time. A resolved alert marks its
   diagnoses resolved.
+- **Alerts that cannot start now**: an alert over the hourly limit, or an alert
+  while no model is configured, is not lost. It opens an incident with the status
+  `skipped`, sends the push and writes a warning to the log. `skipped.cause` is
+  `hourly_limit` or `no_model`, and `skipped.reason` says it in words. Repeats join
+  it. vmalert sends a firing alert again at each evaluation, so the investigation
+  starts by itself when there is a place or a model and the alert still fires. It
+  then uses a place of the hour in which it starts (`autoStartedAt`). A person can
+  start it at any time.
 - **One open diagnosis for each alert**: the fingerprint is the identity. When
   the same alert fires again (a new `startsAt`, for example after a vmalert
   restart), the firing joins the open diagnosis. It adds one to `fires` and sets
@@ -299,7 +307,8 @@ the store at each check, so a change shows on all pods at once.
   `headlamp_agent_reconcile_folded_total`, `headlamp_agent_alert_repeats_merged_total`,
   `headlamp_agent_resolve_notifications_total`, `headlamp_agent_reconcile_vmalert_alerts`,
   `headlamp_agent_reconcile_last_success_timestamp_seconds`,
-  `headlamp_agent_automatic_investigations_enabled` and `headlamp_agent_automatic_investigations_skipped_total{path}`.
+  `headlamp_agent_automatic_investigations_enabled`, `headlamp_agent_automatic_investigations_skipped_total{path}`
+  and `headlamp_agent_alerts_not_investigated_total{reason}` (`hourly_limit` or `no_model`, once per incident).
 - **API**: `POST /api/diagnoses {"alert": {...}}`.
 - **ACP**: `headlamp-agent acp` runs the engine in the host and takes its tools
   from the MCP server. It streams each tool call, the thinking and the report
@@ -464,8 +473,8 @@ caches the result for 10 minutes. It accepts the OpenAI and Anthropic list shape
   shows a model picker. The listing wait is capped at 5 seconds, then the
   configured lists are used.
 
-Without a model, the MCP server still works, and alerts are recorded but not
-diagnosed.
+Without a model, the MCP server still works. An alert opens an incident with the
+status `skipped` and the cause `no_model` (see Where diagnoses start).
 
 ### Default model order
 

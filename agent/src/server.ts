@@ -9,7 +9,7 @@ import { ChatError, ChatService, MODEL_PICK_HEADER } from './agent/chat.js';
 import { ChatStore } from './chats.js';
 import { diagnose } from './agent/engine.js';
 import { ModelCatalogue, UnknownModelError } from './agent/catalogue.js';
-import { alertSchema, renderDiagnosis, resultSchema, sanitizeResult, SKIPPED_REASON, type Alert, type Diagnosis } from './agent/report.js';
+import { alertSchema, isWaiting, renderDiagnosis, resultSchema, sanitizeResult, SKIPPED_REASONS, type Alert, type Diagnosis, type SkipCause } from './agent/report.js';
 import { mask, maskText } from './mask.js';
 import { mcpBuilder } from './mcp.js';
 import { McpEndpoint } from './mcp/endpoint.js';
@@ -139,19 +139,19 @@ export class Runner {
   }
 
   /** The record of an incident whose automatic investigation did not start. The incident stays open and a person can run it. */
-  private skippedRecord(d: Diagnosis): Diagnosis {
-    const skipped = { ...d, status: 'skipped' as const, error: undefined, finishedAt: undefined, result: undefined, owner: this.store.owner, leaseUntil: undefined, skipped: { reason: SKIPPED_REASON, at: new Date(this.store.now()).toISOString() } };
+  private skippedRecord(d: Diagnosis, cause: SkipCause): Diagnosis {
+    const skipped = { ...d, status: 'skipped' as const, error: undefined, finishedAt: undefined, result: undefined, owner: this.store.owner, leaseUntil: undefined, skipped: { reason: SKIPPED_REASONS[cause], at: new Date(this.store.now()).toISOString(), cause } };
     return { ...skipped, a2ui: renderDiagnosis(skipped) };
   }
 
   /**
-   * Open an incident with no investigation, because the setting is off. It has the same id as an investigation of this alert would have.
+   * Open an incident with no investigation. `cause` says why. It has the same id as an investigation of this alert would have.
    * Returns the stored record, or the existing one when this alert has a record already.
    */
-  async openSkipped(alert: Alert, source: Diagnosis['source']): Promise<Diagnosis> {
+  async openSkipped(alert: Alert, source: Diagnosis['source'], cause: SkipCause = 'setting_off'): Promise<Diagnosis> {
     const id = diagnosisIdFor(alert.fingerprint, alert.startsAt);
     const base: Diagnosis = { id, createdAt: new Date(this.store.now()).toISOString(), status: 'queued', source, host: 'cluster', alert: mask(alert), evidence: [], toolCalls: 0, model: '', a2ui: [] };
-    const record = this.skippedRecord(base);
+    const record = this.skippedRecord(base, cause);
     if (!(await this.store.putNew(record))) return (await this.store.get(id)) ?? record;
     this.options.onSkipped?.(record, 'webhook');
     return record;
@@ -163,7 +163,7 @@ export class Runner {
     // No force: a record that another pod holds with a live lease is not ours to change.
     const ok = await this.store.update(id, d => {
       if (!d || (d.status !== 'queued' && d.status !== 'running') || !isAutomatic(d) || d.owner !== this.store.owner) return undefined;
-      stored = this.skippedRecord(d);
+      stored = this.skippedRecord(d, 'setting_off');
       return stored;
     });
     if (ok && stored) this.options.onSkipped?.(stored, path);
@@ -206,7 +206,7 @@ export class Runner {
             if (!d || (d.status !== 'queued' && d.status !== 'running') || !this.store.expired(d)) return undefined;
             // The setting is off: an automatic diagnosis does not start again. The incident stays open as skipped.
             if (!automatic && isAutomatic(d)) {
-              skippedNow = this.skippedRecord(d);
+              skippedNow = this.skippedRecord(d, 'setting_off');
               return skippedNow;
             }
             const attempts = d.attempts ?? 1;
@@ -312,6 +312,24 @@ export class Runner {
     return this.enqueue(moved.alert, moved.source, id, model);
   }
 
+  /**
+   * Start the investigation of an incident that waited for the hourly limit or for a model (see `isWaiting`).
+   * False when it does not wait any more: another pod or a person started it, or the alert resolved.
+   */
+  async startWaiting(id: string, model?: string): Promise<boolean> {
+    let started: Diagnosis | undefined;
+    const at = new Date(this.store.now()).toISOString();
+    // Decided on the record as stored now, so two pods start it once.
+    const ok = await this.store.update(id, d => {
+      if (!d || !isWaiting(d)) return undefined;
+      started = { ...d, status: 'queued', skipped: undefined, autoStartedAt: at, model: model ?? this.catalogue.currentDefault(), modelPinned: model !== undefined, attempts: 1, owner: this.store.owner, leaseUntil: this.store.lease() };
+      return started;
+    });
+    if (!ok || !started) return false;
+    await this.enqueue(started.alert, started.source, id, model);
+    return true;
+  }
+
   /** `model` is a model id (`<route>/<model>`) the caller has checked, picked by a person or an alert: it is used as it is, with no fallback. Without it the run uses the default order. */
   async enqueue(alert: Alert, source: Diagnosis['source'], existingId?: string, model?: string): Promise<Diagnosis> {
     const existing = existingId ? await this.store.get(existingId) : undefined;
@@ -333,6 +351,7 @@ export class Runner {
       leaseUntil: this.draining ? DiagnosisStore.released() : this.store.lease(),
       attempts: existing ? (existing.attempts ?? 1) : 1,
       rerunAt: existing?.rerunAt,
+      autoStartedAt: existing?.autoStartedAt,
       wasSkipped: existing?.wasSkipped,
       previousAttempts: existing?.previousAttempts,
     };
@@ -388,7 +407,7 @@ export class Runner {
             writes = writes.then(async () => {
               if (lost) return;
               try {
-                const ok = await this.store.put({ ...diagnosis, createdAt: queued.createdAt, owner: this.store.owner, leaseUntil: this.store.lease(), modelPinned: queued.modelPinned, attempts: queued.attempts, rerunAt: queued.rerunAt, wasSkipped: queued.wasSkipped, previousAttempts: queued.previousAttempts });
+                const ok = await this.store.put({ ...diagnosis, createdAt: queued.createdAt, owner: this.store.owner, leaseUntil: this.store.lease(), modelPinned: queued.modelPinned, attempts: queued.attempts, rerunAt: queued.rerunAt, autoStartedAt: queued.autoStartedAt, wasSkipped: queued.wasSkipped, previousAttempts: queued.previousAttempts });
                 if (!ok) {
                   // Another process owns the record now. Stop working on it.
                   lost = true;
@@ -403,7 +422,7 @@ export class Runner {
         });
         await writes;
         if (lost) return;
-        if (!(await this.store.put({ ...result, createdAt: queued.createdAt, owner: this.store.owner, modelPinned: queued.modelPinned, attempts: queued.attempts, rerunAt: queued.rerunAt, wasSkipped: queued.wasSkipped, previousAttempts: queued.previousAttempts }))) return;
+        if (!(await this.store.put({ ...result, createdAt: queued.createdAt, owner: this.store.owner, modelPinned: queued.modelPinned, attempts: queued.attempts, rerunAt: queued.rerunAt, autoStartedAt: queued.autoStartedAt, wasSkipped: queued.wasSkipped, previousAttempts: queued.previousAttempts }))) return;
         log('info', 'diagnosis finished', { id: result.id, alert: alert.name, status: result.status, toolCalls: result.toolCalls, error: result.error });
         if (result.status === 'done') this.onDone({ ...result, createdAt: queued.createdAt });
       } catch (error) {
@@ -538,7 +557,9 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
   const runner = new Runner(runtime, store, config, undefined, d => void push.notifyDiagnosis(d), {
     automatic: automaticForStart,
     onSkipped: (d, path) => {
-      metrics.inc('headlamp_agent_automatic_investigations_skipped_total', { path });
+      const cause = d.skipped?.cause ?? 'setting_off';
+      if (cause === 'setting_off') metrics.inc('headlamp_agent_automatic_investigations_skipped_total', { path });
+      else metrics.inc('headlamp_agent_alerts_not_investigated_total', { reason: cause });
       void push.notifyIncident(d);
     },
   });
@@ -561,6 +582,12 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
   });
   // Webhook diagnoses in the shared store, so a rollout or a second pod does not reset the hourly cap.
   const gate = new AlertGate(config.diagnosis, since => store.countStartedSince(since));
+  /** Why no investigation can start by itself now. Undefined when one can. */
+  const skipCause = async (): Promise<SkipCause | undefined> => {
+    if (!(await automaticForStart())) return 'setting_off';
+    if (!runner.configured) return 'no_model';
+    return (await gate.room()).ok ? undefined : 'hourly_limit';
+  };
   const mcpMetrics = new McpMetrics(metrics);
   store.events.onRecorded = kind => mcpMetrics.eventRecorded(kind);
   const incidents = new IncidentService({
@@ -704,29 +731,25 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
             await store.markResolved(alert.fingerprint, alert.endsAt ?? new Date().toISOString());
             continue;
           }
-          if ((await store.findByFingerprint(alert.fingerprint, alert.startsAt)) || (await store.get(diagnosisIdFor(alert.fingerprint, alert.startsAt)))) continue;
+          const known = (await store.findByFingerprint(alert.fingerprint, alert.startsAt)) ?? (await store.get(diagnosisIdFor(alert.fingerprint, alert.startsAt)));
+          // vmalert sends a firing alert again at each evaluation. One copy opens the record, and an incident that waits can start at a later copy.
+          if (known && !isWaiting(known)) continue;
           // The same alert fired again (vmalert restarted, or the alert flapped): it joins the open diagnosis. A failed one does not take it in, so a new run can retry.
-          const open = await store.findOpenByFingerprint(alert.fingerprint);
-          // A skipped incident takes the repeat while the setting is off. Once it is on, the repeat starts the investigation.
-          const switchedOn = await automaticForStart();
-          if (open && open.status !== 'failed' && (open.status !== 'skipped' || !switchedOn)) {
-            if (await store.attachFire(open.id, alert.startsAt)) metrics.inc('headlamp_agent_alert_repeats_merged_total');
+          const open = known ?? (await store.findOpenByFingerprint(alert.fingerprint));
+          // A skipped incident takes the repeat while nothing can start. Once something can, the repeat starts the investigation.
+          const cause = await skipCause();
+          if (open && open.status !== 'failed' && (open.status !== 'skipped' || cause)) {
+            if (!known && (await store.attachFire(open.id, alert.startsAt))) metrics.inc('headlamp_agent_alert_repeats_merged_total');
             continue;
           }
-          if (!switchedOn) {
+          if (!gate.eligible(alert).ok) continue;
+          if (cause) {
             // The incident opens and notifies. Only the investigation does not start.
-            if (!gate.eligible(alert).ok) continue;
-            const d = await runner.openSkipped(alert, 'webhook');
-            log('info', 'automatic investigation skipped: setting off', { id: d.id, alert: alert.name, path: 'webhook' });
+            const d = await runner.openSkipped(alert, 'webhook', cause);
+            log(cause === 'setting_off' ? 'info' : 'warn', `automatic investigation skipped: ${cause.replace('_', ' ')}`, { id: d.id, alert: alert.name, path: 'webhook' });
             // A race (two pods) or an older record can leave other open ones of this fingerprint. The newest stays, as on the start path.
             const folded = (await store.foldDuplicates(alert.fingerprint).catch(() => undefined))?.folded ?? 0;
             if (folded) metrics.inc('headlamp_agent_reconcile_folded_total', {}, folded);
-            continue;
-          }
-          const verdict = await gate.wants(alert);
-          if (!verdict.ok) continue;
-          if (!runner.configured) {
-            log('warn', 'alert not diagnosed: no model configured', { alert: alert.name });
             continue;
           }
           // The alert may pick a model. An unknown one falls back to the default.
@@ -740,8 +763,9 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
               log('warn', 'alert asks for an unknown model, using the default', { alert: alert.name, model: wanted, error: error instanceof Error ? error.message : String(error) });
             }
           }
+          if (!known) await runner.enqueue(alert, 'webhook', undefined, model);
+          else if (!(await runner.startWaiting(known.id, model))) continue;
           gate.record();
-          await runner.enqueue(alert, 'webhook', undefined, model);
           started++;
           // A race (two pods) or a failed older run can leave other open ones of this fingerprint. The newest stays.
           const folded = (await store.foldDuplicates(alert.fingerprint).catch(() => undefined))?.folded ?? 0;

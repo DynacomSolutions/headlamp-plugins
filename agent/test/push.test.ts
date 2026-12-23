@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig, type ModelRoutesConfig } from '../src/config.js';
-import type { Diagnosis } from '../src/agent/report.js';
+import { SKIPPED_REASONS, type Diagnosis } from '../src/agent/report.js';
 import { MemoryDiagnosisStore } from '../src/store.js';
 import { PushError, PushService, brief, parseSettings, wantsChatAnswer, wantsDiagnosis } from '../src/push/service.js';
 import { MemoryPushStore, PgPushStore, PUSH_SCHEMA, type PushSubscriptionRecord } from '../src/push/store.js';
@@ -297,6 +297,21 @@ describe('PushService', () => {
     const s = svc.sent[0]!;
     const payload = JSON.parse(decrypt(s.body, d.ecdh.getPrivateKey(), d.ecdh.getPublicKey(), d.auth));
     expect(payload).toMatchObject({ kind: 'diagnosis', title: 'Incident opened: KubePodCrashLooping (critical)', tag: 'incident-s-1', url: '/c/main/incidents/s-1' });
+  });
+
+  it('says why an incident has no investigation when the alert has no text of its own', async () => {
+    const svc = pushService();
+    const { service } = make(svc.fetchImpl);
+    const d = device();
+    await service.subscribe(d.id, subscribeBody(d));
+    const body = async (skipped: Diagnosis['skipped']) => {
+      const base = diagnosis('s-1', 'critical', { status: 'skipped', skipped });
+      await service.notifyIncident({ ...base, alert: { ...base.alert, annotations: {} } });
+      return JSON.parse(decrypt(svc.sent.pop()!.body, d.ecdh.getPrivateKey(), d.ecdh.getPublicKey(), d.auth)).body;
+    };
+    expect(await body({ reason: SKIPPED_REASONS.hourly_limit, at: 'x', cause: 'hourly_limit' })).toBe('Automatic investigation skipped: hourly limit reached.');
+    expect(await body({ reason: SKIPPED_REASONS.no_model, at: 'x', cause: 'no_model' })).toBe('Automatic investigation skipped: no model configured.');
+    expect(await body({ reason: SKIPPED_REASONS.setting_off, at: 'x', cause: 'setting_off' })).toBe('Automatic investigations are off. Open the incident to start one.');
   });
 
   it('applies the diagnosis switch and the severity filter per device', async () => {

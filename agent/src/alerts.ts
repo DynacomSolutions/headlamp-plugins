@@ -60,11 +60,6 @@ export class AlertGate {
     private readonly startedSince?: (since: number) => number | Promise<number>,
   ) {}
 
-  async wants(alert: Alert): Promise<{ ok: true } | { ok: false; reason: string }> {
-    const eligible = this.eligible(alert);
-    return eligible.ok ? this.room() : eligible;
-  }
-
   /** The alert filter only: the ignore list and the severities. It has no hourly limit and counts nothing. */
   eligible(alert: Alert): { ok: true } | { ok: false; reason: string } {
     if (this.config.ignoreAlerts.includes(alert.name)) return { ok: false, reason: 'ignored alert' };
