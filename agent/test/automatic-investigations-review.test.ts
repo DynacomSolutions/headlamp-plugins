@@ -17,7 +17,7 @@ vi.mock('../src/agent/engine.js', () => ({
 
 const { startServer, Runner } = await import('../src/server.js');
 
-const route = (id: string, models: string[]) => ({ id, style: 'openai' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, models, maxTokens: 10, timeoutMs: 500 });
+const route = (id: string, models: string[]) => ({ id, style: 'openai' as const, authType: 'api-key' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, models, maxTokens: 10, timeoutMs: 500 });
 
 let dir: string;
 let db: ReturnType<typeof pgliteDb>;

@@ -1,5 +1,6 @@
 import { defineProvider, defineTool, z, type ToolContext } from '../sdk.js';
 import type { KubeObject } from '../kube.js';
+import { mask, maskText } from '../mask.js';
 import { age, capJson, summarize } from './summarize.js';
 
 const rowSchema = z.object({
@@ -31,7 +32,7 @@ function toEvent(e: any, now: number): Event {
     reason: e.reason ?? '',
     object: `${e.involvedObject?.kind ?? e.regarding?.kind ?? ''}/${e.involvedObject?.name ?? e.regarding?.name ?? ''}`,
     namespace: e.metadata?.namespace,
-    message: String(e.message ?? e.note ?? '').slice(0, 400),
+    message: maskText(String(e.message ?? e.note ?? '')).slice(0, 400),
     count: e.count ?? e.series?.count ?? 1,
     last,
     age: age(last, now),
@@ -111,7 +112,9 @@ const getResource = defineTool({
     const { info, object } = await ctx.kube.get(args.kind, args.name, args.namespace);
     const typed = { ...object, kind: info.kind } as KubeObject;
     const row = summarize(typed, ctx.now.getTime());
-    let part: unknown = typed;
+    // Mask the whole object first. A section can be the value of a secret field, and the cap turns a large object into
+    // one text. In neither can the name of the field show any more that the value is secret.
+    let part: unknown = mask(typed);
     if (args.section) {
       for (const key of args.section.split('.')) part = part && typeof part === 'object' ? (part as Record<string, unknown>)[key] : undefined;
     }
@@ -154,11 +157,22 @@ const listEvents = defineTool({
   },
 });
 
+/** The most terms in one search. Each term scans the whole log, so a list with no limit can hold the event loop. */
+const MAX_GREP_TERMS = 20;
+const grepTerm = z.string().max(200);
+/** Marks of a regular expression. A caller that finds nothing with one of them expected a pattern. */
+const LOOKS_LIKE_REGEX = /[|\\^$]|\.[*+]|\[[^\]]+\]/;
+
+/** The terms to look for, in lower case. An empty term matches every line, so it does not count. */
+function grepTerms(grep: string | string[] | undefined): string[] {
+  return (typeof grep === 'string' ? [grep] : (grep ?? [])).filter(Boolean).map(term => term.toLowerCase());
+}
+
 const podLogs = defineTool({
   name: 'get_pod_logs',
   title: 'Get pod logs',
   description:
-    'The last lines of a container log, with timestamps and secrets masked. Use previous=true for the container instance that crashed. Use grep to keep only matching lines (case-insensitive regular expression).',
+    'The last lines of a container log, with timestamps and secrets masked. Use previous=true for the container instance that crashed. Use grep to keep only the lines that contain a text. It is literal and ignores case, it is not a regular expression. Give a list to keep the lines that contain any of its items, for example ["error", "timeout"].',
   input: z.object({
     namespace: z.string(),
     pod: z.string(),
@@ -166,27 +180,36 @@ const podLogs = defineTool({
     tailLines: z.number().int().min(1).max(2000).optional().describe('Default 200'),
     sinceMinutes: z.number().int().min(1).max(10080).optional(),
     previous: z.boolean().optional(),
-    grep: z.string().max(200).optional(),
+    grep: z
+      .union([grepTerm, z.array(grepTerm).max(MAX_GREP_TERMS)])
+      .optional()
+      .describe('Literal text to look for, or a list of texts where any match counts. Case-insensitive, not a regular expression'),
   }),
   output: z.object({ pod: z.string(), container: z.string().optional(), lines: z.number(), matched: z.number(), text: z.string() }),
   async run(args, ctx) {
+    const terms = grepTerms(args.grep);
     const raw = await ctx.kube.logs(args.namespace, args.pod, {
       container: args.container,
-      tailLines: args.grep ? Math.max(args.tailLines ?? 1000, 1000) : args.tailLines,
+      tailLines: terms.length > 0 ? Math.max(args.tailLines ?? 1000, 1000) : args.tailLines,
       sinceSeconds: args.sinceMinutes ? args.sinceMinutes * 60 : undefined,
       previous: args.previous,
     });
-    let lines = raw.split('\n').filter(Boolean);
+    // Mask before the search and before the cuts. A search in the raw text would confirm a guessed secret, and a cut can
+    // remove the part that shows that a text is a secret.
+    let lines = maskText(raw).split('\n').filter(Boolean);
     const total = lines.length;
-    if (args.grep) {
-      const re = new RegExp(args.grep, 'i');
-      lines = lines.filter(l => re.test(l));
+    if (terms.length > 0) {
+      lines = lines.filter(line => {
+        const lower = line.toLowerCase();
+        return terms.some(term => lower.includes(term));
+      });
     }
     lines = lines.slice(-(args.tailLines ?? 200)).map(l => (l.length > 600 ? `${l.slice(0, 600)}…` : l));
     const text = lines.join('\n').slice(-48_000);
+    const hint = lines.length === 0 && terms.some(term => LOOKS_LIKE_REGEX.test(term)) ? ' grep looks for literal text. For alternatives, give a list of texts.' : '';
     return {
       data: { pod: args.pod, container: args.container, lines: total, matched: lines.length, text },
-      summary: `${lines.length} log line${lines.length === 1 ? '' : 's'} from ${args.namespace}/${args.pod}${args.container ? `/${args.container}` : ''}${args.previous ? ' (previous instance)' : ''}${args.grep ? ` matching /${args.grep}/` : ''}.`,
+      summary: `${lines.length} log line${lines.length === 1 ? '' : 's'} from ${args.namespace}/${args.pod}${args.container ? `/${args.container}` : ''}${args.previous ? ' (previous instance)' : ''}${terms.length > 0 ? ` with ${terms.map(term => `"${term}"`).join(' or ')}` : ''}.${hint}`,
       view: {
         title: `Logs ${args.pod}${args.container ? `/${args.container}` : ''}`,
         rows: lines.slice(-30).map(l => {

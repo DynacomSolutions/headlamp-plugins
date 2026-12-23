@@ -27,7 +27,15 @@ vi.mock('@kinvolk/headlamp-plugin/lib/CommonComponents', () => ({
 }));
 
 import { AgentActions } from './AgentActions';
+import {
+  approveLaunch,
+  previewBrief,
+  rejectLaunch,
+  requestLaunch,
+  sendLaunchMessage,
+} from './launch-data';
 import { LaunchesPage, LaunchPage } from './LaunchPages';
+import { resolveSettings } from './model';
 
 type Call = { url: string; method: string; body: any };
 let calls: Call[];
@@ -91,6 +99,43 @@ describe('routes', () => {
     expect(screen.getByRole('link', { name: 'Open the incident' }).getAttribute('href')).toBe(
       '/c/test/incident/d1'
     );
+  });
+});
+
+describe('launch calls', () => {
+  const settings = resolveSettings({ servicePort: '8080' }, {});
+  const writes: Array<[string, () => Promise<unknown>]> = [
+    ['', () => requestLaunch(settings, { purpose: 'x' })],
+    ['/l1/approve', () => approveLaunch(settings, 'l1')],
+    ['/l1/reject', () => rejectLaunch(settings, 'l1')],
+    ['/l1/messages', () => sendLaunchMessage(settings, 'l1', 'x')],
+  ];
+  const url = (port: string, path: string) =>
+    `/api/v1/namespaces/headlamp-agent/services/headlamp-agent:${port}/proxy/api/launches${path}`;
+
+  it('send each write to the session Service port, and the preview to the configured port', async () => {
+    for (const [, call] of writes) await call();
+    expect(posts().map(p => p.url)).toEqual(writes.map(([path]) => url('session', path)));
+    // A 401 of the agent must not end the Headlamp login.
+    expect(request.mock.calls.map(c => c[2])).toEqual([false, false, false, false]);
+    calls = [];
+    expect(await previewBrief(settings, { purpose: 'x' })).toBe('BRIEF TEXT');
+    expect(calls.map(c => c.url)).toEqual([url('8080', '/preview')]);
+  });
+
+  it('explain a 401 and a 403, and keep any other error', async () => {
+    const failWith = (status: number) =>
+      request.mockRejectedValue(Object.assign(new Error('Text of the server'), { status }));
+    for (const [path, call] of writes) {
+      failWith(401);
+      await expect(call(), path).rejects.toThrow(
+        /did not accept this Headlamp session.*STORAGE_SESSION_PROXY_CIDRS/
+      );
+      failWith(403);
+      await expect(call(), path).rejects.toThrow('You need permission to run agents.');
+      failWith(409);
+      await expect(call(), path).rejects.toThrow('Text of the server');
+    }
   });
 });
 
@@ -403,7 +448,8 @@ describe('Run with an agent on a diagnosis page', () => {
     renderActions();
     fireEvent.click(await screen.findByRole('button', { name: 'Run the DNS plan with an agent' }));
     const purpose = (await screen.findByLabelText(/Purpose/)) as HTMLInputElement;
-    expect(purpose.value).toBe('Apply the DNS placement plan (DnsDrift)');
+    // The agent reads the purpose as an instruction: no title of a fix and no alert name.
+    expect(purpose.value).toBe('Carry out fix 1 of diagnosis d1');
     // The brief is read only and loads when opened.
     expect(screen.queryByLabelText('Brief')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Show the brief the agent gets' }));

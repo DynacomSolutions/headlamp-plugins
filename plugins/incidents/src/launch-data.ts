@@ -10,6 +10,7 @@ import {
   parseLaunches,
 } from './launch-model';
 import { backendUrl, Settings } from './model';
+import { STORAGE_SERVICE_PORT } from './storage/storage-data';
 
 const json = (method: string, body?: unknown) => ({
   method,
@@ -30,8 +31,32 @@ const id = (value: string) => encodeURIComponent(value);
 
 /* ---------- Calls ---------- */
 
+/**
+ * A call that creates, approves, rejects or messages a launch. The agent accepts it only with a login, and
+ * kube-apiserver removes the login from a proxied request. So it goes to the `session` Service port, the only port
+ * where the agent trusts the Headlamp session, as the storage calls do. Reads and the preview keep the configured port.
+ */
+async function write(s: Settings, path: string, body: unknown): Promise<unknown> {
+  try {
+    return await ApiProxy.request(
+      backendUrl({ ...s, servicePort: STORAGE_SERVICE_PORT }, path),
+      json('POST', body),
+      // A 401 comes from the agent, not from the cluster, so it does not end the Headlamp login.
+      false
+    );
+  } catch (error) {
+    const status = (error as { status?: number })?.status;
+    if (status === 401)
+      throw new Error(
+        "The agent did not accept this Headlamp session. Reload the page. If this stays, check the agent's STORAGE_SESSION_PROXY_CIDRS and STORAGE_SESSION_PORT."
+      );
+    if (status === 403) throw new Error('You need permission to run agents.');
+    throw error;
+  }
+}
+
 export async function requestLaunch(s: Settings, body: LaunchRequestBody): Promise<LaunchDetail> {
-  return parseLaunch(await ApiProxy.request(backendUrl(s, '/api/launches'), json('POST', body)));
+  return parseLaunch(await write(s, '/api/launches', body));
 }
 
 export async function previewBrief(s: Settings, body: LaunchRequestBody): Promise<string> {
@@ -40,15 +65,11 @@ export async function previewBrief(s: Settings, body: LaunchRequestBody): Promis
 }
 
 export async function approveLaunch(s: Settings, launchId: string): Promise<LaunchDetail> {
-  return parseLaunch(
-    await ApiProxy.request(backendUrl(s, `/api/launches/${id(launchId)}/approve`), json('POST', {}))
-  );
+  return parseLaunch(await write(s, `/api/launches/${id(launchId)}/approve`, {}));
 }
 
 export async function rejectLaunch(s: Settings, launchId: string): Promise<LaunchDetail> {
-  return parseLaunch(
-    await ApiProxy.request(backendUrl(s, `/api/launches/${id(launchId)}/reject`), json('POST', {}))
-  );
+  return parseLaunch(await write(s, `/api/launches/${id(launchId)}/reject`, {}));
 }
 
 export async function sendLaunchMessage(
@@ -56,10 +77,7 @@ export async function sendLaunchMessage(
   launchId: string,
   text: string
 ): Promise<void> {
-  await ApiProxy.request(
-    backendUrl(s, `/api/launches/${id(launchId)}/messages`),
-    json('POST', { text })
-  );
+  await write(s, `/api/launches/${id(launchId)}/messages`, { text });
 }
 
 /* ---------- Hooks ---------- */

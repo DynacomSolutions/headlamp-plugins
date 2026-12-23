@@ -252,14 +252,15 @@ export class PushService {
   }
 
   /**
-   * An incident opened and no investigation started, because the setting "Automatic investigations" is off.
-   * It reaches the same devices as a ready diagnosis, so the incident is not missed. Never throws.
+   * An incident opened and no investigation started: the setting "Automatic investigations" is off, the hourly limit
+   * is reached or no model is configured. It reaches the same devices as a ready diagnosis, so the incident is not missed. Never throws.
    */
   async notifyIncident(d: Diagnosis): Promise<number> {
-    if (!this.enabled || d.status !== 'skipped') return 0;
+    if (!this.enabled || d.status !== 'skipped' || isQuietTest(d)) return 0;
     try {
       const title = brief(`Incident opened: ${d.alert.name} (${d.alert.severity || 'no severity'})`, TITLE_CHARS);
-      const body = brief(d.alert.annotations.summary || d.alert.annotations.description || 'Automatic investigations are off. Open the incident to start one.');
+      const why = d.skipped?.cause && d.skipped.cause !== 'setting_off' ? `${d.skipped.reason}.` : 'Automatic investigations are off. Open the incident to start one.';
+      const body = brief(d.alert.annotations.summary || d.alert.annotations.description || why);
       let sent = 0;
       for (const r of await this.deps.store.list()) {
         if (!wantsDiagnosis(r.settings, d.alert.severity)) continue;

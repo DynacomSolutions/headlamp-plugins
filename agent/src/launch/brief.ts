@@ -67,6 +67,23 @@ export interface BriefInput {
   fix?: LaunchFix;
 }
 
+/**
+ * The purpose stands outside the fences, as the words of the operator. The title of the fix comes from a model and the
+ * alert name from the cluster, so neither may stand there, whoever put it in the purpose (an older plugin did). A neutral
+ * word takes its place, and the text itself is in the fenced sections.
+ */
+function trustedPurpose({ purpose, diagnosis, fix }: BriefInput): string {
+  let out = purpose.trim();
+  for (const [text, neutral] of [
+    [fix?.title, 'the requested fix'],
+    [diagnosis?.alert.name, 'the incident'],
+  ] as const) {
+    const words = text?.trim().split(/\s+/).filter(Boolean).map(escapeRegExp).join('\\s+');
+    if (words) out = out.replace(new RegExp(`(?<!\\w)${words}(?!\\w)`, 'gi'), neutral);
+  }
+  return out;
+}
+
 const CUT_MARK = '\n[cut]';
 /** The untrusted sections keep at least this much when the brief is too long. */
 const MIN_KEEP = 300;
@@ -86,8 +103,8 @@ const render = (s: Section): string => `### ${s.title}\n${s.intro ? `${s.intro}\
 /**
  * The text the launched agent starts with. The preamble and the purpose come from the
  * settings and the operator. Everything that comes from cluster data or from a model (alert
- * labels, cause, summary, fix text, evidence, plan data) sits in a fenced block, after a line
- * that says to treat it as data. The agent runs with its own tools and credentials, so the
+ * name and labels, cause, summary, fix text, evidence, plan data) sits in a fenced block, after a
+ * line that says to treat it as data. The agent runs with its own tools and credentials, so the
  * brief names no secret.
  *
  * Each part is masked on its own, so a pattern (a private key block, for example) cannot reach
@@ -98,7 +115,7 @@ const render = (s: Section): string => `### ${s.title}\n${s.intro ? `${s.intro}\
 export function buildBrief(input: BriefInput): string {
   const head: string[] = [];
   if (input.preamble.trim()) head.push(maskText(input.preamble.trim()));
-  head.push(`## Purpose\n${maskText(input.purpose.trim())}`);
+  head.push(`## Purpose\n${maskText(trustedPurpose(input))}`);
   const d = input.diagnosis;
   const sections: Section[] = [];
   const add = (s: Section) => sections.push({ ...s, body: maskText(s.body) });

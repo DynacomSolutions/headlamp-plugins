@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig, type ModelRoutesConfig } from '../src/config.js';
-import type { Diagnosis } from '../src/agent/report.js';
+import { SKIPPED_REASONS, type Diagnosis } from '../src/agent/report.js';
 import { MemoryDiagnosisStore } from '../src/store.js';
 import { PushError, PushService, brief, parseSettings, wantsChatAnswer, wantsDiagnosis } from '../src/push/service.js';
 import { MemoryPushStore, PgPushStore, PUSH_SCHEMA, type PushSubscriptionRecord } from '../src/push/store.js';
@@ -299,6 +299,34 @@ describe('PushService', () => {
     expect(payload).toMatchObject({ kind: 'diagnosis', title: 'Incident opened: KubePodCrashLooping (critical)', tag: 'incident-s-1', url: '/c/main/incidents/s-1' });
   });
 
+  it('sends no push for a test incident that opened with no investigation, unless it asks for one', async () => {
+    const svc = pushService();
+    const { service } = make(svc.fetchImpl);
+    const d = device();
+    await service.subscribe(d.id, subscribeBody(d));
+    const test = diagnosis('t-1', 'critical', { status: 'skipped' });
+    test.alert.labels = { ...test.alert.labels, test: 'true' };
+    expect(await service.notifyIncident(test)).toBe(0);
+    expect(svc.sent).toHaveLength(0);
+    test.alert.labels.push = 'true';
+    expect(await service.notifyIncident(test)).toBe(1);
+  });
+
+  it('says why an incident has no investigation when the alert has no text of its own', async () => {
+    const svc = pushService();
+    const { service } = make(svc.fetchImpl);
+    const d = device();
+    await service.subscribe(d.id, subscribeBody(d));
+    const body = async (skipped: Diagnosis['skipped']) => {
+      const base = diagnosis('s-1', 'critical', { status: 'skipped', skipped });
+      await service.notifyIncident({ ...base, alert: { ...base.alert, annotations: {} } });
+      return JSON.parse(decrypt(svc.sent.pop()!.body, d.ecdh.getPrivateKey(), d.ecdh.getPublicKey(), d.auth)).body;
+    };
+    expect(await body({ reason: SKIPPED_REASONS.hourly_limit, at: 'x', cause: 'hourly_limit' })).toBe('Automatic investigation skipped: hourly limit reached.');
+    expect(await body({ reason: SKIPPED_REASONS.no_model, at: 'x', cause: 'no_model' })).toBe('Automatic investigation skipped: no model configured.');
+    expect(await body({ reason: SKIPPED_REASONS.setting_off, at: 'x', cause: 'setting_off' })).toBe('Automatic investigations are off. Open the incident to start one.');
+  });
+
   it('applies the diagnosis switch and the severity filter per device', async () => {
     const svc = pushService();
     const { service } = make(svc.fetchImpl);
@@ -472,7 +500,7 @@ describe('push in the server', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const models = (): ModelRoutesConfig => ({ routes: [{ id: 'gateway', style: 'openai', baseUrl: GW, apiKey: 'k', headers: {}, models: ['m1'], maxTokens: 100, timeoutMs: 1000 }], defaultModel: 'gateway/m1', skipped: [] });
+  const models = (): ModelRoutesConfig => ({ routes: [{ id: 'gateway', style: 'openai', authType: 'api-key', baseUrl: GW, apiKey: 'k', headers: {}, models: ['m1'], maxTokens: 100, timeoutMs: 1000 }], defaultModel: 'gateway/m1', skipped: [] });
   const start = async (push = true) => {
     const store = new MemoryDiagnosisStore();
     const config = {
@@ -586,6 +614,59 @@ describe('push in the server', () => {
       expect((await publish('critical', 'done')).status).toBe(201);
       await until(() => svc.sent.length === 1);
       expect(JSON.parse(decrypt(svc.sent[0]!.body, d.ecdh.getPrivateKey(), d.ecdh.getPublicKey(), d.auth))).toMatchObject({ title: 'Diagnosis ready: DiskFull (critical)', body: 'A disk is full.' });
+    } finally {
+      await server.close();
+    }
+  });
+
+  it('answers 409 to a publish over a record that exists, keeps the record and sends no push', async () => {
+    const { server, store, api } = await start();
+    const d = device();
+    try {
+      await api('POST', `/api/push/subscriptions/${d.id}`, subscribeBody(d));
+      const result = { summary: 'S', likelyCause: 'Forged.', confidence: 'high', signals: [], fixes: [{ title: 'f', detail: 'd', recommended: true }], verify: 'v' };
+      const publish = (id: string | undefined, source = 'api') => api('POST', '/api/diagnoses', { diagnosis: { id, source, alert: { name: 'Forged', severity: 'critical' }, status: 'done', result } });
+      const stored = (n: number, fields: Partial<Diagnosis>): Diagnosis => ({
+        id: `00000000-0000-4000-8000-00000000000${n}`,
+        createdAt: '2026-12-01T00:00:00.000Z',
+        status: 'done',
+        source: 'webhook',
+        alert: { name: 'NodeNotReady', severity: 'critical', labels: {}, annotations: {}, startsAt: '', fingerprint: `f${n}` },
+        evidence: [],
+        toolCalls: 3,
+        model: 'one/a',
+        a2ui: [],
+        ...fields,
+      });
+      const lease = (ms: number) => new Date(Date.now() + ms).toISOString();
+      const records = [
+        stored(1, {}),
+        stored(2, { status: 'failed', error: 'x' }),
+        stored(3, { status: 'skipped' }),
+        stored(4, { resolvedAt: '2026-12-01T01:00:00.000Z' }),
+        stored(5, { status: 'running', owner: 'another-pod', leaseUntil: lease(60_000) }),
+        // Nobody holds these two, so a plain write of the store would take them over.
+        stored(6, { status: 'running', owner: 'another-pod', leaseUntil: lease(-60_000) }),
+        stored(7, { status: 'queued' }),
+      ];
+      for (const record of records) {
+        await store.put(record);
+        const before = JSON.stringify(await store.get(record.id));
+        const res = await publish(record.id);
+        expect(res.status, record.id).toBe(409);
+        expect(res.body.error).toContain(record.id);
+        expect(JSON.stringify(await store.get(record.id)), record.id).toBe(before);
+      }
+
+      // A published record is a record too, also for a second publish from the same source.
+      const first = await publish('00000000-0000-4000-8000-000000000009', 'cli');
+      expect(first).toMatchObject({ status: 201, body: { id: '00000000-0000-4000-8000-000000000009' } });
+      expect((await publish('00000000-0000-4000-8000-000000000009', 'cli')).status).toBe(409);
+      expect((await publish(undefined)).status).toBe(201);
+      await until(() => svc.sent.length >= 2);
+      await new Promise(r => setTimeout(r, 100));
+      expect(svc.sent).toHaveLength(2); // the two that were created
+      expect((await store.page()).total).toBe(records.length + 2);
     } finally {
       await server.close();
     }

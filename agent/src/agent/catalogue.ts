@@ -1,4 +1,4 @@
-import { blockedRouteReason, modelConfigured, type ModelRoute, type ModelRoutesConfig } from '../config.js';
+import { blockedModelName, blockedModelReason, modelConfigured, type ModelRoute, type ModelRoutesConfig } from '../config.js';
 import type { Metrics } from '../metrics.js';
 import { FallbackModel, type Candidate, type FallbackReason, type UsageFailure } from './fallback.js';
 import { assertRouteAllowed, BlockedRouteError, ModelClient, routeHeaders, type ChatModel } from './model.js';
@@ -103,7 +103,7 @@ export class ModelCatalogue {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** At least one usable route and a default model. */
+  /** At least one default model that a run can use. */
   get configured(): boolean {
     return modelConfigured(this.config);
   }
@@ -112,16 +112,12 @@ export class ModelCatalogue {
     return this.config.defaultModel;
   }
 
+  /** A rule refuses this default. An entry whose route only has no credentials is not blocked: a run counts it as a move to the next one. */
   private isBlockedDefault(entry: string): boolean {
     const q = this.qualified(entry);
-    if (q) return Boolean(blockedRouteReason({ ...q.route, models: [...(q.route.models ?? []), q.model] }));
-    const slash = entry.indexOf('/');
-    if (slash > 0 && slash < entry.length - 1) {
-      return Boolean(blockedRouteReason({ id: entry.slice(0, slash), models: [entry.slice(slash + 1)] }));
-    }
-    const leg = this.legacy();
-    if (leg) return Boolean(blockedRouteReason({ ...leg.route, models: [...(leg.route.models ?? []), entry] }));
-    return Boolean(blockedRouteReason({ id: 'gateway', models: [entry] }));
+    if (q) return Boolean(blockedModelReason(q.route, q.model));
+    const skipped = this.config.skipped.find(s => entry.startsWith(`${s.id}/`));
+    return Boolean(skipped?.blocked || blockedModelName(entry));
   }
 
   /** The ordered default models. One entry when AGENT_MODEL holds one id. */
@@ -245,8 +241,7 @@ export class ModelCatalogue {
   }
 
   private fallback(route: ModelRoute): Listed['models'] {
-    if (blockedRouteReason(route)) return [];
-    return (route.models ?? []).map(id => ({ id, name: id }));
+    return (route.models ?? []).filter(id => !blockedModelReason(route, id)).map(id => ({ id, name: id }));
   }
 
   private async fetchList(route: ModelRoute): Promise<Listed['models']> {
@@ -259,7 +254,8 @@ export class ModelCatalogue {
       if (res.status !== 404) break;
     }
     if (!res || !res.ok) throw new Error(`Model list answered ${res?.status}`);
-    let listed = parseModelList(JSON.parse(await res.text()));
+    // The rule of the call itself, so a person never picks a model that then fails as blocked.
+    let listed = parseModelList(JSON.parse(await res.text())).filter(m => !blockedModelReason(route, m.id));
     if (route.models) listed = listed.filter(m => route.models!.includes(m.id));
     if (!listed.length) throw new Error('Model list is empty');
     return listed;
@@ -315,7 +311,7 @@ export class ModelCatalogue {
     for (const def of this.defaultOrder) {
       if (!def || out.some(e => e.id === def || (!def.includes('/') && e.model === def))) continue;
       const target = this.qualified(def) ?? (this.defaultOrder.length < 2 ? this.legacy() : undefined);
-      if (!target || blockedRouteReason(target.route)) continue;
+      if (!target || blockedModelReason(target.route, target.model)) continue;
       const id = `${target.route.id}/${target.model}`;
       if (!out.some(e => e.id === id)) out.push({ id, route: target.route.id, model: target.model, name: target.model, ...routeLabels(target.route) });
     }
@@ -361,14 +357,14 @@ export class ModelCatalogue {
     if (q) {
       // The operator's default is trusted. A requested id must be in the list when the list is known.
       const known = explicit ? await this.models(q.route) : [];
-      if (explicit && known.length && !known.some(m => m.id === q.model)) throw new UnknownModelError(target, await this.validIds());
+      if (explicit && (blockedModelReason(q.route, q.model) || (known.length && !known.some(m => m.id === q.model)))) throw new UnknownModelError(target, await this.validIds());
       return q;
     }
     for (const route of this.config.routes) {
       if ((await this.models(route)).some(m => m.id === target)) return { route, model: target };
     }
     const legacy = this.config.routes.find(r => r.id === 'gateway');
-    if (legacy && (!explicit || (await this.models(legacy)).length === 0)) return { route: legacy, model: target };
+    if (legacy && !blockedModelReason(legacy, target) && (!explicit || (await this.models(legacy)).length === 0)) return { route: legacy, model: target };
     throw new UnknownModelError(target, await this.validIds());
   }
 

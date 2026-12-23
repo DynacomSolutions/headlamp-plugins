@@ -114,7 +114,7 @@ export abstract class DiagnosisStore {
   abstract page(options?: PageOptions): Promise<Page>;
   /** Queued or running diagnoses whose lease ran out, oldest first. */
   abstract stale(): Promise<Diagnosis[]>;
-  /** How many diagnoses the webhook created at or after `sinceMs`. A re-run by a person is not counted. */
+  /** How many automatic diagnoses of the webhook started at or after `sinceMs`. A re-run by a person is not counted. */
   abstract countStartedSince(sinceMs: number): Promise<number>;
   /** How many diagnoses a person ran again that are still queued or running. */
   abstract countOpenReruns(): Promise<number>;
@@ -279,7 +279,7 @@ export class MemoryDiagnosisStore extends DiagnosisStore {
   }
 
   async countStartedSince(sinceMs: number): Promise<number> {
-    return this.sorted().filter(d => d.source === 'webhook' && d.status !== 'skipped' && !d.wasSkipped && Date.parse(d.createdAt) >= sinceMs).length;
+    return this.sorted().filter(d => d.source === 'webhook' && d.status !== 'skipped' && !d.wasSkipped && Date.parse(d.autoStartedAt ?? d.createdAt) >= sinceMs).length;
   }
 
   async countOpenReruns(): Promise<number> {
@@ -384,6 +384,8 @@ const SCHEMA = [
     data jsonb NOT NULL
   )`,
   'ALTER TABLE diagnoses ADD COLUMN IF NOT EXISTS rerun_at timestamptz',
+  'ALTER TABLE diagnoses ADD COLUMN IF NOT EXISTS auto_started_at timestamptz',
+  'CREATE INDEX IF NOT EXISTS diagnoses_auto_started_idx ON diagnoses (auto_started_at) WHERE auto_started_at IS NOT NULL',
   'CREATE INDEX IF NOT EXISTS diagnoses_rerun_idx ON diagnoses (rerun_at) WHERE rerun_at IS NOT NULL',
   'CREATE INDEX IF NOT EXISTS diagnoses_created_idx ON diagnoses (created_at DESC, id DESC)',
   'CREATE INDEX IF NOT EXISTS diagnoses_fingerprint_idx ON diagnoses (fingerprint, starts_at)',
@@ -442,13 +444,9 @@ function created(d: Diagnosis, now: number): Date {
   return new Date(Number.isFinite(t) ? t : now);
 }
 
-function rerun(d: Diagnosis): Date | null {
-  const t = d.rerunAt ? Date.parse(d.rerunAt) : NaN;
-  return Number.isFinite(t) ? new Date(t) : null;
-}
-
-function lease(d: Diagnosis): Date | null {
-  const t = d.leaseUntil ? Date.parse(d.leaseUntil) : NaN;
+/** An ISO time as a column value. A missing or invalid one gives null. */
+function time(iso: string | undefined): Date | null {
+  const t = iso ? Date.parse(iso) : NaN;
   return Number.isFinite(t) ? new Date(t) : null;
 }
 
@@ -525,9 +523,9 @@ export class PgDiagnosisStore extends DiagnosisStore {
 
   private async insert(db: { query: Db['query'] }, d: Diagnosis): Promise<boolean> {
     const r = await db.query(
-      `INSERT INTO diagnoses (id, created_at, status, source, alert_name, fingerprint, starts_at, resolved, lease_until, rerun_at, data)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11::jsonb) ON CONFLICT (id) DO NOTHING`,
-      [d.id, created(d, this.now()), d.status, d.source, d.alert.name ?? '', d.alert.fingerprint ?? '', d.alert.startsAt ?? '', Boolean(d.resolvedAt), lease(d), rerun(d), JSON.stringify(d)],
+      `INSERT INTO diagnoses (id, created_at, status, source, alert_name, fingerprint, starts_at, resolved, lease_until, rerun_at, auto_started_at, data)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb) ON CONFLICT (id) DO NOTHING`,
+      [d.id, created(d, this.now()), d.status, d.source, d.alert.name ?? '', d.alert.fingerprint ?? '', d.alert.startsAt ?? '', Boolean(d.resolvedAt), time(d.leaseUntil), time(d.rerunAt), time(d.autoStartedAt), JSON.stringify(d)],
     );
     return (r.rowCount ?? 0) > 0;
   }
@@ -552,7 +550,7 @@ export class PgDiagnosisStore extends DiagnosisStore {
 
   async countStartedSince(sinceMs: number): Promise<number> {
     // A skipped incident started no diagnosis, and a skipped one that a person ran later never took a slot. Neither uses the hourly limit of automatic ones.
-    const r = await this.db.query("SELECT count(*)::int AS n FROM diagnoses WHERE source = 'webhook' AND status <> 'skipped' AND (data->>'wasSkipped') IS NULL AND created_at >= $1", [new Date(sinceMs)]);
+    const r = await this.db.query("SELECT count(*)::int AS n FROM diagnoses WHERE source = 'webhook' AND status <> 'skipped' AND (data->>'wasSkipped') IS NULL AND (created_at >= $1 OR auto_started_at >= $1)", [new Date(sinceMs)]);
     return r.rows[0].n as number;
   }
 
@@ -645,8 +643,8 @@ export class PgDiagnosisStore extends DiagnosisStore {
         return true;
       }
       await tx.query(
-        'UPDATE diagnoses SET created_at = $2, status = $3, source = $4, alert_name = $5, fingerprint = $6, starts_at = $7, resolved = $8, lease_until = $9, rerun_at = $10, data = $11::jsonb WHERE id = $1',
-        [id, created(next, this.now()), next.status, next.source, next.alert.name ?? '', next.alert.fingerprint ?? '', next.alert.startsAt ?? '', Boolean(next.resolvedAt), lease(next), rerun(next), JSON.stringify(next)],
+        'UPDATE diagnoses SET created_at = $2, status = $3, source = $4, alert_name = $5, fingerprint = $6, starts_at = $7, resolved = $8, lease_until = $9, rerun_at = $10, auto_started_at = $11, data = $12::jsonb WHERE id = $1',
+        [id, created(next, this.now()), next.status, next.source, next.alert.name ?? '', next.alert.fingerprint ?? '', next.alert.startsAt ?? '', Boolean(next.resolvedAt), time(next.leaseUntil), time(next.rerunAt), time(next.autoStartedAt), JSON.stringify(next)],
       );
       stored = await this.events.append(events, tx);
       return true;

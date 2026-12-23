@@ -337,7 +337,7 @@ describe('the alert webhook', () => {
 
   function config() {
     const c = { ...loadConfig({} as NodeJS.ProcessEnv), port: 0, host: '127.0.0.1', kubeApi: 'http://127.0.0.1:1', kubeTokenFile: '/nonexistent', dataDir: dir };
-    c.models = { routes: [{ id: 'one', style: 'openai' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, models: ['a'], maxTokens: 10, timeoutMs: 500 }], defaultModel: 'one/a', skipped: [] };
+    c.models = { routes: [{ id: 'one', style: 'openai' as const, authType: 'api-key' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, models: ['a'], maxTokens: 10, timeoutMs: 500 }], defaultModel: 'one/a', skipped: [] };
     c.diagnosis = { ...c.diagnosis, maxPerHour: 100 };
     return c;
   }

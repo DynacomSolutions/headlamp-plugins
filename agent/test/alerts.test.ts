@@ -24,18 +24,18 @@ describe('vmalert notifier payload', () => {
   it('gates by severity, ignore list and hourly cap', async () => {
     const gate = new AlertGate({ runTimeoutMs: 60_000, diagnosisTimeoutMs: 60_000, maxModelCalls: 60, severities: ['critical'], maxPerHour: 1, maxConcurrentReruns: 2, ignoreAlerts: ['Watchdog'] });
     const alert = { name: 'X', severity: 'critical', labels: {}, annotations: {}, startsAt: '', fingerprint: 'f' };
-    expect((await gate.wants({ ...alert, severity: 'info' })).ok).toBe(false);
-    expect((await gate.wants({ ...alert, name: 'Watchdog' })).ok).toBe(false);
-    expect((await gate.wants(alert)).ok).toBe(true);
+    expect(gate.eligible({ ...alert, severity: 'info' }).ok).toBe(false);
+    expect(gate.eligible({ ...alert, name: 'Watchdog' }).ok).toBe(false);
+    expect(gate.eligible(alert).ok).toBe(true);
+    expect((await gate.room()).ok).toBe(true);
     gate.record();
-    expect(await gate.wants(alert)).toEqual({ ok: false, reason: 'hourly diagnosis limit reached' });
+    expect(await gate.room()).toEqual({ ok: false, reason: 'hourly diagnosis limit reached' });
   });
   it('uses the shared count when one is given', async () => {
     let count = 0;
     const gate = new AlertGate({ runTimeoutMs: 60_000, diagnosisTimeoutMs: 60_000, maxModelCalls: 60, severities: ['critical'], maxPerHour: 2, maxConcurrentReruns: 2, ignoreAlerts: [] }, () => count);
-    const alert = { name: 'X', severity: 'critical', labels: {}, annotations: {}, startsAt: '', fingerprint: 'f' };
-    expect((await gate.wants(alert)).ok).toBe(true);
+    expect((await gate.room()).ok).toBe(true);
     count = 2;
-    expect((await gate.wants(alert)).ok).toBe(false);
+    expect((await gate.room()).ok).toBe(false);
   });
 });

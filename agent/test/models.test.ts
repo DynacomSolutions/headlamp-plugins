@@ -13,6 +13,7 @@ const env = (extra: Record<string, string>) => extra as NodeJS.ProcessEnv;
 const route = (id: string, extra: Partial<ModelRoute> = {}): ModelRoute => ({
   id,
   style: 'openai',
+  authType: 'api-key',
   baseUrl: `https://gw.example.com/${id}`,
   apiKey: `key-${id}`,
   headers: {},
@@ -24,9 +25,9 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 
 describe('model routes config', () => {
   const routes = JSON.stringify([
-    { id: 'ali', style: 'anthropic', urlEnv: 'AIS_GATEWAY_ALI_URL', tokenEnv: 'AIS_GATEWAY_ALI_TOKEN', models: ['m1'] },
-    { id: 'zai', style: 'openai', urlEnv: 'AIS_GATEWAY_ZAI_URL', tokenEnv: 'AIS_GATEWAY_ZAI_TOKEN' },
-    { id: 'opencode', style: 'openai', urlEnv: 'AIS_GATEWAY_OPENCODE_URL', tokenEnv: 'AIS_GATEWAY_OPENCODE_TOKEN', headers: { 'x-opencode-session': '{session}' } },
+    { id: 'ali', style: 'anthropic', authType: 'api-key', urlEnv: 'AIS_GATEWAY_ALI_URL', tokenEnv: 'AIS_GATEWAY_ALI_TOKEN', models: ['m1'] },
+    { id: 'zai', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_ZAI_URL', tokenEnv: 'AIS_GATEWAY_ZAI_TOKEN' },
+    { id: 'opencode', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_OPENCODE_URL', tokenEnv: 'AIS_GATEWAY_OPENCODE_TOKEN', headers: { 'x-opencode-session': '{session}' } },
   ]);
 
   it('reads routes from the inline JSON and skips a route whose variables are empty', () => {
@@ -42,7 +43,7 @@ describe('model routes config', () => {
       }),
     );
     expect(cfg.routes.map(r => r.id)).toEqual(['ali', 'zai']);
-    expect(cfg.skipped).toEqual(['opencode']);
+    expect(cfg.skipped).toEqual([{ id: 'opencode', reason: 'AIS_GATEWAY_OPENCODE_TOKEN is empty', blocked: false }]);
     expect(cfg.routes[0]).toMatchObject({ style: 'anthropic', baseUrl: 'https://gw.example.com/ali', apiKey: 't1', models: ['m1'] });
     expect(cfg.defaultModel).toBe('ali/m1');
     expect(modelConfigured(cfg)).toBe(true);
@@ -62,20 +63,18 @@ describe('model routes config', () => {
 
   it('skips OAuth-backed routes (claude, codex, grok), aliases, multi-segment names, baseUrl bypasses, and retired kimi routes', () => {
     const blocked = JSON.stringify([
-      { id: 'claude', style: 'anthropic', urlEnv: 'AIS_GATEWAY_CLAUDE_URL', tokenEnv: 'AIS_GATEWAY_CLAUDE_TOKEN' },
-      { id: 'claude-account-a', provider: 'claude', style: 'anthropic', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
-      { id: 'pool-claude', style: 'anthropic', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
-      { id: 'Team-Grok', style: 'openai', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
-      { id: 'ali-secret', style: 'anthropic', urlEnv: 'AIS_GATEWAY_TEAM_CLAUDE_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
-      { id: 'alias-anthropic', provider: 'Anthropic', style: 'anthropic', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
-      { id: 'alias-openai', style: 'openai', urlEnv: 'AIS_GATEWAY_OPENAI_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
-      { id: 'alias-xai', provider: 'team-xai', style: 'openai', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
-      { id: 'alias-x-ai-env', style: 'openai', urlEnv: 'AIS_GATEWAY_X_AI_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
-      { id: 'url-bypass', style: 'anthropic', urlEnv: 'AIS_GATEWAY_BYPASS_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
-      { id: 'codex', style: ' Responses ', urlEnv: 'AIS_GATEWAY_CODEX_URL', tokenEnv: 'AIS_GATEWAY_CODEX_TOKEN' },
-      { id: 'grok', style: 'openai', urlEnv: 'AIS_GATEWAY_GROK_URL', tokenEnv: 'AIS_GATEWAY_GROK_TOKEN', headers: { 'x-grok-client-version': '1.0.70' } },
-      { id: 'kimi', style: 'anthropic', urlEnv: 'AIS_GATEWAY_KIMI_URL', tokenEnv: 'AIS_GATEWAY_KIMI_TOKEN' },
-      { id: 'zai', style: 'openai', urlEnv: 'AIS_GATEWAY_ZAI_URL', tokenEnv: 'AIS_GATEWAY_ZAI_TOKEN' },
+      { id: 'claude', style: 'anthropic', authType: 'api-key', urlEnv: 'AIS_GATEWAY_CLAUDE_URL', tokenEnv: 'AIS_GATEWAY_CLAUDE_TOKEN' },
+      { id: 'claude-account-a', provider: 'claude', style: 'anthropic', authType: 'api-key', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      { id: 'pool-claude', style: 'anthropic', authType: 'api-key', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      { id: 'Team-Grok', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      { id: 'ali-secret', style: 'anthropic', authType: 'api-key', urlEnv: 'AIS_GATEWAY_TEAM_CLAUDE_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      { id: 'alias-xai', provider: 'team-xai', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      { id: 'alias-x-ai-env', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_X_AI_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      { id: 'url-bypass', style: 'anthropic', authType: 'api-key', urlEnv: 'AIS_GATEWAY_BYPASS_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+      { id: 'codex', style: ' Responses ', authType: 'api-key', urlEnv: 'AIS_GATEWAY_CODEX_URL', tokenEnv: 'AIS_GATEWAY_CODEX_TOKEN' },
+      { id: 'grok', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_GROK_URL', tokenEnv: 'AIS_GATEWAY_GROK_TOKEN', headers: { 'x-grok-client-version': '1.0.70' } },
+      { id: 'kimi', style: 'anthropic', authType: 'api-key', urlEnv: 'AIS_GATEWAY_KIMI_URL', tokenEnv: 'AIS_GATEWAY_KIMI_TOKEN' },
+      { id: 'zai', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_ZAI_URL', tokenEnv: 'AIS_GATEWAY_ZAI_TOKEN' },
     ]);
     const cfg = loadModelRoutes(
       env({
@@ -86,7 +85,6 @@ describe('model routes config', () => {
         AIS_GATEWAY_A_URL: 'https://gw.example.com/a',
         AIS_GATEWAY_A_TOKEN: 't',
         AIS_GATEWAY_TEAM_CLAUDE_URL: 'https://gw.example.com/a',
-        AIS_GATEWAY_OPENAI_URL: 'https://gw.example.com/a',
         AIS_GATEWAY_X_AI_URL: 'https://gw.example.com/a',
         AIS_GATEWAY_BYPASS_URL: 'https://gw.example.com/pool-claude/v1',
         AIS_GATEWAY_CODEX_URL: 'https://gw.example.com/codex',
@@ -100,14 +98,13 @@ describe('model routes config', () => {
       }),
     );
     expect(cfg.routes.map(r => r.id)).toEqual(['zai']);
-    expect(cfg.skipped).toEqual([
+    expect(cfg.skipped.every(s => s.blocked && s.reason)).toBe(true);
+    expect(cfg.skipped.map(s => s.id)).toEqual([
       'claude',
       'claude-account-a',
       'pool-claude',
       'Team-Grok',
       'ali-secret',
-      'alias-anthropic',
-      'alias-openai',
       'alias-xai',
       'alias-x-ai-env',
       'url-bypass',
@@ -122,8 +119,6 @@ describe('model routes config', () => {
       'https://gw.example.com/claude',
       'https://claude.gw.example.com/v1',
       'https://gw.example.com/team-codex/v1',
-      'https://api.anthropic.com/v1',
-      'https://api.openai.com/v1',
       'https://api.xai.example.com/v1',
       'https://api.x.ai/v1',
       'https://chatgpt.com/backend-api',
@@ -137,34 +132,76 @@ describe('model routes config', () => {
       'https://gw.example.com/x_ai/v1',
       'https://gw.example.com/kimi',
     ]) {
-      const cfg = loadModelRoutes(env({ AIS_GATEWAY_URL: url, AIS_GATEWAY_TOKEN: 't', AGENT_MODEL: 'm' }));
+      const cfg = loadModelRoutes(env({ AIS_GATEWAY_URL: url, AIS_GATEWAY_TOKEN: 't', AGENT_MODEL: 'm', AGENT_MODEL_AUTH_TYPE: 'api-key' }));
       expect(cfg.routes).toEqual([]);
-      expect(cfg.skipped).toEqual(['gateway']);
+      expect(cfg.skipped).toEqual([{ id: 'gateway', reason: expect.stringMatching(/^OAuth-backed provider|is retired/), blocked: true }]);
     }
-    const respCfg = loadModelRoutes(env({ AIS_GATEWAY_URL: 'https://gw.example.com/app', AIS_GATEWAY_TOKEN: 't', AGENT_MODEL_STYLE: ' Responses ' }));
+    const respCfg = loadModelRoutes(env({ AIS_GATEWAY_URL: 'https://gw.example.com/app', AIS_GATEWAY_TOKEN: 't', AGENT_MODEL_STYLE: ' Responses ', AGENT_MODEL_AUTH_TYPE: 'api-key' }));
     expect(respCfg.routes).toEqual([]);
-    expect(respCfg.skipped).toEqual(['gateway']);
+    expect(respCfg.skipped).toEqual([{ id: 'gateway', reason: expect.stringMatching(/Responses API/), blocked: true }]);
     expect(() =>
       loadModelRoutes(env({ AIS_GATEWAY_URL: 'https://gw.example.com/app', AIS_GATEWAY_TOKEN: 't', AGENT_MODEL_HEADERS: '{"User-Agent":"spoof/1.0"}' })),
     ).toThrow(/spoofed client header/i);
   });
 
-  it('blocks neutral routes declaring OAuth or retired model IDs', () => {
-    const blocked = JSON.stringify([
-      { id: 'neutral-c', style: 'anthropic', urlEnv: 'AIS_GATEWAY_N_URL', tokenEnv: 'AIS_GATEWAY_N_TOKEN', models: ['claude-sonnet-4-5'] },
-      { id: 'neutral-g', style: 'openai', urlEnv: 'AIS_GATEWAY_N_URL', tokenEnv: 'AIS_GATEWAY_N_TOKEN', models: ['grok-4'] },
-      { id: 'neutral-k', style: 'openai', urlEnv: 'AIS_GATEWAY_N_URL', tokenEnv: 'AIS_GATEWAY_N_TOKEN', models: ['kimi-k2'] },
-      { id: 'neutral-ok', style: 'openai', urlEnv: 'AIS_GATEWAY_N_URL', tokenEnv: 'AIS_GATEWAY_N_TOKEN', models: ['glm-5.3'] },
-    ]);
+  it('loads a route only when it says that it has an API key', () => {
+    // An OAuth pool can have any name, so a name never shows how a route signs in.
+    const one = (extra: object) =>
+      loadModelRoutes(
+        env({
+          AGENT_MODEL_ROUTES: JSON.stringify([{ id: 'cc-pool', style: 'anthropic', urlEnv: 'AIS_GATEWAY_N_URL', tokenEnv: 'AIS_GATEWAY_N_TOKEN', ...extra }]),
+          AGENT_MODEL: 'cc-pool/m',
+          AIS_GATEWAY_N_URL: 'https://gw.example.com/neutral',
+          AIS_GATEWAY_N_TOKEN: 't',
+        }),
+      );
+    for (const [authType, reason] of [
+      [undefined, /^authType is missing/],
+      ['', /^authType is missing/],
+      [null, /^authType is missing/],
+      [true, /^authType is missing/],
+      ['oauth', /^authType "oauth" is blocked/],
+      ['OAuth', /^authType "OAuth" is not known/],
+      ['apikey', /^authType "apikey" is not known/],
+    ] as const) {
+      const cfg = one({ authType });
+      expect(cfg.routes, String(authType)).toEqual([]);
+      expect(cfg.skipped, String(authType)).toEqual([{ id: 'cc-pool', reason: expect.stringMatching(reason), blocked: true }]);
+      expect(modelConfigured(cfg), String(authType)).toBe(false);
+    }
+    const cfg = one({ authType: 'api-key' });
+    expect(cfg.routes).toMatchObject([{ id: 'cc-pool', authType: 'api-key' }]);
+    expect(modelConfigured(cfg)).toBe(true);
+  });
+
+  it('needs the credential type for the single older route too', () => {
+    const base = { AIS_GATEWAY_URL: 'https://gw.example.com/app', AIS_GATEWAY_TOKEN: 't', AGENT_MODEL: 'glm-5.3' };
+    expect(loadModelRoutes(env(base)).skipped).toEqual([{ id: 'gateway', reason: expect.stringMatching(/authType is missing.*AGENT_MODEL_AUTH_TYPE/), blocked: true }]);
+    expect(loadModelRoutes(env({ ...base, AGENT_MODEL_AUTH_TYPE: 'oauth' })).routes).toEqual([]);
+    expect(loadModelRoutes(env({ ...base, AGENT_MODEL_AUTH_TYPE: 'api-key' })).routes).toHaveLength(1);
+  });
+
+  it('loads an API-key route whose models, provider or URL path name a vendor or an API style', () => {
     const cfg = loadModelRoutes(
       env({
-        AGENT_MODEL_ROUTES: blocked,
-        AIS_GATEWAY_N_URL: 'https://gw.example.com/neutral',
-        AIS_GATEWAY_N_TOKEN: 't',
+        AGENT_MODEL_ROUTES: JSON.stringify([
+          { id: 'opencode', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN', models: ['openai/gpt-oss-120b', 'claude-sonnet-5-6'] },
+          { id: 'zai', style: 'anthropic', authType: 'api-key', urlEnv: 'AIS_GATEWAY_B_URL', tokenEnv: 'AIS_GATEWAY_B_TOKEN' },
+          { id: 'paid', provider: 'anthropic', style: 'anthropic', authType: 'api-key', urlEnv: 'AIS_GATEWAY_OPENAI_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN' },
+          { id: 'old', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN', models: ['kimi-k2'] },
+        ]),
+        AGENT_MODEL: 'opencode/openai/gpt-oss-120b',
+        AIS_GATEWAY_A_URL: 'https://gw.example.com/a',
+        AIS_GATEWAY_A_TOKEN: 't',
+        AIS_GATEWAY_B_URL: 'https://gw.example.com/api/anthropic',
+        AIS_GATEWAY_B_TOKEN: 't',
+        AIS_GATEWAY_OPENAI_URL: 'https://gw.example.com/b',
       }),
     );
-    expect(cfg.routes.map(r => r.id)).toEqual(['neutral-ok']);
-    expect(cfg.skipped).toEqual(['neutral-c', 'neutral-g', 'neutral-k']);
+    expect(cfg.routes.map(r => r.id)).toEqual(['opencode', 'zai', 'paid']);
+    // A retired provider stays blocked, also as the name of a model.
+    expect(cfg.skipped).toEqual([{ id: 'old', reason: 'Provider "kimi" is retired and removed', blocked: true }]);
+    expect(modelConfigured(cfg)).toBe(true);
   });
 
   it('rejects spoofed client headers on configured routes', () => {
@@ -184,7 +221,7 @@ describe('model routes config', () => {
       'x-claude-code-session-id',
     ]) {
       const spoofed = JSON.stringify([
-        { id: 'zai', style: 'openai', urlEnv: 'AIS_GATEWAY_ZAI_URL', tokenEnv: 'AIS_GATEWAY_ZAI_TOKEN', headers: { [header]: 'val' } },
+        { id: 'zai', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_ZAI_URL', tokenEnv: 'AIS_GATEWAY_ZAI_TOKEN', headers: { [header]: 'val' } },
       ]);
       expect(() =>
         loadModelRoutes(env({ AGENT_MODEL_ROUTES: spoofed, AIS_GATEWAY_ZAI_URL: 'https://gw.example.com/zai', AIS_GATEWAY_ZAI_TOKEN: 't' })),
@@ -193,14 +230,14 @@ describe('model routes config', () => {
   });
 
   it('refuses variables outside AIS_GATEWAY_*', () => {
-    const bad = (urlEnv: string, tokenEnv: string) => JSON.stringify([{ id: 'x', style: 'openai', urlEnv, tokenEnv }]);
+    const bad = (urlEnv: string, tokenEnv: string) => JSON.stringify([{ id: 'x', style: 'openai', authType: 'api-key', urlEnv, tokenEnv }]);
     expect(() => loadModelRoutes(env({ AGENT_MODEL_ROUTES: bad('OPENAI_BASE_URL', 'AIS_GATEWAY_X_TOKEN') }))).toThrow(/AIS_GATEWAY/);
     expect(() => loadModelRoutes(env({ AGENT_MODEL_ROUTES: bad('AIS_GATEWAY_X_URL', 'OPENAI_API_KEY') }))).toThrow(/AIS_GATEWAY/);
     expect(() => loadModelRoutes(env({ AGENT_MODEL_ROUTES: bad('AIS_GATEWAY_X_TOKEN_FILE', 'AIS_GATEWAY_X_TOKEN') }))).toThrow(/AIS_GATEWAY/);
   });
 
   it('refuses a raw base URL or API key, a bad style and a duplicate id', () => {
-    const one = (extra: object) => JSON.stringify([{ id: 'x', style: 'openai', urlEnv: 'AIS_GATEWAY_X_URL', tokenEnv: 'AIS_GATEWAY_X_TOKEN', ...extra }]);
+    const one = (extra: object) => JSON.stringify([{ id: 'x', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_X_URL', tokenEnv: 'AIS_GATEWAY_X_TOKEN', ...extra }]);
     expect(() => loadModelRoutes(env({ AGENT_MODEL_ROUTES: one({ baseUrl: 'https://example.com' }) }))).toThrow(/not allowed/);
     expect(() => loadModelRoutes(env({ AGENT_MODEL_ROUTES: one({ apiKey: 'k' }) }))).toThrow(/not allowed/);
     expect(() => loadModelRoutes(env({ AGENT_MODEL_ROUTES: one({ style: 'gemini' }) }))).toThrow(/style/);
@@ -210,15 +247,53 @@ describe('model routes config', () => {
 
   it('builds one legacy route from the single-route variables and ignores system prefix', () => {
     const cfg = loadConfig(
-      env({ AIS_GATEWAY_URL: 'https://gw.example.com/app/', AIS_GATEWAY_TOKEN: 't', AGENT_MODEL: 'glm-5.3', AGENT_MODEL_STYLE: 'openai', AGENT_MODEL_HEADERS: '{"x-a":"{session}"}', AGENT_MODEL_SYSTEM_PREFIX: 'P' }),
+      env({ AIS_GATEWAY_URL: 'https://gw.example.com/app/', AIS_GATEWAY_TOKEN: 't', AGENT_MODEL: 'glm-5.3', AGENT_MODEL_STYLE: 'openai', AGENT_MODEL_AUTH_TYPE: 'api-key', AGENT_MODEL_HEADERS: '{"x-a":"{session}"}', AGENT_MODEL_SYSTEM_PREFIX: 'P' }),
     ).models;
-    expect(cfg.routes).toEqual([{ id: 'gateway', style: 'openai', baseUrl: 'https://gw.example.com/app', apiKey: 't', headers: { 'x-a': '{session}' }, maxTokens: 4096, timeoutMs: 120000 }]);
+    expect(cfg.routes).toEqual([{ id: 'gateway', style: 'openai', authType: 'api-key', baseUrl: 'https://gw.example.com/app', apiKey: 't', headers: { 'x-a': '{session}' }, maxTokens: 4096, timeoutMs: 120000 }]);
     expect(cfg.defaultModel).toBe('glm-5.3');
   });
 
   it('is not configured without a route or a default model', () => {
     expect(modelConfigured(loadModelRoutes(env({})))).toBe(false);
     expect(modelConfigured(loadModelRoutes(env({ AIS_GATEWAY_URL: 'https://gw.example.com', AIS_GATEWAY_TOKEN: 't' })))).toBe(false);
+    expect(loadModelRoutes(env({})).skipped).toEqual([{ id: 'gateway', reason: 'AIS_GATEWAY_URL and AIS_GATEWAY_TOKEN are empty', blocked: false }]);
+  });
+
+  // The old flag was true for the first three, and then each run failed. The flag and a run must agree.
+  it.each([
+    ['grok/g', false],
+    ['empty/m', false],
+    ['grok/g,empty/m', false],
+    ['', false],
+    ['zai/m', true],
+    ['grok/g,empty/m,zai/m', true],
+    ['m', true],
+    ['vendor/model-x', true],
+  ])('with AGENT_MODEL "%s" the configured flag is %s, and a run agrees', async (model, usable) => {
+    vi.stubGlobal('fetch', async () => json({ data: [{ id: 'vendor/model-x' }, { id: 'm' }] }));
+    const config = loadModelRoutes(
+      env({
+        AGENT_MODEL: model,
+        AGENT_MODEL_ROUTES: JSON.stringify([
+          { id: 'grok', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_N_URL', tokenEnv: 'AIS_GATEWAY_N_TOKEN' },
+          { id: 'empty', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_E_URL', tokenEnv: 'AIS_GATEWAY_E_TOKEN' },
+          { id: 'zai', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_N_URL', tokenEnv: 'AIS_GATEWAY_N_TOKEN' },
+        ]),
+        AIS_GATEWAY_N_URL: 'https://gw.example.com/n',
+        AIS_GATEWAY_N_TOKEN: 't',
+      }),
+    );
+    const catalogue = new ModelCatalogue(config);
+    expect(modelConfigured(config)).toBe(usable);
+    expect(catalogue.configured).toBe(usable);
+    if (usable) expect((await catalogue.open()).name).toMatch(/^zai\//);
+    else await expect(catalogue.open()).rejects.toThrow();
+  });
+
+  it('is not configured by a bare default that no allowlist holds', () => {
+    const only = (model: string) => ({ routes: [route('zai', { models: ['a'] })], defaultModel: model, skipped: [] });
+    expect(modelConfigured(only('a'))).toBe(true);
+    expect(modelConfigured(only('b'))).toBe(false);
   });
 });
 
@@ -282,6 +357,28 @@ describe('model catalogue', () => {
     vi.stubGlobal('fetch', async () => json({ data: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] }));
     const c = new ModelCatalogue(cfg([route('r', { models: ['b', 'c', 'zz'] })]));
     expect((await c.list()).map(e => e.id)).toEqual(['r/b', 'r/c']);
+  });
+
+  it('lists exactly the models that a call may use', async () => {
+    const served = ['glm-5.4', 'openai/gpt-oss-120b', 'claude-sonnet-5-6', 'kimi-k2', 'moonshotai/kimi-k3'];
+    const usable = ['glm-5.4', 'openai/gpt-oss-120b', 'claude-sonnet-5-6'];
+    vi.stubGlobal('fetch', async () => json({ data: served.map(id => ({ id })) }));
+    const c = new ModelCatalogue(cfg([route('opencode')], 'opencode/glm-5.4'));
+    expect((await c.list()).map(e => e.model)).toEqual(usable);
+    // An id that the rule refuses is unknown, also when the gateway lists it.
+    await expect(c.resolve('opencode/kimi-k2')).rejects.toBeInstanceOf(UnknownModelError);
+    await expect(c.resolve('kimi-k2')).rejects.toBeInstanceOf(UnknownModelError);
+    expect((await c.resolve('opencode/openai/gpt-oss-120b')).model).toBe('openai/gpt-oss-120b');
+    for (const model of served) {
+      const allowed = await new ModelClient(route('opencode'), model).complete({ system: 's', session: 'x', tools: [], messages: [{ role: 'user', text: 'hi' }] }).then(
+        () => true,
+        error => !(error instanceof BlockedRouteError),
+      );
+      expect(allowed, model).toBe(usable.includes(model));
+    }
+    // The list a route states itself follows the same rule, when the gateway cannot list.
+    vi.stubGlobal('fetch', async () => new Response('no', { status: 500 }));
+    expect((await new ModelCatalogue(cfg([route('zai', { models: ['a', 'b'] }), route('cc-pool', { authType: 'oauth', models: ['m'] })])).list()).map(e => e.id)).toEqual(['zai/a', 'zai/b']);
   });
 
   it('resolves the default, qualified ids, bare ids and rejects unknown ids', async () => {
@@ -385,11 +482,15 @@ describe('model client', () => {
       route('zai', { headers: { 'anthropic-beta': 'oauth-2025-04-20' } }),
       route('zai', { headers: { 'x-app': 'cli' } }),
       route('zai', { headers: { originator: 'codex_cli_rs' } }),
+      // Neutral names: only the credential type shows that these must not be called.
+      route('cc-pool', { authType: 'oauth' }),
+      route('cc-pool', { authType: undefined }),
+      route('cc-pool', { authType: 'token' as ModelRoute['authType'] }),
     ];
     for (const r of blockedRoutes) {
       await expect(new ModelClient(r, 'm').complete(req)).rejects.toThrow(BlockedRouteError);
     }
-    await expect(new ModelClient(route('neutral', { baseUrl: 'https://gw.example.com/neutral' }), 'claude-sonnet-4-5').complete(req)).rejects.toThrow(BlockedRouteError);
+    await expect(new ModelClient(route('neutral'), 'kimi-k2').complete(req)).rejects.toThrow(BlockedRouteError);
     const c = new ModelCatalogue({ routes: [route('claude', { style: 'anthropic', models: ['m'] })], defaultModel: 'claude/m', skipped: [] });
     expect(await c.list()).toEqual([]);
     expect(await c.list({ waitMs: 20 })).toEqual([]);
@@ -570,6 +671,29 @@ describe('model client', () => {
     });
   });
 
+  describe('retry waits', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it.each([
+      ['an error status', () => new Response('busy', { status: 503 }), 2000 + 4000, 'answered 503'],
+      ['a Retry-After header', () => new Response('busy', { status: 503, headers: { 'retry-after': '5' } }), 5000 + 5000, 'answered 503'],
+      ['a network error', () => Promise.reject(new TypeError('fetch failed')), 1500 + 3000, 'fetch failed'],
+    ])('waits between the three tries and not after the last one: %s', async (_name, answer, waits, message) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const calls = vi.fn(answer);
+      vi.stubGlobal('fetch', calls);
+      let failure: Error | undefined;
+      void new ModelClient(route('a1'), 'm').complete(req).catch(error => (failure = error));
+      await vi.advanceTimersByTimeAsync(waits - 1);
+      expect(calls).toHaveBeenCalledTimes(2);
+      expect(failure).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(calls).toHaveBeenCalledTimes(3);
+      expect(String(failure)).toContain(message);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
   describe('abort', () => {
     it('stops a retry wait when the signal aborts, at once', async () => {
       capture(() => new Response('busy', { status: 503 }));
@@ -597,11 +721,11 @@ describe('identities of a provider', () => {
 
   it('reads provider, identity, context window and pricing from a route, and refuses bad values', () => {
     const file = JSON.stringify([
-      { id: 'ali-a', style: 'anthropic', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN', provider: 'ali', identity: 'Account A', contextWindow: 200000, pricing: { input: 3, output: 15 } },
+      { id: 'ali-a', style: 'anthropic', authType: 'api-key', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN', provider: 'ali', identity: 'Account A', contextWindow: 200000, pricing: { input: 3, output: 15 } },
     ]);
     const base = { AGENT_MODEL_ROUTES: file, AGENT_MODEL: 'ali-a/m', AIS_GATEWAY_A_URL: 'https://gw.example.com/a', AIS_GATEWAY_A_TOKEN: 't' };
     expect(loadModelRoutes(env(base)).routes[0]).toMatchObject({ provider: 'ali', identity: 'Account A', contextWindow: 200000, pricing: { input: 3, output: 15 } });
-    const bad = JSON.stringify([{ id: 'x', style: 'openai', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN', provider: 'not valid!' }]);
+    const bad = JSON.stringify([{ id: 'x', style: 'openai', authType: 'api-key', urlEnv: 'AIS_GATEWAY_A_URL', tokenEnv: 'AIS_GATEWAY_A_TOKEN', provider: 'not valid!' }]);
     expect(() => loadModelRoutes(env({ ...base, AGENT_MODEL_ROUTES: bad, AGENT_MODEL: 'x/m' }))).toThrow(/provider must be a short text/);
   });
 

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from '../src/config.js';
-import { PANELS } from '../src/widgets.js';
+import { buildPanel, PANELS, type PanelDeps } from '../src/widgets.js';
 import { iconPath, mergeSources, parseIconPath, sortThreads, workBody, type ThreadRec } from '../src/work/model.js';
-import { normalizeState, parseGatewayWorkloads, parseThreads, WorkSource } from '../src/work/source.js';
+import { ICON_CACHE_BYTES, normalizeState, parseGatewayWorkloads, parseThreads, WorkSource } from '../src/work/source.js';
 
 const thread = (id: string, state: ThreadRec['state'], since: string, node = 'n1', reason = '', extra: Partial<ThreadRec> = {}): ThreadRec => ({
   id,
@@ -16,6 +16,9 @@ const thread = (id: string, state: ThreadRec['state'], since: string, node = 'n1
   parentThreadId: '',
   ...extra,
 });
+
+/** The answer of the node `n1` with one running thread for each project. */
+const projectList = (...projects: string[]) => ({ node: 'n1', threads: projects.map(p => ({ id: `t-${p}`, state: 'running', projectId: p })) });
 
 describe('work in flight: model', () => {
   it('sorts failed first, then waiting longest, then running longest, and drops idle', () => {
@@ -112,7 +115,7 @@ describe('work in flight: project, parent and icon', () => {
     const png = Buffer.from([137, 80, 78, 71]);
     const src = new WorkSource({
       config: { threadsUrls: ['http://t3-n1.example.svc:9479/threads'], cacheSeconds: 300 },
-      serviceGet: async () => ({ node: 'n1', threads: [] }),
+      serviceGet: async () => projectList('p-1', 'bad'),
       serviceGetBytes: async url => {
         asked.push(url);
         return url.includes('/bad/') ? { type: 'text/html', body: Buffer.from('x') } : { type: 'image/png', body: png };
@@ -131,7 +134,7 @@ describe('work in flight: project, parent and icon', () => {
   it('gives no icon when the node has none or fails', async () => {
     const src = new WorkSource({
       config: { threadsUrls: ['http://t3-n1.example.svc:9479/threads'], cacheSeconds: 300 },
-      serviceGet: async () => ({ node: 'n1', threads: [] }),
+      serviceGet: async () => projectList('p', 'html'),
       serviceGetBytes: async url => {
         if (url.includes('/html/')) return { type: 'text/html', body: Buffer.from('x') };
         throw new Error('404');
@@ -139,6 +142,187 @@ describe('work in flight: project, parent and icon', () => {
     });
     expect(await src.icon('icons/work/n1/p.svg')).toBeNull();
     expect(await src.icon('icons/work/n1/html.svg')).toBeNull();
+  });
+});
+
+describe('work in flight: age of the data', () => {
+  const START = Date.parse('2026-12-20T08:00:00Z');
+  /** A source on a clock that the test sets. Each read gives one thread, named after the number of the read. */
+  const setup = () => {
+    const state = { now: START, reads: 0, hold: undefined as Promise<void> | undefined };
+    const source = new WorkSource({
+      config: { threadsUrls: ['http://t3-n1.example.svc/threads'], cacheSeconds: 15 },
+      now: () => state.now,
+      serviceGet: async () => {
+        const n = ++state.reads;
+        await state.hold;
+        return { node: 'n1', threads: [{ id: `read-${n}`, state: 'running' }] };
+      },
+    });
+    const at = (seconds: number) => {
+      state.now = START + seconds * 1000;
+    };
+    const panel = async () => {
+      const m = (await buildPanel('work-in-flight', { work: source, now: new Date(state.now) } as PanelDeps))!;
+      return { rows: m.rows.map(r => r.label), generatedAt: m.generatedAt };
+    };
+    return { state, source, at, panel };
+  };
+
+  it('gives the time of the read, not the time of the request', async () => {
+    const { state, at, panel } = setup();
+    expect(await panel()).toEqual({ rows: ['read-1'], generatedAt: '2026-12-20T08:00:00.000Z' });
+    at(14);
+    expect(await panel()).toEqual({ rows: ['read-1'], generatedAt: '2026-12-20T08:00:00.000Z' });
+    expect(state.reads).toBe(1);
+    // Past the cache time: the older data goes out at once with its own time, and the read goes on behind it.
+    at(20);
+    expect(await panel()).toEqual({ rows: ['read-1'], generatedAt: '2026-12-20T08:00:00.000Z' });
+    expect(state.reads).toBe(2);
+    await new Promise(r => setTimeout(r, 0));
+    expect(await panel()).toEqual({ rows: ['read-2'], generatedAt: '2026-12-20T08:00:20.000Z' });
+  });
+
+  it('never shows data from before a quiet time', async () => {
+    const { at, panel } = setup();
+    await panel();
+    at(59);
+    expect((await panel()).rows).toEqual(['read-1']);
+    await new Promise(r => setTimeout(r, 0));
+    at(59 + 60);
+    expect(await panel()).toEqual({ rows: ['read-3'], generatedAt: '2026-12-20T08:01:59.000Z' });
+    at(8 * 3600);
+    expect(await panel()).toEqual({ rows: ['read-4'], generatedAt: '2026-12-20T16:00:00.000Z' });
+  });
+
+  it('says that there is no data when the read after a quiet time takes too long', async () => {
+    const { state, source, at } = setup();
+    await source.get();
+    at(3600);
+    let release!: () => void;
+    state.hold = new Promise(r => (release = r));
+    const slow = await source.get(5);
+    expect(slow).toEqual({ sources: [null] });
+    expect(workBody(slow).summary).toBe('No data');
+    release();
+    await new Promise(r => setTimeout(r, 0));
+    expect((await source.get()).sources[0]![0]!.id).toBe('read-2');
+    expect(state.reads).toBe(2);
+  });
+
+  it('uses the time of the request when no source is set', async () => {
+    const source = new WorkSource({ config: { threadsUrls: [], cacheSeconds: 15 }, serviceGet: async () => ({}) });
+    for (const work of [source, undefined]) {
+      expect((await buildPanel('work-in-flight', { work, now: new Date(START) } as PanelDeps))!.generatedAt).toBe('2026-12-20T08:00:00.000Z');
+    }
+  });
+});
+
+describe('work in flight: icon cache', () => {
+  /** A source on a clock that the test sets. It counts the reads of the lists and of the icons. */
+  const setup = (projects: string[], options: { bytes?: number; gateway?: unknown } = {}) => {
+    const state = { now: 0, projects, lists: 0, icons: [] as string[], down: false };
+    const source = new WorkSource({
+      config: { threadsUrls: ['http://t3-n1.example.svc:9479/threads'], gatewayUrls: options.gateway ? ['http://gw.example.svc/api/processes'] : [], cacheSeconds: 15 },
+      now: () => state.now,
+      serviceGet: async url => {
+        if (url.includes('//gw.')) return options.gateway;
+        state.lists++;
+        if (state.down) throw new Error('down');
+        return projectList(...state.projects);
+      },
+      serviceGetBytes: async url => {
+        const id = url.split('/').at(-2)!;
+        state.icons.push(id);
+        if (id.startsWith('none')) throw new Error('404');
+        return { type: 'image/svg+xml', body: Buffer.alloc(options.bytes ?? 10, 1) };
+      },
+    });
+    return { state, source, icon: (id: string) => source.icon(`icons/work/n1/${id}.svg`) };
+  };
+
+  it('neither reads nor keeps an icon of a project that no list names', async () => {
+    const { state, source, icon } = setup(['p']);
+    for (let i = 0; i < 200; i++) expect(await icon(`made-up-${i}`)).toBeNull();
+    await Promise.all(Array.from({ length: 200 }, (_, i) => icon(`other-${i}`)));
+    expect(state.icons).toEqual([]);
+    expect(state.lists).toBe(1);
+    expect(source.iconCacheStats()).toEqual({ entries: 0, bytes: 0 });
+    // A node name that no list gave is not a project either.
+    expect(await source.icon('icons/work/n2/p.svg')).toBeNull();
+    expect(await icon('p')).not.toBeNull();
+  });
+
+  it('finds a project that started after the last read, with one read for each cache time', async () => {
+    const { state, icon } = setup(['old']);
+    expect(await icon('new')).toBeNull();
+    state.projects = ['old', 'new'];
+    state.now = 14_000;
+    expect(await icon('new')).toBeNull();
+    expect(state.lists).toBe(1);
+    state.now = 15_000;
+    expect(await icon('new')).not.toBeNull();
+    expect(state.lists).toBe(2);
+  });
+
+  it('keeps the projects of a source while that source fails', async () => {
+    const { state, icon } = setup(['p']);
+    expect(await icon('p')).not.toBeNull();
+    state.down = true;
+    state.now = 60_000;
+    expect(await icon('unknown')).toBeNull(); // reads the lists again, and the source is down
+    expect(state.lists).toBe(2);
+    expect(await icon('p')).not.toBeNull();
+    expect(state.icons).toEqual(['p', 'p']);
+  });
+
+  it('takes the project of a gateway row on a known node', async () => {
+    const { source } = setup([], { gateway: { sessions: [{ id: 's', node: 'n1', projectId: 'gw-project', state: 'running' }, { id: 't', node: 'n9', projectId: 'x', state: 'running' }] } });
+    expect(await source.icon('icons/work/n1/gw-project.svg')).not.toBeNull();
+    // No URL is configured for this node.
+    expect(await source.icon('icons/work/n9/x.svg')).toBeNull();
+  });
+
+  it('drops the icon that nobody asked for the longest when the limit is reached', async () => {
+    const size = ICON_CACHE_BYTES / 4;
+    const { state, source, icon } = setup(['a', 'b', 'c', 'd'], { bytes: size });
+    for (const id of ['a', 'b', 'c']) await icon(id);
+    await icon('a'); // from the cache, so `b` is now the oldest
+    expect(state.icons).toEqual(['a', 'b', 'c']);
+    await icon('d');
+    expect(source.iconCacheStats().entries).toBe(3);
+    expect(source.iconCacheStats().bytes).toBeLessThanOrEqual(ICON_CACHE_BYTES);
+    for (const id of ['a', 'c', 'd']) await icon(id);
+    expect(state.icons).toEqual(['a', 'b', 'c', 'd']);
+    expect((await icon('b'))!.body).toHaveLength(size);
+    expect(state.icons).toEqual(['a', 'b', 'c', 'd', 'b']);
+  });
+
+  it('serves an icon that is larger than the limit and does not keep it', async () => {
+    const { source, icon } = setup(['big'], { bytes: ICON_CACHE_BYTES });
+    expect((await icon('big'))!.body).toHaveLength(ICON_CACHE_BYTES);
+    expect(source.iconCacheStats()).toEqual({ entries: 0, bytes: 0 });
+  });
+
+  it('keeps an empty answer for the cache time, then drops it', async () => {
+    const { state, source, icon } = setup(['none', 'p']);
+    expect(await icon('none')).toBeNull();
+    state.now = 14_999;
+    expect(await icon('none')).toBeNull();
+    expect(state.icons).toEqual(['none']);
+    state.now = 15_000;
+    await icon('p');
+    expect(source.iconCacheStats().entries).toBe(1); // only `p`
+    expect(await icon('none')).toBeNull();
+    expect(state.icons).toEqual(['none', 'p', 'none']);
+  });
+
+  it('shares one read between requests for the same icon at the same time', async () => {
+    const { state, icon } = setup(['p']);
+    const answers = await Promise.all(Array.from({ length: 20 }, () => icon('p')));
+    expect(answers.every(a => a?.body.length === 10)).toBe(true);
+    expect(state.icons).toEqual(['p']);
+    expect(state.lists).toBe(1);
   });
 });
 

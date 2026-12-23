@@ -1,4 +1,5 @@
 import type { KubeObject } from '../kube.js';
+import { maskText } from '../mask.js';
 
 export interface Row {
   kind: string;
@@ -79,7 +80,7 @@ export function summarize(obj: KubeObject, now = Date.now()): Row {
       return {
         ...base,
         status: (obj as any).type ?? '',
-        detail: `${(obj as any).reason ?? ''}: ${String((obj as any).message ?? '').slice(0, 200)}`,
+        detail: `${(obj as any).reason ?? ''}: ${maskText(String((obj as any).message ?? '')).slice(0, 200)}`,
         age: age((obj as any).lastTimestamp ?? (obj as any).eventTime ?? meta.creationTimestamp, now),
       };
     default: {
@@ -87,12 +88,15 @@ export function summarize(obj: KubeObject, now = Date.now()): Row {
       const ready = cs.find(c => c.type === 'Ready' || c.type === 'Available' || c.type === 'Healthy');
       const failing = cs.filter(c => c.status === 'False' && (c.type === 'Ready' || c.type === 'Available'));
       const status = ready ? (ready.status === 'True' ? ready.type : `Not${ready.type}`) : (s.phase ?? s.state ?? '');
-      return { ...base, status: String(status), detail: failing.map(c => `${c.type}: ${c.reason ?? ''} ${c.message ?? ''}`.trim()).join('; ').slice(0, 240) };
+      return { ...base, status: String(status), detail: maskText(failing.map(c => `${c.type}: ${c.reason ?? ''} ${c.message ?? ''}`.trim()).join('; ')).slice(0, 240) };
     }
   }
 }
 
-/** Serialises a value and cuts it to `limit` characters, keeping valid JSON by replacing it with a note. */
+/**
+ * Serialises a value and cuts it to `limit` characters, keeping valid JSON by replacing it with a note.
+ * Give it a masked value: the preview is a text, so the names of its fields no longer guard the values.
+ */
 export function capJson<T>(value: T, limit = 60_000): T | { truncated: true; note: string; preview: string } {
   const text = JSON.stringify(value);
   if (text.length <= limit) return value;

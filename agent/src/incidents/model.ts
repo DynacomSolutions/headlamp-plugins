@@ -73,7 +73,7 @@ export function investigationSummary(d: Rec): InvestigationSummary {
     status,
     attempt: none ? 0 : (d.previousAttempts?.length ?? 0) + 1,
     model: none ? null : d.model || null,
-    startedAt: none ? null : (d.rerunAt ?? d.createdAt),
+    startedAt: none ? null : (d.rerunAt ?? d.autoStartedAt ?? d.createdAt),
     finishedAt: d.finishedAt ?? null,
     error: d.error ?? null,
     automatic: !none && d.source === 'webhook' && !d.rerunAt && !d.incident?.manualRun,

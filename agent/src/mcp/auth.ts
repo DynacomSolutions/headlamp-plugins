@@ -1,5 +1,5 @@
 import type { IncomingMessage } from 'node:http';
-import { lookupBearer, tokensFromFile, type TokenEntry } from '../auth/scopes.js';
+import { lookupBearer, SCOPES as TOKEN_SCOPES, tokensFromFile, type TokenEntry } from '../auth/scopes.js';
 import { SCOPES, type Scope } from '../incidents/model.js';
 
 export interface Principal {
@@ -13,12 +13,15 @@ export interface Principal {
 
 export type AuthFailure = 'missing' | 'invalid' | 'bad_scopes';
 
+/** Every scope name that a token entry may hold, also the ones that only another endpoint of the agent uses. */
+const ALL_SCOPES: ReadonlySet<string> = new Set(Object.values(TOKEN_SCOPES));
+
 export const ANONYMOUS: Principal = { client: 'anonymous', scopes: new Set<Scope>(['registry:read']), anonymous: true, digest: '' };
 
 /**
  * Bearer tokens from the shared token file (`AGENT_API_TOKENS_FILE`, see auth/scopes.ts and contract section 4.3).
  * The file is read again when it changes. A scope name that this contract does not know is ignored: it grants nothing,
- * and it is counted once for each client (contract section 4.3).
+ * and it is counted once for each client (contract section 4.3), unless another endpoint of the agent uses it.
  */
 export class TokenStore {
   private readonly read: () => TokenEntry[];
@@ -40,7 +43,7 @@ export class TokenStore {
 
   private principal(entry: TokenEntry): Principal {
     const known = [...entry.scopes].filter(s => SCOPES.includes(s as Scope)) as Scope[];
-    if (known.length !== entry.scopes.size && !this.reported.has(entry.name)) {
+    if ([...entry.scopes].some(s => !ALL_SCOPES.has(s)) && !this.reported.has(entry.name)) {
       this.reported.add(entry.name);
       this.onBadScopes();
     }

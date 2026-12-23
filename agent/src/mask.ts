@@ -2,22 +2,81 @@
  * Masks secrets in everything the server returns: tool results, A2UI payloads,
  * diagnosis reports and log lines. Patterns lean towards masking, because a
  * masked word the model needed costs less than a leaked credential.
+ *
+ * Mask before you cut a text. A cut can remove the part that a pattern needs to see a secret.
  */
 
 export const MASK = '[masked]';
 
 /** Names of fields, env vars and keys whose values are secret whatever they look like. */
 const SECRET_NAME =
-  /(passw(or)?d|passwd|pwd|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|client[_-]?secret|credential|authorization|^auth$|basic[_-]?auth|auth[_-]?token|cookie|session[_-]?id|signing[_-]?key|dsn|webhook[_-]?url|connection[_-]?string)/i;
+  /(passw(or)?d|passwd|pwd|passphrase|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|encryption[_-]?key|client[_-]?secret|credential|authorization|^auth$|basic[_-]?auth|auth[_-]?token|cookie|session[_-]?id|signing[_-]?key|dsn|webhook[_-]?url|connection[_-]?string)/i;
+
+/** `pass` as the last word of a name: `pass`, `DB_PASS`, `redis.pass`. Not `bypass`. */
+const PASS_NAME = /(^|[^a-z0-9])pass\d*$/i;
+/** The same in camel case: `smtpPass`. */
+const PASS_CAMEL = /[a-z0-9]Pass\d*$/;
 
 /** Names that contain a secret word but describe a reference, not a value. */
 const SAFE_NAME = /(secretname|secretref|secretkeyref|tokenpath|token_path|tokenfile|token_file|secretkey$|keyref|^tokenreviews?$|auth.*(mode|method|type|enabled)|serviceaccount)/i;
 
+function secretName(name: string): boolean {
+  return (SECRET_NAME.test(name) || PASS_NAME.test(name) || PASS_CAMEL.test(name)) && !SAFE_NAME.test(name);
+}
+
+/** The secret words in a `key=value` pair and in a command line flag. */
+const WORD = 'passw(?:or)?d|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|encryption[_-]?key|credential';
+const SEPARATOR = String.raw`(\s{0,64}[=:]\s{0,64})`;
+/** A value that is masked whole stays as it is, so a second pass changes nothing. */
+const NOT_MASKED = String.raw`(?!\[masked\]|"\[masked\]"|'\[masked\]')`;
+/** A quoted value, or one word. A quote with no end (a line that was cut) counts as part of the word. */
+const VALUE = String.raw`${NOT_MASKED}(?:"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|["']?[^\s,;&"'}\]]+)`;
+/** A flag whose next word is a secret. `--password-file` names a path, so it does not match. */
+const FLAG = String.raw`--?[\w-]{0,64}?(?:${WORD}|(?<![a-z])pass|requirepass)`;
+const SECRET_FLAG = new RegExp(`^${FLAG}$`, 'i');
+
+/**
+ * JSON Web Tokens (Kubernetes service account tokens are JWTs). A word that only starts like one matches too, without the
+ * group. So a long word is read once, and not again from each place in it that looks like a start.
+ */
+const JWT = /\beyJ[\w-]{8,}(\.eyJ[\w-]{8,}\.[\w-]{6,})?/g;
+
+/** `"key": "value"` in JSON text, and `'key': 'value'` in the text form of a Python dict. A value that was cut has no end quote. */
+const PAIR = /(["'])([^"'\\\n]{1,128})\1(\s{0,64}:\s{0,64})(["'])((?:(?!\4)[^\\\n]|\\.)*\\?)(\4|$|(?=\n))/g;
+/** The same pair inside a JSON string, where each quote has backslashes in front of it. */
+const ESCAPED_PAIR = /(?<!\\)(\\{1,15})"([^"\\\n]{1,128})\1"(\s{0,64}:\s{0,64})\1"((?:(?!(?<!\\)\1")[^\n])*)(\1"|$|(?=\n))/g;
+/** `"name": "DB_PASSWORD", "value": "x"`: an env var in JSON text, for example in an annotation that holds a manifest. */
+const ENV_PAIR =
+  /((?<!\\)(\\{0,15})"name\2"\s{0,64}:\s{0,64}\2"([^"\\\n]{1,128})\2"\s{0,64},\s{0,64}\2"value\2"\s{0,64}:\s{0,64}\2")((?:(?!(?<!\\)\2")[^\n])*)(?:\2"|$|(?=\n))/g;
+
+/**
+ * Masks the pairs of JSON text by the name of the key, with the rule for the fields of an object. An empty value stays
+ * empty. The value of any other key can hold JSON text itself, so it is searched too. Each level of that has quotes
+ * with a different number of backslashes, which limits the depth.
+ */
+function maskPairs(text: string): string {
+  return text
+    .replace(PAIR, (match: string, quote: string, key: string, colon: string, open: string, value: string, close: string) => {
+      if (!value) return match;
+      const head = `${quote}${key}${quote}${colon}${open}`;
+      return secretName(key) ? `${head}${MASK}${open}` : `${head}${maskPairs(value)}${close}`;
+    })
+    .replace(ESCAPED_PAIR, (match: string, slashes: string, key: string, colon: string, value: string, close: string) => {
+      if (!value) return match;
+      const head = `${slashes}"${key}${slashes}"${colon}${slashes}"`;
+      return secretName(key) ? `${head}${MASK}${slashes}"` : `${head}${maskPairs(value)}${close}`;
+    })
+    .replace(ENV_PAIR, (match: string, head: string, slashes: string, name: string, value: string) => (value && secretName(name) ? `${head}${MASK}${slashes}"` : match));
+}
+
+/**
+ * The time of each pattern grows with the length of the text, not with its square: a part that can run over a long
+ * unbroken string has an upper bound, or the match consumes what it read. A key pattern starts at the secret word, so
+ * nothing scans the text in front of it.
+ */
 const PATTERNS: Array<[RegExp, string]> = [
   // PEM private keys and certificates' private parts, whole blocks.
   [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/g, MASK],
-  // JSON Web Tokens (Kubernetes service account tokens are JWTs).
-  [/\beyJ[\w-]{8,}\.eyJ[\w-]{8,}\.[\w-]{6,}/g, MASK],
   // Tokens with a recognisable prefix.
   [/\b(sk|pk|rk)-(ant-|proj-|live_|test_)?[A-Za-z0-9_-]{16,}/g, MASK],
   [/\b(ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{20,}/g, MASK],
@@ -32,31 +91,37 @@ const PATTERNS: Array<[RegExp, string]> = [
   // Authorization headers and bearer tokens.
   [/\b(authorization|proxy-authorization|x-api-key|api-key)(\s*[:=]\s*)("?)(bearer |basic |token )?[^\s,;"]+/gi, `$1$2$3${MASK}`],
   [/\bbearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, `Bearer ${MASK}`],
-  // user:password@ in URLs.
-  [/\b([a-z][a-z0-9+.-]*:\/\/[^\s:/@]+):[^\s@/]+@/gi, `$1:${MASK}@`],
+  // user:password@ and :password@ in URLs, up to the last @ before the path.
+  [/\b([a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]{0,256}):[^\s/"'<>]{1,1024}@/gi, `$1:${MASK}@`],
+  // The same with a slash in the password. `host:8080/path@x` is a port and a path, not a password.
+  [/\b([a-z][a-z0-9+.-]{0,31}:\/\/[^\s:/@]{0,256}):(?!\d{1,5}[/?#])[^\s@"'<>]{1,512}@/gi, `$1:${MASK}@`],
   // Query parameters that carry credentials.
   [/([?&](?:access_token|token|key|api_key|apikey|sig|signature|password|secret|code)=)[^&\s"']+/gi, `$1${MASK}`],
-  // key=value and key: value where the key says it is secret.
-  [
-    /\b([\w.-]*(?:passw(?:or)?d|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|credential)[\w.-]*)(\s*[=:]\s*)("[^"]*"|'[^']*'|[^\s,;&"'}\]]+)/gi,
-    `$1$2${MASK}`,
-  ],
+];
+
+/** These run after the pairs of JSON text, so that a quoted key gets the exact rule for names first. */
+const KEY_PATTERNS: Array<[RegExp, string]> = [
+  // --password value, and the same as two items of a list: ["--password", "value"].
+  [new RegExp(String.raw`(?<![\w-])(${FLAG}[^\S\n]{1,64})(?!-|[=:]\s)${NOT_MASKED}(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|\\{1,15}"[^"\n]*"|["']?[^\s"'\\]+)`, 'gi'), `$1${MASK}`],
+  [new RegExp(String.raw`(?<![\w-])(${FLAG}\\{0,15}["']\s{0,64},\s{0,64}\\{0,15}["'])(?!-)${NOT_MASKED}[^"'\\\n]+`, 'gi'), `$1${MASK}`],
+  // key=value and key: value where the key says it is secret, DB_PASS=value and smtpPass: value.
+  [new RegExp(String.raw`((?:${WORD})[\w.-]{0,128}|(?<![a-z0-9])pass\d{0,4})${SEPARATOR}${VALUE}`, 'gi'), `$1$2${MASK}`],
+  [new RegExp(String.raw`((?<=[a-z0-9])Pass\d{0,4})${SEPARATOR}${VALUE}`, 'g'), `$1$2${MASK}`],
 ];
 
 export function maskText(text: string): string {
-  let out = text;
+  let out = text.replace(JWT, (word: string, rest?: string) => (rest ? MASK : word));
   for (const [pattern, replacement] of PATTERNS) out = out.replace(pattern, replacement);
+  out = maskPairs(out);
+  for (const [pattern, replacement] of KEY_PATTERNS) out = out.replace(pattern, replacement);
   return out;
-}
-
-function secretName(name: string): boolean {
-  return SECRET_NAME.test(name) && !SAFE_NAME.test(name);
 }
 
 /**
  * Returns a deep copy of `value` with every string masked. Object fields whose
- * name says they are secret are masked whole, and Kubernetes `env` entries
- * (`{name, value}`) are masked by the variable's name.
+ * name says they are secret are masked whole, Kubernetes `env` entries
+ * (`{name, value}`) are masked by the variable's name, and the item after a
+ * secret flag in a list (`["--password", "x"]` in `args`) is masked whole.
  */
 export function mask<T>(value: T): T {
   return walk(value, undefined) as T;
@@ -67,7 +132,13 @@ function walk(value: unknown, key: string | undefined): unknown {
     if (key && secretName(key) && value.length > 0) return MASK;
     return maskText(value);
   }
-  if (Array.isArray(value)) return value.map(item => walk(item, undefined));
+  if (Array.isArray(value)) {
+    return value.map((item, i) => {
+      const before: unknown = value[i - 1];
+      const secret = typeof item === 'string' && item !== '' && !item.startsWith('-') && typeof before === 'string' && SECRET_FLAG.test(before);
+      return secret ? MASK : walk(item, undefined);
+    });
+  }
   if (value && typeof value === 'object') {
     const obj = value as Record<string, unknown>;
     // Kubernetes env var, header or generic name/value pair.

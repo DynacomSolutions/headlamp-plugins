@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ChatError, ChatService, RESTART_NOTE, systemPrompt, trimHistory } from '../src/agent/chat.js';
+import { ChatError, ChatService, RESTART_NOTE, systemPrompt, trimHistory, type ChatDeps } from '../src/agent/chat.js';
 import { ModelCatalogue } from '../src/agent/catalogue.js';
 import type { ToolHost } from '../src/agent/engine.js';
 import type { Message } from '../src/agent/model.js';
@@ -17,7 +17,7 @@ const FAKE_TOKEN = ['abc', '123'].join('');
 const GW = 'http://gw.invalid/gateway';
 
 const models = (): ModelRoutesConfig => ({
-  routes: [{ id: 'gateway', style: 'openai', baseUrl: GW, apiKey: 'k', headers: {}, models: ['m1', 'm2'], maxTokens: 100, timeoutMs: 1000 }],
+  routes: [{ id: 'gateway', style: 'openai', authType: 'api-key', baseUrl: GW, apiKey: 'k', headers: {}, models: ['m1', 'm2'], maxTokens: 100, timeoutMs: 1000 }],
   defaultModel: 'gateway/m1',
   skipped: [],
 });
@@ -74,13 +74,22 @@ const until = async (fn: () => boolean) => {
 };
 
 let dir: string;
+const services: ChatService[] = [];
+/** Makes a chat service that is drained before `dir` goes. */
+const open = (deps: ChatDeps): ChatService => {
+  const chats = new ChatService(deps);
+  services.push(chats);
+  return chats;
+};
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'agent-chats-'));
   script.queue = [];
   script.requests = [];
   stubGateway();
 });
-afterEach(() => {
+afterEach(async () => {
+  // A chat shows the end of its turn before that is in the file. The drain waits for the file.
+  for (const chats of services.splice(0)) await chats.drain();
   vi.unstubAllGlobals();
   rmSync(dir, { recursive: true, force: true });
 });
@@ -88,7 +97,7 @@ afterEach(() => {
 function service(calls: string[] = [], overrides: { maxTurns?: number; diagnoses?: DiagnosisStore; timeoutMs?: number; maxModelCalls?: number } = {}) {
   const store = new ChatStore(dir);
   const diagnoses = overrides.diagnoses ?? new MemoryDiagnosisStore();
-  const chats = new ChatService({ store, diagnoses, tools: host(calls), catalogue: new ModelCatalogue(models()), maxTurns: overrides.maxTurns ?? 3, ...(overrides.timeoutMs ? { timeoutMs: overrides.timeoutMs } : {}), ...(overrides.maxModelCalls ? { maxModelCalls: overrides.maxModelCalls } : {}) });
+  const chats = open({ store, diagnoses, tools: host(calls), catalogue: new ModelCatalogue(models()), maxTurns: overrides.maxTurns ?? 3, ...(overrides.timeoutMs ? { timeoutMs: overrides.timeoutMs } : {}), ...(overrides.maxModelCalls ? { maxModelCalls: overrides.maxModelCalls } : {}) });
   return { store, chats, diagnoses };
 }
 
@@ -102,7 +111,7 @@ describe('chat service', () => {
     expect(chats.list(50).map(c => c.id)).toEqual([second.id, id]);
     expect(await chats.patch(id, { title: 'Disk alarm', model: 'gateway/m2' })).toMatchObject({ id, title: 'Disk alarm', model: 'gateway/m2', running: false });
     await expect(chats.patch(id, { model: 'bad/x' })).rejects.toMatchObject({ status: 400 });
-    chats.delete(id);
+    await chats.delete(id);
     expect(() => chats.get(id)).toThrow(ChatError);
     expect(existsSync(join(dir, 'chats', `${id}.json`))).toBe(false);
     await expect(chats.create({ diagnosisId: 'missing' })).rejects.toMatchObject({ status: 404 });
@@ -186,13 +195,13 @@ describe('chat service', () => {
     const { id } = await chats.create({});
     await chats.send(id, 'hello');
     await until(() => script.requests.length === 2);
-    chats.cancel(id);
+    await chats.cancel(id);
     const c = chats.get(id) as any;
     expect(c.running).toBe(false);
     expect(c.messages[1]).toMatchObject({ status: 'cancelled', thinking: 'Looking.' });
     await new Promise(r => setTimeout(r, 20));
     expect((chats.get(id) as any).messages[1].status).toBe('cancelled');
-    chats.cancel(id);
+    await chats.cancel(id);
     await expect(chats.send(id, 'next')).resolves.toBeTruthy();
   });
 
@@ -225,7 +234,7 @@ describe('chat service', () => {
       },
     };
     const store = new ChatStore(dir);
-    const chats = new ChatService({ store, diagnoses: new MemoryDiagnosisStore(), tools: slow, catalogue: new ModelCatalogue(models()), maxTurns: 3 });
+    const chats = open({ store, diagnoses: new MemoryDiagnosisStore(), tools: slow, catalogue: new ModelCatalogue(models()), maxTurns: 3 });
     script.queue.push({ calls: [{ name: 'get_resource', args: { reason: 'wait' } }] }, { text: 'Done.' });
     const { id } = await chats.create({});
     await chats.send(id, 'go');
@@ -252,7 +261,7 @@ describe('chat service', () => {
     const { id } = await chats.create({});
     await chats.send(id, 'hello');
     await until(() => script.requests.length === 1);
-    chats.cancel(id);
+    await chats.cancel(id);
     await until(() => aborted);
     expect((chats.get(id) as any).messages[1].status).toBe('cancelled');
   });
@@ -293,7 +302,7 @@ describe('chat service', () => {
   it('closes the tool calls that had no result when the limit hits during a tool call', async () => {
     const slowHost: ToolHost = { ...host(), call: async () => { await new Promise(r => setTimeout(r, 2000)); return { ok: true, summary: 'late', data: {} }; } };
     const store = new ChatStore(dir);
-    const chats = new ChatService({ store, diagnoses: new MemoryDiagnosisStore(), tools: slowHost, catalogue: new ModelCatalogue(models()), maxTurns: 3, timeoutMs: 200 });
+    const chats = open({ store, diagnoses: new MemoryDiagnosisStore(), tools: slowHost, catalogue: new ModelCatalogue(models()), maxTurns: 3, timeoutMs: 200 });
     script.queue.push(async () => ({ calls: [{ name: 'get_resource', args: { reason: 'slow' } }, { name: 'get_resource', args: { reason: 'slower' } }] }));
     script.queue.push(async () => ({ text: 'Answer without the slow tools.' }));
     const { id } = await chats.create({});
@@ -345,6 +354,7 @@ describe('chat service', () => {
     expect(script.requests).toHaveLength(3);
     expect(script.requests[2].tool_choice).toBe('none');
     // The wrap-up call ignored its tool calls: they are not in the saved history, which has no results for them.
+    await chats.drain();
     const stored = (store => store.get(id))(new ChatStore(dir));
     expect(stored?.messages[1].trace ?? []).toEqual([]);
   });
@@ -387,7 +397,7 @@ describe('chat service', () => {
     const config = models();
     config.routes[0].contextWindow = 1000;
     const store = new ChatStore(dir);
-    const chats = new ChatService({ store, diagnoses: new MemoryDiagnosisStore(), tools: host(), catalogue: new ModelCatalogue(config), maxTurns: 3 });
+    const chats = open({ store, diagnoses: new MemoryDiagnosisStore(), tools: host(), catalogue: new ModelCatalogue(config), maxTurns: 3 });
     // The first call reports 950 tokens of input, 95% of the window.
     vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
@@ -416,7 +426,7 @@ describe('chat service', () => {
     const config = models();
     config.routes[0].pricing = { input: 3, output: 15 };
     const store = new ChatStore(dir);
-    const chats = new ChatService({ store, diagnoses: new MemoryDiagnosisStore(), tools: host(), catalogue: new ModelCatalogue(config), maxTurns: 3 });
+    const chats = open({ store, diagnoses: new MemoryDiagnosisStore(), tools: host(), catalogue: new ModelCatalogue(config), maxTurns: 3 });
     vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
       if (!String(input).startsWith(GW) || String(input).endsWith('/models')) return realFetch(input as string, init);
       return new Response(JSON.stringify({ choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }], usage: { prompt_tokens: 1000, completion_tokens: 100 } }), { status: 200 });
@@ -430,14 +440,14 @@ describe('chat service', () => {
   it('answers from the identity the person picked, and refuses a model of another identity', async () => {
     const config: ModelRoutesConfig = {
       routes: [
-        { id: 'gateway', provider: 'ali', identity: 'Pool', style: 'openai', baseUrl: GW, apiKey: 'k', headers: {}, models: ['m1'], maxTokens: 100, timeoutMs: 1000 },
-        { id: 'gateway-a', provider: 'ali', identity: 'Account A', style: 'openai', baseUrl: `${GW}/a`, apiKey: 'k', headers: {}, models: ['m1'], maxTokens: 100, timeoutMs: 1000 },
+        { id: 'gateway', provider: 'ali', identity: 'Pool', style: 'openai', authType: 'api-key', baseUrl: GW, apiKey: 'k', headers: {}, models: ['m1'], maxTokens: 100, timeoutMs: 1000 },
+        { id: 'gateway-a', provider: 'ali', identity: 'Account A', style: 'openai', authType: 'api-key', baseUrl: `${GW}/a`, apiKey: 'k', headers: {}, models: ['m1'], maxTokens: 100, timeoutMs: 1000 },
       ],
       defaultModel: 'gateway/m1',
       skipped: [],
     };
     const store = new ChatStore(dir);
-    const chats = new ChatService({ store, diagnoses: new MemoryDiagnosisStore(), tools: host(), catalogue: new ModelCatalogue(config), maxTurns: 3 });
+    const chats = open({ store, diagnoses: new MemoryDiagnosisStore(), tools: host(), catalogue: new ModelCatalogue(config), maxTurns: 3 });
     const urls: string[] = [];
     vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
       const url = String(input);
@@ -500,6 +510,7 @@ describe('chat service', () => {
     expect(system).toContain('Diagnosis d2');
     expect(system).toContain('NodeDiskPressure');
     // The file keeps the list, and a chat written before the list existed still loads.
+    await chats.drain();
     const file = JSON.parse(readFileSync(join(dir, 'chats', `${id}.json`), 'utf8'));
     expect(file.diagnosisIds).toEqual(['d1', 'd2']);
     const old = await chats.create({ diagnosisId: 'd1' });
@@ -580,8 +591,76 @@ describe('chat service', () => {
   });
 });
 
+describe('chat turns on the disk', () => {
+  const onDisk = (id: string) => JSON.parse(readFileSync(join(dir, 'chats', `${id}.json`), 'utf8')) as Chat;
+
+  it('writes a turn with many steps a few times, and has all of it on the disk when the turn ends', async () => {
+    const { chats, store } = service();
+    const writes = vi.spyOn(store as any, 'writeFile');
+    for (let i = 0; i < 20; i++) script.queue.push({ calls: [{ name: 'get_resource', args: { reason: `step ${i}` } }] });
+    script.queue.push({ text: 'Done.' });
+    const { id } = await chats.create({});
+    await chats.send(id, 'go');
+    expect(onDisk(id).messages[0]).toMatchObject({ role: 'user', text: 'go' });
+    await until(() => !(chats.get(id) as any).running);
+    // Not the delayed write: the end of the turn writes at once.
+    await vi.waitFor(() => expect(onDisk(id).messages[1]).toMatchObject({ status: 'done', text: 'Done.' }), { timeout: 500 });
+    expect(onDisk(id).messages[1]!.steps).toHaveLength(20);
+    // The new chat, the message of the person and the end of the turn. A slow machine adds one for each second.
+    expect(writes.mock.calls.length).toBeLessThan(10);
+  });
+
+  it('has the stop of a turn on the disk when the cancel resolves', async () => {
+    const { chats } = service();
+    script.queue.push(() => new Promise<Reply>(() => undefined));
+    const { id } = await chats.create({});
+    await chats.send(id, 'go');
+    await until(() => script.requests.length === 1);
+    expect(onDisk(id).messages[1]!.status).toBe('running');
+    await chats.cancel(id);
+    expect(onDisk(id).messages[1]!.status).toBe('cancelled');
+  });
+
+  it('does not end the drain while the end of a turn is on its way to the disk', async () => {
+    const { chats, store } = service();
+    const { id } = await chats.create({});
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>(r => (release = r));
+    const write = (store as any).writeFile.bind(store);
+    script.queue.push(async () => {
+      // The write with the message of the person has started. The next one is the end of the turn.
+      vi.spyOn(store as any, 'writeFile').mockImplementation(chat => slow.then(() => write(chat)));
+      return { text: 'Done.' };
+    });
+    await chats.send(id, 'go');
+    await until(() => !(chats.get(id) as any).running);
+    let drained = false;
+    const drain = chats.drain().then(() => (drained = true));
+    await new Promise(r => setTimeout(r, 20));
+    expect(drained).toBe(false);
+    expect(onDisk(id).messages[1]!.status).toBe('running');
+    release();
+    await drain;
+    expect(onDisk(id).messages[1]).toMatchObject({ status: 'done', text: 'Done.' });
+  });
+
+  it('has a turn that the shutdown stopped on the disk when the drain ends', async () => {
+    let started = false;
+    const slow: ToolHost = { ...host(), call: () => ((started = true), new Promise(() => undefined)) };
+    const store = new ChatStore(dir);
+    const chats = open({ store, diagnoses: new MemoryDiagnosisStore(), tools: slow, catalogue: new ModelCatalogue(models()), maxTurns: 3 });
+    script.queue.push({ calls: [{ name: 'get_resource', args: { reason: 'wait' } }] });
+    const { id } = await chats.create({});
+    await chats.send(id, 'go');
+    await until(() => started);
+    await chats.drain();
+    expect(onDisk(id).messages[0]).toMatchObject({ role: 'user', text: 'go' });
+    expect(onDisk(id).messages[1]).toMatchObject({ status: 'failed', error: expect.stringContaining('restart') });
+  });
+});
+
 describe('chat store', () => {
-  it('marks an interrupted turn failed on load and caps the number of chats', () => {
+  it('marks an interrupted turn failed on load, and no count limit drops a chat', async () => {
     const chat: Chat = {
       id: 'c1',
       title: 't',
@@ -599,9 +678,11 @@ describe('chat store', () => {
     const loaded = store.get('c1')!;
     expect(loaded.messages[1]).toMatchObject({ status: 'failed', error: 'interrupted by restart', text: 'part' });
     expect(loaded.messages[1].steps[0]).toMatchObject({ status: 'done', ok: false });
+    await store.flushAll();
     expect(JSON.parse(readFileSync(join(dir, 'chats', 'c1.json'), 'utf8')).messages[1].status).toBe('failed');
     // No count limit drops a chat: the old one stays however many are made.
     for (let i = 0; i < 205; i++) store.create({ model: 'm' });
+    await store.flushAll();
     expect(store.list()).toHaveLength(206);
     expect(store.get('c1')).toBeDefined();
     expect(new ChatStore(dir).list()).toHaveLength(206);
@@ -661,6 +742,31 @@ describe('chat routes', () => {
       expect((await api(base, 'GET', `/api/chats/${id}`)).status).toBe(404);
     } finally {
       await server.close();
+    }
+  });
+});
+
+describe('chat cancel route', () => {
+  it('answers when the stop is on the disk, also when the disk is slow', async () => {
+    const write = (ChatStore.prototype as any).writeFile;
+    const slow = vi.spyOn(ChatStore.prototype as any, 'writeFile').mockImplementation(async function (this: ChatStore, chat) {
+      await new Promise(r => setTimeout(r, 50));
+      return write.call(this, chat);
+    });
+    const config = { ...loadConfig({} as NodeJS.ProcessEnv), port: 0, host: '127.0.0.1', kubeApi: 'http://127.0.0.1:1', kubeTokenFile: '/nonexistent', dataDir: dir, models: models() };
+    const server = await startServer(config, 'test');
+    const post = (path: string, body: unknown) => realFetch(`http://127.0.0.1:${server.port}/api/chats${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    try {
+      script.queue.push(() => new Promise<Reply>(() => undefined));
+      const { id } = (await (await post('', {})).json()) as { id: string };
+      expect((await post(`/${id}/messages`, { text: 'go' })).status).toBe(202);
+      await until(() => script.requests.length === 1);
+      expect((await post(`/${id}/cancel`, {})).status).toBe(200);
+      expect(JSON.parse(readFileSync(join(dir, 'chats', `${id}.json`), 'utf8')).messages[1].status).toBe('cancelled');
+      expect((await post('/missing/cancel', {})).status).toBe(404);
+    } finally {
+      await server.close();
+      slow.mockRestore();
     }
   });
 });

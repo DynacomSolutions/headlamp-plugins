@@ -1,12 +1,12 @@
-import { blockedRouteReason, type ModelRoute } from '../config.js';
+import { blockedModelReason, blockedRouteReason, type ModelRoute } from '../config.js';
 
 /**
- * Chat client for standard API-key-backed routes over two API styles:
+ * Chat client for routes with a real API key (`authType: "api-key"`), over two API styles:
  * - `anthropic`: Messages API (`POST {base}/v1/messages`)
  * - `openai`: Chat Completions (`POST {base}/chat/completions`)
  *
- * OAuth-backed routes (`claude`, `codex`, `grok`) and retired providers (`kimi`)
- * fail closed here with zero raw HTTP calls and zero spoofed headers or prompts.
+ * Every other route (`oauth`, no `authType`, an OAuth-only provider such as `codex`) and the retired
+ * providers (`kimi`) fail closed here with zero raw HTTP calls and zero spoofed headers or prompts.
  * Future support for OAuth-backed providers will migrate onto `@ergondev/agent-gateway`
  * (or official provider SDKs such as `@anthropic-ai/claude-agent-sdk` and `@openai/codex-sdk`).
  */
@@ -23,7 +23,7 @@ export class BlockedRouteError extends Error {
 
 /** Fail closed before any HTTP request leaves the process. */
 export function assertRouteAllowed(route: ModelRoute, model?: string): void {
-  const reason = blockedRouteReason(model ? { ...route, models: [...(route.models ?? []), model] } : route);
+  const reason = model ? blockedModelReason(route, model) : blockedRouteReason(route);
   if (reason) throw new BlockedRouteError(route.id, reason);
   if (route.style !== 'anthropic' && route.style !== 'openai') {
     throw new BlockedRouteError(route.id, `Unsupported raw HTTP style "${String(route.style)}"`);
@@ -233,7 +233,10 @@ export class ModelClient implements ChatModel {
   /** POST with retries on 429, 5xx and network errors. Returns the raw body text. */
   private async postText(url: string, headers: Record<string, string>, body: unknown, abort?: AbortSignal): Promise<string> {
     let lastError: unknown;
+    let wait = 0;
     for (let attempt = 0; attempt < 3; attempt++) {
+      // The wait belongs to the next try, so the last failure reaches the caller at once.
+      if (wait) await sleep(wait, abort);
       if (abort?.aborted) throw new Error('cancelled');
       try {
         const timeout = AbortSignal.timeout(this.route.timeoutMs);
@@ -249,12 +252,11 @@ export class ModelClient implements ChatModel {
         const retryable = !credential && ((res.status === 429 && !this.options.failFast429) || res.status >= 500);
         lastError = new ModelHttpError(res.status, text, parseRetryAfter(res.headers.get('retry-after')), answered);
         if (!retryable) break;
-        const wait = Math.min(Number(res.headers.get('retry-after') ?? 0) * 1000 || 2000 * (attempt + 1), 20_000);
-        await sleep(wait, abort);
+        wait = Math.min(Number(res.headers.get('retry-after') ?? 0) * 1000 || 2000 * (attempt + 1), 20_000);
       } catch (error) {
         if (abort?.aborted) throw new Error('cancelled');
         lastError = error;
-        await sleep(1500 * (attempt + 1), abort);
+        wait = 1500 * (attempt + 1);
       }
     }
     throw lastError instanceof Error ? lastError : new Error(String(lastError));

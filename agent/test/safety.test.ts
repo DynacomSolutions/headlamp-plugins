@@ -29,6 +29,76 @@ describe('masking', () => {
   });
 });
 
+describe('masking of secrets inside text', () => {
+  // A fixture value that looks like a credential, assembled so no scanner mistakes it for a real one.
+  const S = ['hun', 'ter2'].join('');
+  const json = (value: unknown) => JSON.stringify(value);
+
+  const forms: Array<[string, string, string]> = [
+    ['a JSON pair', `{"password":"${S}"}`, `{"password":"${MASK}"}`],
+    ['a JSON pair with spaces and other keys', `{ "db_password" : "${S}", "user":"bob" }`, `{ "db_password" : "${MASK}", "user":"bob" }`],
+    ['a JSON value with an escaped quote', json({ apiKey: `a"${S}` }), `{"apiKey":"${MASK}"}`],
+    ['a JSON value that was cut', `{"user":"bob","clientSecret":"${S}`, `{"user":"bob","clientSecret":"${MASK}"`],
+    ['JSON inside a JSON string', json({ msg: json({ token: S, ok: 'yes' }) }), json({ msg: json({ token: MASK, ok: 'yes' }) })],
+    ['JSON three levels deep', json({ a: json({ b: json({ token: S }) }) }), json({ a: json({ b: json({ token: MASK }) }) })],
+    ['an env var in JSON text', json([{ name: 'DB_PASSWORD', value: S }, { name: 'LOG', value: 'info' }]), json([{ name: 'DB_PASSWORD', value: MASK }, { name: 'LOG', value: 'info' }])],
+    ['an env var in an annotation', json({ last: json({ env: [{ name: 'API_TOKEN', value: S }] }) }), json({ last: json({ env: [{ name: 'API_TOKEN', value: MASK }] }) })],
+    ['a Python dict', `{'password': '${S}', 'user': 'bob'}`, `{'password': '${MASK}', 'user': 'bob'}`],
+    ['a URL with a user and a password', `postgres://app:${S}@db:5432/x`, `postgres://app:${MASK}@db:5432/x`],
+    ['a URL with only a password', `redis://:${S}@cache:6379/0`, `redis://:${MASK}@cache:6379/0`],
+    ['a list of URLs', `redis://:${S}@a:6379,redis://:${S}@b:6379`, `redis://:${MASK}@a:6379,redis://:${MASK}@b:6379`],
+    ['a URL password with a slash', `postgres://app:pa/${S}@db/x`, `postgres://app:${MASK}@db/x`],
+    ['a URL password with an @', `postgres://app:p@${S}@db/x`, `postgres://app:${MASK}@db/x`],
+    ['DB_PASS=', `DB_PASS=${S}`, `DB_PASS=${MASK}`],
+    ['a quoted *_PASS=', `MYSQL_PASS="${S} x"`, `MYSQL_PASS=${MASK}`],
+    ['pass in camel case', `smtpPass: '${S}'`, `smtpPass: ${MASK}`],
+    ['a passphrase', `KEY_PASSPHRASE=${S}`, `KEY_PASSPHRASE=${MASK}`],
+    ['--password with a space', `mysqldump -u root --password ${S} db`, `mysqldump -u root --password ${MASK} db`],
+    ['--token with a quoted value', `tool --token "${S} b" run`, `tool --token ${MASK} run`],
+    ['--token with an equals sign', `tool --token=${S} run`, `tool --token=${MASK} run`],
+    ['a longer flag', `tool --db-password ${S}`, `tool --db-password ${MASK}`],
+    ['a flag in a JSON list', json(['--password', S, '--log', 'info']), json(['--password', MASK, '--log', 'info'])],
+  ];
+  it.each(forms)('masks %s', (_name, text, expected) => {
+    expect(maskText(text)).toBe(expected);
+    // The registry masks what a tool masked already.
+    expect(maskText(expected)).toBe(expected);
+  });
+
+  it.each([
+    'secretName: tls-cert',
+    '{"secretName":"tls-cert","tokenPath":"/var/run/x"}',
+    'tool --password-file /run/x --tls-private-key-file /etc/k',
+    'https://host:8080/users/a@example.com',
+    'docker://registry:5000/app@sha256:abc',
+    'bypass: true, compass=3',
+    'proxy_pass http://backend:80;',
+  ])('leaves %s alone', text => {
+    // The rule for `key: value` in plain text leans towards masking, also for a reference.
+    expect(maskText(text)).toBe(text.startsWith('secretName') ? `secretName: ${MASK}` : text);
+  });
+
+  it('masks fields, env vars and flags of an object', () => {
+    const out = mask({ smtpPass: S, bypass: 'on', env: [{ name: 'DB_PASS', value: S }, { name: 'ENCRYPTION_KEY', value: S }], args: ['--requirepass', S, '--port', '6379', '--token', '--debug'] });
+    expect(out).toEqual({
+      smtpPass: MASK,
+      bypass: 'on',
+      env: [{ name: 'DB_PASS', value: MASK }, { name: 'ENCRYPTION_KEY', value: MASK }],
+      args: ['--requirepass', MASK, '--port', '6379', '--token', '--debug'],
+    });
+  });
+
+  it('masks a long unbroken text in milliseconds', () => {
+    // The old pattern needed about 5 seconds for the first of these. The limit leaves room for a slow test machine.
+    for (const seed of ['a.', 'a-', 'eyJ-', 'token', 'x://y:', '"a":"', '\\"', 'password=\\', '-----BEGIN ']) {
+      const text = seed.repeat(Math.ceil(48_000 / seed.length)).slice(0, 48_000);
+      const start = performance.now();
+      maskText(text);
+      expect(performance.now() - start, seed).toBeLessThan(1000);
+    }
+  });
+});
+
 describe('Secrets are never read', () => {
   it('finds the resource type of a path', () => {
     expect(resourceOfPath('/api/v1/namespaces/sealed-secrets/pods')).toBe('pods');

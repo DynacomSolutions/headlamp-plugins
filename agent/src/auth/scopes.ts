@@ -2,8 +2,8 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 
 /**
- * Scoped bearer tokens for the private API of the agent (the ACP endpoint now, the MCP endpoint next).
- * This module has no HTTP code, so the ACP and MCP endpoints share one token check.
+ * Scoped bearer tokens for the private API of the agent (the ACP endpoint, the MCP endpoint and the launch routes).
+ * This module has no HTTP code, so all of them share one token check.
  *
  * The tokens live in a Kubernetes Secret that is mounted as a JSON file (AGENT_API_TOKENS_FILE):
  *
@@ -17,6 +17,8 @@ import { readFileSync, statSync } from 'node:fs';
 export const SCOPES = {
   /** Start an investigation and run a prompt on the incident agent. */
   investigate: 'agent:investigate',
+  /** Create, approve, reject or message a launch. The launched agent has its own tools and credentials. Not an MCP scope. */
+  launch: 'agent:launch',
   /** The MCP contract (docs/mcp-contract.md section 4.2). */
   registryRead: 'registry:read',
   incidentsRead: 'incidents:read',

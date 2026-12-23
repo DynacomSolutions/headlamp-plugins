@@ -38,7 +38,7 @@ vi.mock('../src/agent/engine.js', () => ({
 }));
 
 const legacyModels = () => ({
-  routes: [{ id: 'gateway', style: 'openai' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, maxTokens: 10, timeoutMs: 500 }],
+  routes: [{ id: 'gateway', style: 'openai' as const, authType: 'api-key' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, maxTokens: 10, timeoutMs: 500 }],
   defaultModel: 'm',
   skipped: [],
 });
@@ -498,17 +498,26 @@ describe('hourly cap across pods', () => {
     await a.put(diagnosis('two', 'done', { createdAt: recent }));
     await a.put(diagnosis('old', 'done', { createdAt: '2026-01-01T00:00:00.000Z' }));
     await a.put(diagnosis('api', 'done', { createdAt: recent, source: 'api' }));
-    const alert = { name: 'X', severity: 'critical', labels: {}, annotations: {}, startsAt: '', fingerprint: 'f' };
+    // Neither of these started an automatic investigation in the last hour.
+    await a.put(diagnosis('waits', 'skipped', { createdAt: recent, skipped: { reason: 'r', at: recent, cause: 'hourly_limit' } }));
+    await a.put(diagnosis('byhand', 'done', { createdAt: recent, wasSkipped: true, rerunAt: recent }));
     // Pod B starts fresh but sees pod A's two webhook diagnoses from the last hour.
-    expect(await new AlertGate(config, since => b.countStartedSince(since)).wants(alert)).toEqual({ ok: false, reason: 'hourly diagnosis limit reached' });
-    expect((await new AlertGate({ ...config, maxPerHour: 3 }, since => b.countStartedSince(since)).wants(alert)).ok).toBe(true);
+    expect(await new AlertGate(config, since => b.countStartedSince(since)).room()).toEqual({ ok: false, reason: 'hourly diagnosis limit reached' });
+    expect((await new AlertGate({ ...config, maxPerHour: 3 }, since => b.countStartedSince(since)).room()).ok).toBe(true);
+    // An incident that waited counts from the time its investigation started.
+    const hourAgo = Date.now() - 3600_000;
+    expect(await b.countStartedSince(hourAgo)).toBe(2);
+    await a.put(diagnosis('waited', 'done', { createdAt: '2026-01-01T00:00:00.000Z', autoStartedAt: recent }));
+    expect(await b.countStartedSince(hourAgo)).toBe(3);
+    await a.put(diagnosis('waited', 'done', { createdAt: '2026-01-01T00:00:00.000Z', autoStartedAt: '2026-01-02T00:00:00.000Z' }));
+    expect(await b.countStartedSince(hourAgo)).toBe(2);
   });
 });
 
 describe('model choice per run', () => {
   const two = () => {
     const config = { ...loadConfig({} as NodeJS.ProcessEnv), port: 0, host: '127.0.0.1', kubeApi: 'http://127.0.0.1:1', kubeTokenFile: '/nonexistent', dataDir: dir };
-    const route = (id: string, models: string[]) => ({ id, style: 'openai' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, models, maxTokens: 10, timeoutMs: 500 });
+    const route = (id: string, models: string[]) => ({ id, style: 'openai' as const, authType: 'api-key' as const, baseUrl: 'http://127.0.0.1:1', apiKey: 'k', headers: {}, models, maxTokens: 10, timeoutMs: 500 });
     config.models = { routes: [route('one', ['a', 'b']), route('two', ['c'])], defaultModel: 'one/a', skipped: [] };
     return config;
   };

@@ -320,7 +320,7 @@ export function createAcpApp(deps: AcpDeps) {
       return { stopReason: 'end_turn', outcome: 'failed' };
     }
     if (!modelConfigured(config.models)) {
-      await say('No model is configured. Set AGENT_MODEL and AGENT_MODEL_ROUTES_FILE (or AGENT_MODEL_ROUTES) with AIS_GATEWAY_* variables. For one route, set AIS_GATEWAY_URL, AIS_GATEWAY_TOKEN and AGENT_MODEL_STYLE.');
+      await say('No model is configured. Set AGENT_MODEL and AGENT_MODEL_ROUTES_FILE (or AGENT_MODEL_ROUTES) with AIS_GATEWAY_* variables. For one route, set AIS_GATEWAY_URL, AIS_GATEWAY_TOKEN, AGENT_MODEL_STYLE and AGENT_MODEL_AUTH_TYPE=api-key.');
       return { stopReason: 'end_turn', outcome: 'failed' };
     }
     let modelClient: ChatModel;
@@ -430,5 +430,6 @@ export function startAcp(): void {
   const { app } = createAcpApp({ config, catalogue, log, defaultMcpUrl });
   const stream = ndJsonStream(Writable.toWeb(process.stdout) as WritableStream<Uint8Array>, Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>);
   app.connect(stream);
+  for (const { id, reason } of config.models.skipped) log(`model route ${id} not loaded: ${reason}`);
   log(`ready (MCP ${defaultMcpUrl || 'from session'}, model ${config.models.defaultModel || 'unset'}, routes ${config.models.routes.map(r => r.id).join(',') || 'none'})`);
 }

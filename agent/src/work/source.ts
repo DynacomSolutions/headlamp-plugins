@@ -1,9 +1,9 @@
 /**
  * The thread sources of the "work in flight" panel and the cache around them. Every URL is read in
  * parallel. A URL that fails gives `null` and the others still show. The result is cached for
- * `cacheSeconds`.
+ * `cacheSeconds`, and it carries the time of the read.
  */
-import { parseIconPath, type ThreadRec, type ThreadState, type WorkInput } from './model.js';
+import { iconPath, parseIconPath, type ThreadRec, type ThreadState, type WorkInput } from './model.js';
 
 export interface WorkConfig {
   /** In-cluster URLs (Services), one for each node. Empty: the panel has no data. */
@@ -279,13 +279,37 @@ export interface IconAnswer {
   body: Buffer;
 }
 
+/**
+ * After `cacheSeconds` a caller gets the older data at once and the next caller gets the new data. That suits a page that
+ * polls. Data older than this many cache times is from before a quiet time, so the caller waits for the new data.
+ */
+const MAX_AGE_CACHE_TIMES = 4;
+
+/** The bytes that all kept icons may use together. The icon that nobody asked for the longest goes first, and a later request reads it again. */
+export const ICON_CACHE_BYTES = 16 * 1024 * 1024;
+/** What an entry counts on top of its body, so empty answers also use up the limit. */
+const ICON_ENTRY_BYTES = 512;
+
+interface IconEntry {
+  at: number;
+  answer: IconAnswer | null;
+}
+
+const iconBytes = (entry: IconEntry): number => ICON_ENTRY_BYTES + (entry.answer?.body.length ?? 0);
+
 /** The address of the icon of a project: the node address with the path `/projects/<id>/icon`. */
 export const iconUrlOf = (threadsUrl: string, projectId: string): string => new URL(`/projects/${encodeURIComponent(projectId)}/icon`, threadsUrl).toString();
 
 export class WorkSource {
   private last: WorkInput | null = null;
-  private readonly nodeUrls = new Map<string, string>();
-  private readonly icons = new Map<string, { at: number; answer: IconAnswer | null }>();
+  /** The node name that each configured URL gave last. */
+  private readonly nodeNames = new Map<string, string>();
+  /** The icon paths of the projects in the last good answer of each source, in the order of the sources. */
+  private readonly projects: Array<Set<string>> = [];
+  /** In the order of use: the first entry is the one that nobody asked for the longest. */
+  private readonly icons = new Map<string, IconEntry>();
+  private iconsSize = 0;
+  private readonly iconLoads = new Map<string, Promise<IconAnswer | null>>();
   private at = 0;
   private inflight: Promise<WorkInput> | null = null;
   private readonly now: () => number;
@@ -294,54 +318,105 @@ export class WorkSource {
     this.now = deps.now ?? Date.now;
   }
 
-  /** The data, from the cache when it is fresh. A cold read waits at most `waitMs`. */
+  /** The data, at most `MAX_AGE_CACHE_TIMES` cache times old. A read that the caller must wait for takes `waitMs` at most. */
   async get(waitMs = 25_000): Promise<WorkInput> {
     const threadsUrls = this.deps.config.threadsUrls;
     const gatewayUrls = this.deps.config.gatewayUrls ?? [];
     const totalSources = threadsUrls.length + gatewayUrls.length;
     if (totalSources === 0) return { sources: [] };
-    const ttl = this.deps.config.cacheSeconds * 1000;
-    if (this.last && this.now() - this.at < ttl) return this.last;
-    if (!this.inflight) {
-      this.inflight = this.refresh().finally(() => {
-        this.inflight = null;
-      });
-    }
-    // With an older answer the caller gets it at once and the refresh goes on in the background.
-    if (this.last) return this.last;
-    const slow = new Promise<WorkInput>(resolve => setTimeout(() => resolve({ sources: Array.from({ length: totalSources }, () => null) }), waitMs).unref());
-    return Promise.race([this.inflight, slow]);
+    const next = this.fresh();
+    // The refresh goes on in the background.
+    if (this.last && this.now() - this.at < this.ttl * MAX_AGE_CACHE_TIMES) return this.last;
+    let timer: NodeJS.Timeout | undefined;
+    const slow = new Promise<WorkInput>(resolve => {
+      timer = setTimeout(() => resolve({ sources: Array.from({ length: totalSources }, () => null) }), waitMs);
+      timer.unref();
+    });
+    return Promise.race([next, slow]).finally(() => clearTimeout(timer));
+  }
+
+  private get ttl(): number {
+    return this.deps.config.cacheSeconds * 1000;
+  }
+
+  /** The data, never older than `cacheSeconds`. Callers at the same time share one read. */
+  private fresh(): Promise<WorkInput> {
+    if (this.last && this.now() - this.at < this.ttl) return Promise.resolve(this.last);
+    this.inflight ??= this.refresh().finally(() => {
+      this.inflight = null;
+    });
+    return this.inflight;
   }
 
   /**
-   * The icon of a project for an icon path (see `iconPath`), or `null` when there is none. The path
-   * names the node, so the agent only calls an address that it knows from the configured URLs.
-   * Answers, also the empty ones, are kept for `cacheSeconds`.
+   * The icon of a project for an icon path (see `iconPath`), or `null` when there is none. Only a project
+   * that a thread list names has an icon, so a caller cannot make the agent read or keep anything else.
+   * Answers, also the empty ones, are kept for `cacheSeconds` and share `ICON_CACHE_BYTES`.
    */
   async icon(path: string): Promise<IconAnswer | null> {
     const key = parseIconPath(path);
-    const get = this.deps.serviceGetBytes;
-    if (!key || !get) return null;
-    const base = this.nodeUrls.get(key.node);
-    if (!base) {
-      // A node that is not known yet: read the lists once, so a cold agent can answer a first request.
-      await this.get().catch(() => undefined);
-      if (!this.nodeUrls.has(key.node)) return null;
+    if (!key || !this.deps.serviceGetBytes) return null;
+    if (!this.knowsIcon(path)) {
+      // A cold agent, or a project that is newer than the lists. All such requests share one read for each cache time.
+      await this.fresh();
+      if (!this.knowsIcon(path)) return null;
     }
-    const url = iconUrlOf(this.nodeUrls.get(key.node)!, key.projectId);
-    const ttl = this.deps.config.cacheSeconds * 1000;
+    const base = this.deps.config.threadsUrls.find(u => this.nodeNames.get(u) === key.node);
+    if (!base) return null;
+    const url = iconUrlOf(base, key.projectId);
     const hit = this.icons.get(url);
-    if (hit && this.now() - hit.at < ttl) return hit.answer;
+    if (hit && this.now() - hit.at < this.ttl) {
+      this.icons.delete(url);
+      this.icons.set(url, hit);
+      return hit.answer;
+    }
+    let load = this.iconLoads.get(url);
+    if (!load) {
+      load = this.loadIcon(url).finally(() => this.iconLoads.delete(url));
+      this.iconLoads.set(url, load);
+    }
+    return load;
+  }
+
+  private knowsIcon(path: string): boolean {
+    return this.projects.some(paths => paths.has(path));
+  }
+
+  private async loadIcon(url: string): Promise<IconAnswer | null> {
     let answer: IconAnswer | null = null;
     try {
-      const got = await get(url);
+      const got = await this.deps.serviceGetBytes!(url);
       const type = got.type.split(';')[0]!.trim().toLowerCase();
       if (ICON_TYPES.includes(type) && got.body.length > 0) answer = { type, body: got.body };
     } catch {
       answer = null;
     }
-    this.icons.set(url, { at: this.now(), answer });
+    this.keepIcon(url, { at: this.now(), answer });
     return answer;
+  }
+
+  /** Stores an entry, then drops what is too old and what is over the limit. */
+  private keepIcon(url: string, entry: IconEntry): void {
+    this.dropIcon(url);
+    this.icons.set(url, entry);
+    this.iconsSize += iconBytes(entry);
+    for (const [key, e] of this.icons) if (this.now() - e.at >= this.ttl) this.dropIcon(key);
+    for (const key of this.icons.keys()) {
+      if (this.iconsSize <= ICON_CACHE_BYTES) break;
+      this.dropIcon(key);
+    }
+  }
+
+  private dropIcon(url: string): void {
+    const entry = this.icons.get(url);
+    if (!entry) return;
+    this.icons.delete(url);
+    this.iconsSize -= iconBytes(entry);
+  }
+
+  /** How much the icon cache holds now, for tests. */
+  iconCacheStats(): { entries: number; bytes: number } {
+    return { entries: this.icons.size, bytes: this.iconsSize };
   }
 
   private async refresh(): Promise<WorkInput> {
@@ -353,7 +428,7 @@ export class WorkSource {
           if (Array.isArray(doc?.threads)) {
             const threads = parseThreads(json, hostOf(url));
             const node = typeof doc.node === 'string' && doc.node ? doc.node : hostOf(url);
-            if (node) this.nodeUrls.set(node, url);
+            if (node) this.nodeNames.set(url, node);
             return threads;
           }
           return parseGatewayWorkloads(json, 'gateway');
@@ -367,8 +442,12 @@ export class WorkSource {
         .catch(() => null)
     );
     const sources = await Promise.all([...threadFetches, ...gatewayFetches]);
-    this.last = { sources };
+    sources.forEach((threads, i) => {
+      // A source that failed keeps its last projects: a page can still show rows from before.
+      if (threads || !this.projects[i]) this.projects[i] = new Set((threads ?? []).flatMap(t => iconPath(t.node, t.projectId) ?? []));
+    });
     this.at = this.now();
+    this.last = { sources, readAt: this.at };
     return this.last;
   }
 }

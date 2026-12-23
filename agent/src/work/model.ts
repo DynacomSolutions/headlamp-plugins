@@ -43,6 +43,8 @@ export interface WorkRow {
 export interface WorkInput {
   /** The answers of the sources, in the order of the configured URLs. `null` is a source that failed. */
   sources: Array<ThreadRec[] | null>;
+  /** When the agent read the sources, in milliseconds. Absent when nothing was read. */
+  readAt?: number;
 }
 
 export interface WorkBody {

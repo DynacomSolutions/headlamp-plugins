@@ -62,14 +62,27 @@ export interface PreviousAttempt {
   error: string;
 }
 
+/** Why the agent did not investigate an alert by itself. */
+export type SkipCause = 'setting_off' | 'hourly_limit' | 'no_model';
+
 /** The visible marker of an incident that opened without an automatic investigation. */
 export const SKIPPED_REASON = 'Automatic investigation skipped: setting off';
+export const SKIPPED_REASONS: Record<SkipCause, string> = {
+  setting_off: SKIPPED_REASON,
+  hourly_limit: 'Automatic investigation skipped: hourly limit reached',
+  no_model: 'Automatic investigation skipped: no model configured',
+};
+
+/** True for an open incident that waits for a place in the hourly limit or for a model. The next copy of its alert starts the investigation when there is one. */
+export function isWaiting(d: Pick<Diagnosis, 'status' | 'skipped' | 'resolvedAt'>): boolean {
+  return d.status === 'skipped' && !d.resolvedAt && (d.skipped?.cause === 'hourly_limit' || d.skipped?.cause === 'no_model');
+}
 
 export interface Diagnosis {
   id: string;
   createdAt: string;
   finishedAt?: string;
-  /** `skipped`: the incident opened and notified, and no investigation started because the setting "Automatic investigations" is off. A person can start one. */
+  /** `skipped`: the incident opened and notified, and no investigation started. `skipped.reason` says why. A person can start one. */
   status: 'queued' | 'running' | 'done' | 'failed' | 'skipped';
   source: 'webhook' | 'acp' | 'api' | 'cli';
   host?: string;
@@ -108,8 +121,10 @@ export interface Diagnosis {
   previousAttempts?: PreviousAttempt[];
   /** Acknowledgement, notes, escalation and timeline (MCP contract). Kept across every write of the record. */
   incident?: IncidentState;
-  /** Set while `status` is `skipped`: why no investigation started and when. A manual run clears it. */
-  skipped?: { reason: string; at: string };
+  /** Set while `status` is `skipped`: why no investigation started and when. A run clears it. A record of an older release has no `cause`: its setting was off. */
+  skipped?: { reason: string; at: string; cause?: SkipCause };
+  /** When the agent started an investigation that had to wait (ISO). The hourly limit counts it from this time, not from `createdAt`. */
+  autoStartedAt?: string;
   /** Set when a person ran a skipped incident. It never started by itself, so it never used a slot of the hourly limit of automatic ones. */
   wasSkipped?: true;
 }

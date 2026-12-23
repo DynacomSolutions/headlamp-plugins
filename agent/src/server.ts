@@ -9,7 +9,7 @@ import { ChatError, ChatService, MODEL_PICK_HEADER } from './agent/chat.js';
 import { ChatStore } from './chats.js';
 import { diagnose } from './agent/engine.js';
 import { ModelCatalogue, UnknownModelError } from './agent/catalogue.js';
-import { alertSchema, renderDiagnosis, resultSchema, sanitizeResult, SKIPPED_REASON, type Alert, type Diagnosis } from './agent/report.js';
+import { alertSchema, isWaiting, renderDiagnosis, resultSchema, sanitizeResult, SKIPPED_REASONS, type Alert, type Diagnosis, type SkipCause } from './agent/report.js';
 import { mask, maskText } from './mask.js';
 import { mcpBuilder } from './mcp.js';
 import { McpEndpoint } from './mcp/endpoint.js';
@@ -18,7 +18,7 @@ import { McpMetrics } from './mcp/metrics.js';
 import { PvWatch } from './mcp/pv-watch.js';
 import { IncidentService } from './incidents/service.js';
 import { fromSetting, type AutomaticInvestigationsView } from './incidents/settings.js';
-import { publishSchema, storePublished } from './publish.js';
+import { PublishConflictError, publishSchema, storePublished } from './publish.js';
 import { Runtime, serviceGet, serviceGetBytes } from './runtime.js';
 import { PanelError, buildPanel, listPanels } from './widgets.js';
 import { DiagnosisStore, openDiagnosisStore, PgDiagnosisStore } from './store.js';
@@ -27,11 +27,12 @@ import { LaunchStore, type Launch } from './launch/store.js';
 import { T3Client, tokenFromFile } from './t3/client.js';
 import { PushError, PushService } from './push/service.js';
 import { Metrics } from './metrics.js';
+import { isTrustedSession, SESSION_OPERATOR, sessionTrust } from './storage/auth.js';
 import { storageHttp } from './storage/http.js';
 import { Reconciler, readVmalert } from './reconcile.js';
 import { AutomaticInvestigations } from './settings.js';
 import { ACP_PATH, AcpEndpoint } from './acp-endpoint.js';
-import { tokensFromFile } from './auth/scopes.js';
+import { checkBearer, SCOPES, tokensFromFile, type AuthResult } from './auth/scopes.js';
 import { WorkSource } from './work/source.js';
 
 const MAX_BODY = 1024 * 1024;
@@ -62,6 +63,15 @@ class HttpError extends Error {
     message: string,
   ) {
     super(message);
+  }
+}
+
+/** The URL of a request, or undefined when the request target is not one. A client can send any text, for example `//`. */
+function requestUrl(req: IncomingMessage): URL | undefined {
+  try {
+    return new URL(req.url ?? '/', 'http://localhost');
+  } catch {
+    return undefined;
   }
 }
 
@@ -130,19 +140,19 @@ export class Runner {
   }
 
   /** The record of an incident whose automatic investigation did not start. The incident stays open and a person can run it. */
-  private skippedRecord(d: Diagnosis): Diagnosis {
-    const skipped = { ...d, status: 'skipped' as const, error: undefined, finishedAt: undefined, result: undefined, owner: this.store.owner, leaseUntil: undefined, skipped: { reason: SKIPPED_REASON, at: new Date(this.store.now()).toISOString() } };
+  private skippedRecord(d: Diagnosis, cause: SkipCause): Diagnosis {
+    const skipped = { ...d, status: 'skipped' as const, error: undefined, finishedAt: undefined, result: undefined, owner: this.store.owner, leaseUntil: undefined, skipped: { reason: SKIPPED_REASONS[cause], at: new Date(this.store.now()).toISOString(), cause } };
     return { ...skipped, a2ui: renderDiagnosis(skipped) };
   }
 
   /**
-   * Open an incident with no investigation, because the setting is off. It has the same id as an investigation of this alert would have.
+   * Open an incident with no investigation. `cause` says why. It has the same id as an investigation of this alert would have.
    * Returns the stored record, or the existing one when this alert has a record already.
    */
-  async openSkipped(alert: Alert, source: Diagnosis['source']): Promise<Diagnosis> {
+  async openSkipped(alert: Alert, source: Diagnosis['source'], cause: SkipCause = 'setting_off'): Promise<Diagnosis> {
     const id = diagnosisIdFor(alert.fingerprint, alert.startsAt);
     const base: Diagnosis = { id, createdAt: new Date(this.store.now()).toISOString(), status: 'queued', source, host: 'cluster', alert: mask(alert), evidence: [], toolCalls: 0, model: '', a2ui: [] };
-    const record = this.skippedRecord(base);
+    const record = this.skippedRecord(base, cause);
     if (!(await this.store.putNew(record))) return (await this.store.get(id)) ?? record;
     this.options.onSkipped?.(record, 'webhook');
     return record;
@@ -154,7 +164,7 @@ export class Runner {
     // No force: a record that another pod holds with a live lease is not ours to change.
     const ok = await this.store.update(id, d => {
       if (!d || (d.status !== 'queued' && d.status !== 'running') || !isAutomatic(d) || d.owner !== this.store.owner) return undefined;
-      stored = this.skippedRecord(d);
+      stored = this.skippedRecord(d, 'setting_off');
       return stored;
     });
     if (ok && stored) this.options.onSkipped?.(stored, path);
@@ -197,7 +207,7 @@ export class Runner {
             if (!d || (d.status !== 'queued' && d.status !== 'running') || !this.store.expired(d)) return undefined;
             // The setting is off: an automatic diagnosis does not start again. The incident stays open as skipped.
             if (!automatic && isAutomatic(d)) {
-              skippedNow = this.skippedRecord(d);
+              skippedNow = this.skippedRecord(d, 'setting_off');
               return skippedNow;
             }
             const attempts = d.attempts ?? 1;
@@ -303,6 +313,24 @@ export class Runner {
     return this.enqueue(moved.alert, moved.source, id, model);
   }
 
+  /**
+   * Start the investigation of an incident that waited for the hourly limit or for a model (see `isWaiting`).
+   * False when it does not wait any more: another pod or a person started it, or the alert resolved.
+   */
+  async startWaiting(id: string, model?: string): Promise<boolean> {
+    let started: Diagnosis | undefined;
+    const at = new Date(this.store.now()).toISOString();
+    // Decided on the record as stored now, so two pods start it once.
+    const ok = await this.store.update(id, d => {
+      if (!d || !isWaiting(d)) return undefined;
+      started = { ...d, status: 'queued', skipped: undefined, autoStartedAt: at, model: model ?? this.catalogue.currentDefault(), modelPinned: model !== undefined, attempts: 1, owner: this.store.owner, leaseUntil: this.store.lease() };
+      return started;
+    });
+    if (!ok || !started) return false;
+    await this.enqueue(started.alert, started.source, id, model);
+    return true;
+  }
+
   /** `model` is a model id (`<route>/<model>`) the caller has checked, picked by a person or an alert: it is used as it is, with no fallback. Without it the run uses the default order. */
   async enqueue(alert: Alert, source: Diagnosis['source'], existingId?: string, model?: string): Promise<Diagnosis> {
     const existing = existingId ? await this.store.get(existingId) : undefined;
@@ -324,6 +352,7 @@ export class Runner {
       leaseUntil: this.draining ? DiagnosisStore.released() : this.store.lease(),
       attempts: existing ? (existing.attempts ?? 1) : 1,
       rerunAt: existing?.rerunAt,
+      autoStartedAt: existing?.autoStartedAt,
       wasSkipped: existing?.wasSkipped,
       previousAttempts: existing?.previousAttempts,
     };
@@ -379,7 +408,7 @@ export class Runner {
             writes = writes.then(async () => {
               if (lost) return;
               try {
-                const ok = await this.store.put({ ...diagnosis, createdAt: queued.createdAt, owner: this.store.owner, leaseUntil: this.store.lease(), modelPinned: queued.modelPinned, attempts: queued.attempts, rerunAt: queued.rerunAt, wasSkipped: queued.wasSkipped, previousAttempts: queued.previousAttempts });
+                const ok = await this.store.put({ ...diagnosis, createdAt: queued.createdAt, owner: this.store.owner, leaseUntil: this.store.lease(), modelPinned: queued.modelPinned, attempts: queued.attempts, rerunAt: queued.rerunAt, autoStartedAt: queued.autoStartedAt, wasSkipped: queued.wasSkipped, previousAttempts: queued.previousAttempts });
                 if (!ok) {
                   // Another process owns the record now. Stop working on it.
                   lost = true;
@@ -394,7 +423,7 @@ export class Runner {
         });
         await writes;
         if (lost) return;
-        if (!(await this.store.put({ ...result, createdAt: queued.createdAt, owner: this.store.owner, modelPinned: queued.modelPinned, attempts: queued.attempts, rerunAt: queued.rerunAt, wasSkipped: queued.wasSkipped, previousAttempts: queued.previousAttempts }))) return;
+        if (!(await this.store.put({ ...result, createdAt: queued.createdAt, owner: this.store.owner, modelPinned: queued.modelPinned, attempts: queued.attempts, rerunAt: queued.rerunAt, autoStartedAt: queued.autoStartedAt, wasSkipped: queued.wasSkipped, previousAttempts: queued.previousAttempts }))) return;
         log('info', 'diagnosis finished', { id: result.id, alert: alert.name, status: result.status, toolCalls: result.toolCalls, error: result.error });
         if (result.status === 'done') this.onDone({ ...result, createdAt: queued.createdAt });
       } catch (error) {
@@ -474,9 +503,9 @@ function settingCaller(req: IncomingMessage, claimed?: string): { by: string; vi
 }
 
 /** Who asked. The service proxy does not pass the user on, so this is a label for the record, not proof. */
-function operator(req: IncomingMessage, claimed?: string): string {
+function operator(req: IncomingMessage, claimed?: string, fallback = 'operator'): string {
   const header = req.headers['x-remote-user'] ?? req.headers['x-forwarded-user'];
-  const value = (Array.isArray(header) ? header[0] : header) || claimed || 'operator';
+  const value = (Array.isArray(header) ? header[0] : header) || claimed || fallback;
   return maskText(value.slice(0, 80));
 }
 
@@ -512,6 +541,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
     now: deps.now,
     log: (level, message, extra) => log(level, message, extra),
   });
+  for (const { id, reason } of config.models.skipped) log('warn', 'model route not loaded', { route: id, reason });
   const metrics = new Metrics();
   const automatic = new AutomaticInvestigations(store, log);
   // A start path must never lose an alert because the setting cannot be read: an unreadable setting counts as off.
@@ -529,12 +559,14 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
   const runner = new Runner(runtime, store, config, undefined, d => void push.notifyDiagnosis(d), {
     automatic: automaticForStart,
     onSkipped: (d, path) => {
-      metrics.inc('headlamp_agent_automatic_investigations_skipped_total', { path });
+      const cause = d.skipped?.cause ?? 'setting_off';
+      if (cause === 'setting_off') metrics.inc('headlamp_agent_automatic_investigations_skipped_total', { path });
+      else metrics.inc('headlamp_agent_alerts_not_investigated_total', { reason: cause });
       void push.notifyIncident(d);
     },
   });
   const chats = new ChatService({
-    store: new ChatStore(config.dataDir),
+    store: new ChatStore(config.dataDir, log),
     diagnoses: store,
     tools: runtime.toolHost(),
     catalogue: runner.catalogue,
@@ -552,6 +584,12 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
   });
   // Webhook diagnoses in the shared store, so a rollout or a second pod does not reset the hourly cap.
   const gate = new AlertGate(config.diagnosis, since => store.countStartedSince(since));
+  /** Why no investigation can start by itself now. Undefined when one can. */
+  const skipCause = async (): Promise<SkipCause | undefined> => {
+    if (!(await automaticForStart())) return 'setting_off';
+    if (!runner.configured) return 'no_model';
+    return (await gate.room()).ok ? undefined : 'hourly_limit';
+  };
   const mcpMetrics = new McpMetrics(metrics);
   store.events.onRecorded = kind => mcpMetrics.eventRecorded(kind);
   const incidents = new IncidentService({
@@ -604,6 +642,16 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
   let draining = false;
   let rerunTurn: Promise<void> = Promise.resolve();
   runner.catalogue.attachMetrics(metrics);
+  // The ACP endpoint and the launch routes read the same token file.
+  const apiTokens = tokensFromFile(config.acp.tokensFile, message => log('warn', message, { setting: 'AGENT_API_TOKENS_FILE' }));
+  const session = sessionTrust(deps.storageEnv ?? process.env, config.port);
+  /**
+   * Who may create, approve, reject or message a launch: a bearer token with the scope `agent:launch`, or the trusted
+   * Headlamp session. The launched agent has its own tools and credentials, so a place in the network is not enough.
+   * Without a token file and without session trust, nobody may.
+   */
+  const launchCaller = (req: IncomingMessage): AuthResult =>
+    isTrustedSession(req, session) ? { ok: true, name: SESSION_OPERATOR, scopes: [SCOPES.launch] } : checkBearer(apiTokens(), req.headers.authorization, SCOPES.launch);
   // The incident agent over ACP on a WebSocket. It shares the registry, the store and the models with the rest of the service.
   const acp = new AcpEndpoint({
     config,
@@ -611,12 +659,12 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
     tools: runtime.toolHost(),
     store,
     metrics,
-    tokens: tokensFromFile(config.acp.tokensFile, message => log('warn', message, { endpoint: 'acp' })),
+    tokens: apiTokens,
     onPublished: d => void push.notifyDiagnosis(d),
     log,
   });
   const storage = await storageHttp({
-    config, metrics, push, readBody, send, env: deps.storageEnv, now: deps.now,
+    config, metrics, push, readBody, send, session, env: deps.storageEnv, now: deps.now,
     store: store instanceof PgDiagnosisStore ? store.storageIncidentStore() : undefined,
   });
   // Keeps open diagnoses in step with vmalert. A resolved notification can be lost (a vmalert restart forgets its alerts).
@@ -629,7 +677,8 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
   });
 
   const handleRequest = async (req: IncomingMessage, res: ServerResponse, privateListener = false): Promise<void> => {
-    const url = new URL(req.url ?? '/', 'http://localhost');
+    const url = requestUrl(req);
+    if (!url) return send(res, 400, { error: 'The request target is not a valid URL' });
     const path = url.pathname.replace(/\/+$/, '') || '/';
     try {
       if (path === '/healthz') return send(res, 200, { ok: true });
@@ -643,6 +692,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
         return send(res, 404, { error: 'not found' });
       }
       if (path === ACP_PATH) {
+        if (config.acp.maxSessions === 0) return send(res, 404, { error: 'The ACP endpoint is off' });
         res.setHeader('upgrade', 'websocket');
         return send(res, 426, { error: 'Open /acp with a WebSocket upgrade and a bearer token' });
       }
@@ -694,29 +744,25 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
             await store.markResolved(alert.fingerprint, alert.endsAt ?? new Date().toISOString());
             continue;
           }
-          if ((await store.findByFingerprint(alert.fingerprint, alert.startsAt)) || (await store.get(diagnosisIdFor(alert.fingerprint, alert.startsAt)))) continue;
+          const known = (await store.findByFingerprint(alert.fingerprint, alert.startsAt)) ?? (await store.get(diagnosisIdFor(alert.fingerprint, alert.startsAt)));
+          // vmalert sends a firing alert again at each evaluation. One copy opens the record, and an incident that waits can start at a later copy.
+          if (known && !isWaiting(known)) continue;
           // The same alert fired again (vmalert restarted, or the alert flapped): it joins the open diagnosis. A failed one does not take it in, so a new run can retry.
-          const open = await store.findOpenByFingerprint(alert.fingerprint);
-          // A skipped incident takes the repeat while the setting is off. Once it is on, the repeat starts the investigation.
-          const switchedOn = await automaticForStart();
-          if (open && open.status !== 'failed' && (open.status !== 'skipped' || !switchedOn)) {
-            if (await store.attachFire(open.id, alert.startsAt)) metrics.inc('headlamp_agent_alert_repeats_merged_total');
+          const open = known ?? (await store.findOpenByFingerprint(alert.fingerprint));
+          // A skipped incident takes the repeat while nothing can start. Once something can, the repeat starts the investigation.
+          const cause = await skipCause();
+          if (open && open.status !== 'failed' && (open.status !== 'skipped' || cause)) {
+            if (!known && (await store.attachFire(open.id, alert.startsAt))) metrics.inc('headlamp_agent_alert_repeats_merged_total');
             continue;
           }
-          if (!switchedOn) {
+          if (!gate.eligible(alert).ok) continue;
+          if (cause) {
             // The incident opens and notifies. Only the investigation does not start.
-            if (!gate.eligible(alert).ok) continue;
-            const d = await runner.openSkipped(alert, 'webhook');
-            log('info', 'automatic investigation skipped: setting off', { id: d.id, alert: alert.name, path: 'webhook' });
+            const d = await runner.openSkipped(alert, 'webhook', cause);
+            log(cause === 'setting_off' ? 'info' : 'warn', `automatic investigation skipped: ${cause.replace('_', ' ')}`, { id: d.id, alert: alert.name, path: 'webhook' });
             // A race (two pods) or an older record can leave other open ones of this fingerprint. The newest stays, as on the start path.
             const folded = (await store.foldDuplicates(alert.fingerprint).catch(() => undefined))?.folded ?? 0;
             if (folded) metrics.inc('headlamp_agent_reconcile_folded_total', {}, folded);
-            continue;
-          }
-          const verdict = await gate.wants(alert);
-          if (!verdict.ok) continue;
-          if (!runner.configured) {
-            log('warn', 'alert not diagnosed: no model configured', { alert: alert.name });
             continue;
           }
           // The alert may pick a model. An unknown one falls back to the default.
@@ -730,8 +776,9 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
               log('warn', 'alert asks for an unknown model, using the default', { alert: alert.name, model: wanted, error: error instanceof Error ? error.message : String(error) });
             }
           }
+          if (!known) await runner.enqueue(alert, 'webhook', undefined, model);
+          else if (!(await runner.startWaiting(known.id, model))) continue;
           gate.record();
-          await runner.enqueue(alert, 'webhook', undefined, model);
           started++;
           // A race (two pods) or a failed older run can leave other open ones of this fingerprint. The newest stays.
           const folded = (await store.foldDuplicates(alert.fingerprint).catch(() => undefined))?.folded ?? 0;
@@ -869,7 +916,10 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
         // Publish a diagnosis an agent made elsewhere (the ACP agent in T3 Code, a CLI run).
         const parsed = publishSchema.safeParse(body);
         if (!parsed.success) throw new HttpError(400, z.prettifyError(parsed.error));
-        const d = await storePublished(store, parsed.data.diagnosis);
+        const d = await storePublished(store, parsed.data.diagnosis).catch(error => {
+          if (error instanceof PublishConflictError) throw new HttpError(409, error.message);
+          throw error;
+        });
         if (d.status === 'done') void push.notifyDiagnosis(d);
         return send(res, 201, { id: d.id });
       }
@@ -927,7 +977,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
           if (id && !action && req.method === 'GET') return send(res, 200, chats.get(id));
           if (id && !action && req.method === 'PATCH') return send(res, 200, await chats.patch(id, await chatBody(req, patchChatSchema)));
           if (id && !action && req.method === 'DELETE') {
-            chats.delete(id);
+            await chats.delete(id);
             res.writeHead(204, { 'cache-control': 'no-store' });
             return void res.end();
           }
@@ -936,7 +986,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
             return send(res, 202, await chats.send(id, body.text, body.model, body.push, body.identity));
           }
           if (id && action === 'cancel' && req.method === 'POST') {
-            chats.cancel(id);
+            await chats.cancel(id);
             return send(res, 200, { ok: true });
           }
         } catch (error) {
@@ -954,6 +1004,18 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
           if (id === 'config') return send(res, 200, launches.publicConfig());
           launches.requireEnabled();
           if (req.method === 'POST') guardWrite(req, config);
+          let caller: string | undefined;
+          // Before the body is read. The preview only reads, and it stores and starts nothing.
+          if (req.method === 'POST' && id !== 'preview') {
+            const auth = launchCaller(req);
+            if (!auth.ok) {
+              metrics.inc('headlamp_agent_launch_auth_failures_total', { reason: auth.reason });
+              log('warn', 'launch write refused', { reason: auth.reason });
+              if (auth.status === 403) return send(res, 403, { error: `The token needs the scope ${SCOPES.launch}` });
+              return send(res, 401, { error: `A launch needs a bearer token with the scope ${SCOPES.launch}, or the trusted Headlamp session` }, { 'www-authenticate': 'Bearer realm="headlamp-agent"' });
+            }
+            if (auth.name !== SESSION_OPERATOR) caller = auth.name;
+          }
           if (!id && req.method === 'GET') {
             const limit = Math.min(Number(url.searchParams.get('limit') ?? 50) || 50, 200);
             return send(res, 200, { launches: launchStore.list().slice(0, limit).map(launchSummary) });
@@ -961,7 +1023,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
           if (!id && req.method === 'POST') {
             const body = await chatBody(req, launchSchema);
             const { requestedBy, ...request } = body;
-            return send(res, 201, await launches.create(request, operator(req, requestedBy)));
+            return send(res, 201, await launches.create(request, operator(req, requestedBy, caller)));
           }
           if (id === 'preview') {
             const { requestedBy: _by, ...request } = await chatBody(req, launchSchema);
@@ -971,8 +1033,8 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
             const l = launchStore.get(id);
             return l ? send(res, 200, l) : send(res, 404, { error: 'not found' });
           }
-          if (id && action === 'approve' && req.method === 'POST') return send(res, 200, await launches.approve(id, operator(req, (await chatBody(req, decisionSchema)).by)));
-          if (id && action === 'reject' && req.method === 'POST') return send(res, 200, await launches.reject(id, operator(req, (await chatBody(req, decisionSchema)).by)));
+          if (id && action === 'approve' && req.method === 'POST') return send(res, 200, await launches.approve(id, operator(req, (await chatBody(req, decisionSchema)).by, caller)));
+          if (id && action === 'reject' && req.method === 'POST') return send(res, 200, await launches.reject(id, operator(req, (await chatBody(req, decisionSchema)).by, caller)));
           if (id && action === 'messages' && req.method === 'POST') return send(res, 202, await launches.message(id, (await chatBody(req, launchMessageSchema)).text));
         } catch (error) {
           if (error instanceof LaunchError) throw new HttpError(error.status, error.message);
@@ -1014,13 +1076,15 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
     }
   };
   server.on('upgrade', (req, socket, head) => {
-    const path = new URL(req.url ?? '/', 'http://localhost').pathname.replace(/\/+$/, '') || '/';
-    if (path === ACP_PATH) return acp.upgrade(req, socket, head);
+    // This runs before any authentication, and nothing catches an error that it throws.
+    const url = requestUrl(req);
+    if (url && url.pathname.replace(/\/+$/, '') === ACP_PATH) return acp.upgrade(req, socket, head);
     socket.on('error', () => undefined);
-    socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    // Without the destroy, a client that does not close its side keeps the socket open, also through a drain.
+    socket.end(`HTTP/1.1 ${url ? '404 Not Found' : '400 Bad Request'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`, () => socket.destroy());
   });
   // Session trust (see STORAGE_SESSION_PORT) lives only on this second listener, so the public route to the main port never reaches it.
-  const sessionServer = storage.sessionPort === undefined ? undefined : createServer(onRequest);
+  const sessionServer = session && createServer(onRequest);
 
   async function drain(): Promise<void> {
     // An ACP prompt in flight finishes first. Upgraded sockets keep the listener open until they close.
@@ -1064,17 +1128,17 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
         resolve();
       });
     });
-    if (sessionServer) {
+    if (session && sessionServer) {
       await new Promise<void>((resolve, reject) => {
         sessionServer.once('error', reject);
-        sessionServer.listen(storage.sessionPort, config.host, () => {
+        sessionServer.listen(session.port, config.host, () => {
           sessionServer.off('error', reject);
           resolve();
         });
       });
       const sessionAddress = sessionServer.address();
       if (!sessionAddress || typeof sessionAddress === 'string') throw new Error('Session listener has no TCP address');
-      storage.sessionBound(sessionAddress.port);
+      session.port = sessionAddress.port; // trust matches only the listener that was opened
     }
     if (privateServer && privateHttps) {
       await new Promise<void>((resolve, reject) => {
@@ -1112,5 +1176,5 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
   log('info', 'listening', { port, tools: runtime.registry.tools.size, modelConfigured: runner.configured });
   const privateAddress = privateServer?.address();
   const privateMcpPort = privateAddress && typeof privateAddress !== 'string' ? privateAddress.port : undefined;
-  return { port, sessionPort: sessionServer ? storage.sessionPort : undefined, privateMcpPort, close };
+  return { port, sessionPort: session?.port, privateMcpPort, close };
 }
