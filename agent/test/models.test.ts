@@ -114,7 +114,7 @@ describe('model routes config', () => {
     ]);
   });
 
-  it('blocks legacy AIS_GATEWAY_URL pointing to OAuth/retired providers, responses style, or spoofed headers', () => {
+  it('blocks legacy AIS_GATEWAY_URL pointing to OAuth/retired providers, encoded paths, query params, prefixes, responses style, or spoofed headers', () => {
     for (const url of [
       'https://gw.example.com/claude',
       'https://claude.gw.example.com/v1',
@@ -122,6 +122,15 @@ describe('model routes config', () => {
       'https://api.anthropic.com/v1',
       'https://api.openai.com/v1',
       'https://api.xai.example.com/v1',
+      'https://api.x.ai/v1',
+      'https://chatgpt.com/backend-api',
+      'https://gw.example.com/clau%64e',
+      'https://gw.example.com/app?app=claude',
+      'https://gw.example.com/claudepool',
+      'https://gw.example.com/claudecode',
+      'https://gw.example.com/codexa',
+      'https://gw.example.com/chatgpt',
+      'https://gw.example.com/x-ai/v1',
       'https://gw.example.com/kimi',
     ]) {
       const cfg = loadModelRoutes(env({ AIS_GATEWAY_URL: url, AIS_GATEWAY_TOKEN: 't', AGENT_MODEL: 'm' }));
@@ -136,8 +145,40 @@ describe('model routes config', () => {
     ).toThrow(/spoofed client header/i);
   });
 
+  it('blocks neutral routes declaring OAuth or retired model IDs', () => {
+    const blocked = JSON.stringify([
+      { id: 'neutral-c', style: 'anthropic', urlEnv: 'AIS_GATEWAY_N_URL', tokenEnv: 'AIS_GATEWAY_N_TOKEN', models: ['claude-sonnet-4-5'] },
+      { id: 'neutral-g', style: 'openai', urlEnv: 'AIS_GATEWAY_N_URL', tokenEnv: 'AIS_GATEWAY_N_TOKEN', models: ['grok-4'] },
+      { id: 'neutral-k', style: 'openai', urlEnv: 'AIS_GATEWAY_N_URL', tokenEnv: 'AIS_GATEWAY_N_TOKEN', models: ['kimi-k2'] },
+      { id: 'neutral-ok', style: 'openai', urlEnv: 'AIS_GATEWAY_N_URL', tokenEnv: 'AIS_GATEWAY_N_TOKEN', models: ['glm-5.3'] },
+    ]);
+    const cfg = loadModelRoutes(
+      env({
+        AGENT_MODEL_ROUTES: blocked,
+        AIS_GATEWAY_N_URL: 'https://gw.example.com/neutral',
+        AIS_GATEWAY_N_TOKEN: 't',
+      }),
+    );
+    expect(cfg.routes.map(r => r.id)).toEqual(['neutral-ok']);
+    expect(cfg.skipped).toEqual(['neutral-c', 'neutral-g', 'neutral-k']);
+  });
+
   it('rejects spoofed client headers on configured routes', () => {
-    for (const header of ['x-grok-client-version', 'x-client-version', 'x-custom-client-version', 'User-Agent', 'Anthropic-Beta', 'x-app', 'Originator']) {
+    for (const header of [
+      'x-grok-client-version',
+      'x-client-version',
+      'x-custom-client-version',
+      'client-version',
+      'User-Agent',
+      'Anthropic-Beta',
+      'openai-beta',
+      'x-app',
+      'Originator',
+      'chatgpt-account-id',
+      'x-stainless-lang',
+      'x-xai-token-auth',
+      'x-claude-code-session-id',
+    ]) {
       const spoofed = JSON.stringify([
         { id: 'zai', style: 'openai', urlEnv: 'AIS_GATEWAY_ZAI_URL', tokenEnv: 'AIS_GATEWAY_ZAI_TOKEN', headers: { [header]: 'val' } },
       ]);
@@ -344,9 +385,20 @@ describe('model client', () => {
     for (const r of blockedRoutes) {
       await expect(new ModelClient(r, 'm').complete(req)).rejects.toThrow(BlockedRouteError);
     }
+    await expect(new ModelClient(route('neutral', { baseUrl: 'https://gw.example.com/neutral' }), 'claude-sonnet-4-5').complete(req)).rejects.toThrow(BlockedRouteError);
     const c = new ModelCatalogue({ routes: [route('claude', { style: 'anthropic', models: ['m'] })], defaultModel: 'claude/m', skipped: [] });
     expect(await c.list()).toEqual([]);
     expect(await c.list({ waitMs: 20 })).toEqual([]);
+    expect(c.defaultOrder).toEqual([]);
+    expect(c.currentDefault()).toBe('');
+    const mixed = new ModelCatalogue({
+      routes: [route('claude', { style: 'anthropic', models: ['m'] }), route('zai', { models: ['z'] })],
+      defaultModel: 'claude/m',
+      defaultOrder: ['claude/m', 'zai/z'],
+      skipped: [],
+    });
+    expect(mixed.defaultOrder).toEqual(['zai/z']);
+    expect(mixed.currentDefault()).toBe('zai/z');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

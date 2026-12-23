@@ -22,8 +22,8 @@ export class BlockedRouteError extends Error {
 }
 
 /** Fail closed before any HTTP request leaves the process. */
-export function assertRouteAllowed(route: ModelRoute): void {
-  const reason = blockedRouteReason(route);
+export function assertRouteAllowed(route: ModelRoute, model?: string): void {
+  const reason = blockedRouteReason(model ? { ...route, models: [...(route.models ?? []), model] } : route);
   if (reason) throw new BlockedRouteError(route.id, reason);
   if (route.style !== 'anthropic' && route.style !== 'openai') {
     throw new BlockedRouteError(route.id, `Unsupported raw HTTP style "${String(route.style)}"`);
@@ -211,7 +211,7 @@ export class ModelClient implements ChatModel {
   }
 
   private dispatch(req: CompleteRequest, force: boolean, noTools?: 'none' | 'prompt'): Promise<Completion> {
-    assertRouteAllowed(this.route);
+    assertRouteAllowed(this.route, this.model);
     const tools = req.forceTool ? req.tools.filter(t => t.name === req.forceTool) : req.tools;
     const r: Req = {
       ...req,

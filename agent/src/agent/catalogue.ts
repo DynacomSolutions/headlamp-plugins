@@ -112,10 +112,23 @@ export class ModelCatalogue {
     return this.config.defaultModel;
   }
 
+  private isBlockedDefault(entry: string): boolean {
+    const q = this.qualified(entry);
+    if (q) return Boolean(blockedRouteReason({ ...q.route, models: [...(q.route.models ?? []), q.model] }));
+    const slash = entry.indexOf('/');
+    if (slash > 0 && slash < entry.length - 1) {
+      return Boolean(blockedRouteReason({ id: entry.slice(0, slash), models: [entry.slice(slash + 1)] }));
+    }
+    const leg = this.legacy();
+    if (leg) return Boolean(blockedRouteReason({ ...leg.route, models: [...(leg.route.models ?? []), entry] }));
+    return Boolean(blockedRouteReason({ id: 'gateway', models: [entry] }));
+  }
+
   /** The ordered default models. One entry when AGENT_MODEL holds one id. */
   get defaultOrder(): string[] {
     const order = this.config.defaultOrder;
-    return order?.length ? order : this.config.defaultModel ? [this.config.defaultModel] : [];
+    const raw = order?.length ? order : this.config.defaultModel ? [this.config.defaultModel] : [];
+    return raw.filter(entry => !this.isBlockedDefault(entry));
   }
 
   /** Counters and gauges of the default order go to these metrics. */
@@ -174,7 +187,7 @@ export class ModelCatalogue {
   /** The default model a run would try first now: the first one that is usable and not in a cool-down. */
   currentDefault(): string {
     const order = this.defaultOrder;
-    return order.find(id => this.qualified(id) && !this.isExhausted(id)) ?? order.find(id => this.qualified(id)) ?? this.config.defaultModel;
+    return order.find(id => this.qualified(id) && !this.isExhausted(id)) ?? order.find(id => this.qualified(id)) ?? order[0] ?? '';
   }
 
   /**
