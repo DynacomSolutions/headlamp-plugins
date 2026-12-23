@@ -51,6 +51,7 @@ const META: Record<string, Meta> = {
   headlamp_agent_acp_prompts_total: { type: 'counter', help: 'ACP prompts that ended, by result: ok, cancelled, failed (a failed diagnosis) or error.' },
   headlamp_agent_acp_errors_total: { type: 'counter', help: 'ACP endpoint errors by kind: limit (a place was refused), protocol (a bad frame or socket error) or upgrade (a bad upgrade request).' },
   headlamp_agent_acp_auth_failures_total: { type: 'counter', help: 'ACP upgrades that failed authentication, by reason: unconfigured, missing, invalid, scope or origin.' },
+  headlamp_agent_launch_auth_failures_total: { type: 'counter', help: 'Launch writes (create, approve, reject, message) refused for authentication, by reason: unconfigured, missing, invalid or scope.' },
 };
 
 const escape = (v: string): string => v.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/"/g, '\\"');
@@ -78,6 +79,7 @@ export class Metrics {
     for (const result of ['ok', 'cancelled', 'failed', 'error']) this.inc('headlamp_agent_acp_prompts_total', { result }, 0);
     for (const kind of ['limit', 'protocol', 'upgrade']) this.inc('headlamp_agent_acp_errors_total', { kind }, 0);
     for (const reason of ['unconfigured', 'missing', 'invalid', 'scope', 'origin']) this.inc('headlamp_agent_acp_auth_failures_total', { reason }, 0);
+    for (const reason of ['unconfigured', 'missing', 'invalid', 'scope']) this.inc('headlamp_agent_launch_auth_failures_total', { reason }, 0);
     this.set('headlamp_agent_acp_sessions', {}, 0);
     this.set('headlamp_agent_acp_connections', {}, 0);
   }

@@ -27,11 +27,12 @@ import { LaunchStore, type Launch } from './launch/store.js';
 import { T3Client, tokenFromFile } from './t3/client.js';
 import { PushError, PushService } from './push/service.js';
 import { Metrics } from './metrics.js';
+import { isTrustedSession, SESSION_OPERATOR, sessionTrust } from './storage/auth.js';
 import { storageHttp } from './storage/http.js';
 import { Reconciler, readVmalert } from './reconcile.js';
 import { AutomaticInvestigations } from './settings.js';
 import { ACP_PATH, AcpEndpoint } from './acp-endpoint.js';
-import { tokensFromFile } from './auth/scopes.js';
+import { checkBearer, SCOPES, tokensFromFile, type AuthResult } from './auth/scopes.js';
 import { WorkSource } from './work/source.js';
 
 const MAX_BODY = 1024 * 1024;
@@ -502,9 +503,9 @@ function settingCaller(req: IncomingMessage, claimed?: string): { by: string; vi
 }
 
 /** Who asked. The service proxy does not pass the user on, so this is a label for the record, not proof. */
-function operator(req: IncomingMessage, claimed?: string): string {
+function operator(req: IncomingMessage, claimed?: string, fallback = 'operator'): string {
   const header = req.headers['x-remote-user'] ?? req.headers['x-forwarded-user'];
-  const value = (Array.isArray(header) ? header[0] : header) || claimed || 'operator';
+  const value = (Array.isArray(header) ? header[0] : header) || claimed || fallback;
   return maskText(value.slice(0, 80));
 }
 
@@ -641,6 +642,16 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
   let draining = false;
   let rerunTurn: Promise<void> = Promise.resolve();
   runner.catalogue.attachMetrics(metrics);
+  // The ACP endpoint and the launch routes read the same token file.
+  const apiTokens = tokensFromFile(config.acp.tokensFile, message => log('warn', message, { setting: 'AGENT_API_TOKENS_FILE' }));
+  const session = sessionTrust(deps.storageEnv ?? process.env, config.port);
+  /**
+   * Who may create, approve, reject or message a launch: a bearer token with the scope `agent:launch`, or the trusted
+   * Headlamp session. The launched agent has its own tools and credentials, so a place in the network is not enough.
+   * Without a token file and without session trust, nobody may.
+   */
+  const launchCaller = (req: IncomingMessage): AuthResult =>
+    isTrustedSession(req, session) ? { ok: true, name: SESSION_OPERATOR, scopes: [SCOPES.launch] } : checkBearer(apiTokens(), req.headers.authorization, SCOPES.launch);
   // The incident agent over ACP on a WebSocket. It shares the registry, the store and the models with the rest of the service.
   const acp = new AcpEndpoint({
     config,
@@ -648,12 +659,12 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
     tools: runtime.toolHost(),
     store,
     metrics,
-    tokens: tokensFromFile(config.acp.tokensFile, message => log('warn', message, { endpoint: 'acp' })),
+    tokens: apiTokens,
     onPublished: d => void push.notifyDiagnosis(d),
     log,
   });
   const storage = await storageHttp({
-    config, metrics, push, readBody, send, env: deps.storageEnv, now: deps.now,
+    config, metrics, push, readBody, send, session, env: deps.storageEnv, now: deps.now,
     store: store instanceof PgDiagnosisStore ? store.storageIncidentStore() : undefined,
   });
   // Keeps open diagnoses in step with vmalert. A resolved notification can be lost (a vmalert restart forgets its alerts).
@@ -993,6 +1004,18 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
           if (id === 'config') return send(res, 200, launches.publicConfig());
           launches.requireEnabled();
           if (req.method === 'POST') guardWrite(req, config);
+          let caller: string | undefined;
+          // Before the body is read. The preview only reads, and it stores and starts nothing.
+          if (req.method === 'POST' && id !== 'preview') {
+            const auth = launchCaller(req);
+            if (!auth.ok) {
+              metrics.inc('headlamp_agent_launch_auth_failures_total', { reason: auth.reason });
+              log('warn', 'launch write refused', { reason: auth.reason });
+              if (auth.status === 403) return send(res, 403, { error: `The token needs the scope ${SCOPES.launch}` });
+              return send(res, 401, { error: `A launch needs a bearer token with the scope ${SCOPES.launch}, or the trusted Headlamp session` }, { 'www-authenticate': 'Bearer realm="headlamp-agent"' });
+            }
+            if (auth.name !== SESSION_OPERATOR) caller = auth.name;
+          }
           if (!id && req.method === 'GET') {
             const limit = Math.min(Number(url.searchParams.get('limit') ?? 50) || 50, 200);
             return send(res, 200, { launches: launchStore.list().slice(0, limit).map(launchSummary) });
@@ -1000,7 +1023,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
           if (!id && req.method === 'POST') {
             const body = await chatBody(req, launchSchema);
             const { requestedBy, ...request } = body;
-            return send(res, 201, await launches.create(request, operator(req, requestedBy)));
+            return send(res, 201, await launches.create(request, operator(req, requestedBy, caller)));
           }
           if (id === 'preview') {
             const { requestedBy: _by, ...request } = await chatBody(req, launchSchema);
@@ -1010,8 +1033,8 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
             const l = launchStore.get(id);
             return l ? send(res, 200, l) : send(res, 404, { error: 'not found' });
           }
-          if (id && action === 'approve' && req.method === 'POST') return send(res, 200, await launches.approve(id, operator(req, (await chatBody(req, decisionSchema)).by)));
-          if (id && action === 'reject' && req.method === 'POST') return send(res, 200, await launches.reject(id, operator(req, (await chatBody(req, decisionSchema)).by)));
+          if (id && action === 'approve' && req.method === 'POST') return send(res, 200, await launches.approve(id, operator(req, (await chatBody(req, decisionSchema)).by, caller)));
+          if (id && action === 'reject' && req.method === 'POST') return send(res, 200, await launches.reject(id, operator(req, (await chatBody(req, decisionSchema)).by, caller)));
           if (id && action === 'messages' && req.method === 'POST') return send(res, 202, await launches.message(id, (await chatBody(req, launchMessageSchema)).text));
         } catch (error) {
           if (error instanceof LaunchError) throw new HttpError(error.status, error.message);
@@ -1061,7 +1084,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
     socket.end(`HTTP/1.1 ${url ? '404 Not Found' : '400 Bad Request'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`, () => socket.destroy());
   });
   // Session trust (see STORAGE_SESSION_PORT) lives only on this second listener, so the public route to the main port never reaches it.
-  const sessionServer = storage.sessionPort === undefined ? undefined : createServer(onRequest);
+  const sessionServer = session && createServer(onRequest);
 
   async function drain(): Promise<void> {
     // An ACP prompt in flight finishes first. Upgraded sockets keep the listener open until they close.
@@ -1105,17 +1128,17 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
         resolve();
       });
     });
-    if (sessionServer) {
+    if (session && sessionServer) {
       await new Promise<void>((resolve, reject) => {
         sessionServer.once('error', reject);
-        sessionServer.listen(storage.sessionPort, config.host, () => {
+        sessionServer.listen(session.port, config.host, () => {
           sessionServer.off('error', reject);
           resolve();
         });
       });
       const sessionAddress = sessionServer.address();
       if (!sessionAddress || typeof sessionAddress === 'string') throw new Error('Session listener has no TCP address');
-      storage.sessionBound(sessionAddress.port);
+      session.port = sessionAddress.port; // trust matches only the listener that was opened
     }
     if (privateServer && privateHttps) {
       await new Promise<void>((resolve, reject) => {
@@ -1153,5 +1176,5 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
   log('info', 'listening', { port, tools: runtime.registry.tools.size, modelConfigured: runner.configured });
   const privateAddress = privateServer?.address();
   const privateMcpPort = privateAddress && typeof privateAddress !== 'string' ? privateAddress.port : undefined;
-  return { port, sessionPort: sessionServer ? storage.sessionPort : undefined, privateMcpPort, close };
+  return { port, sessionPort: session?.port, privateMcpPort, close };
 }

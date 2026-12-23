@@ -105,6 +105,35 @@ export function sessionNetworks(cidrs: readonly string[]): SessionNetworks | und
 
 export type KubernetesIdentity = { username: string; uid: string | null };
 
+/**
+ * The session trust of `STORAGE_SESSION_PROXY_CIDRS` and `STORAGE_SESSION_PORT`. The storage routes and the launch routes
+ * share it. Both settings or neither: session trust lives only on its own listener, never on the main port.
+ */
+export function sessionTrust(env: NodeJS.ProcessEnv, mainPort: number): SessionTrust | undefined {
+  try {
+    const networks = sessionNetworks(z.array(z.string().min(1).max(64)).max(64).parse(JSON.parse(env.STORAGE_SESSION_PROXY_CIDRS || '[]')));
+    const port = env.STORAGE_SESSION_PORT || undefined;
+    if (Boolean(networks) !== (port !== undefined)) throw new Error('Session trust needs both settings');
+    if (!networks) return undefined;
+    // 0 means the system picks one, so it can never be the main port.
+    if (!/^\d{1,5}$/.test(port!) || Number(port) > 65535 || (Number(port) !== 0 && Number(port) === mainPort)) throw new Error('Invalid session port');
+    return { networks, port: Number(port) };
+  } catch {
+    throw new Error('Invalid storage session proxy configuration');
+  }
+}
+
+/**
+ * True for a request of the trusted Headlamp session: it has no credential of any kind, and it came to the session
+ * listener from a trusted peer. kube-apiserver strips the user's credentials on the service proxy, so the peer address on
+ * the dedicated session port (never a forwarded header) is the only proof that Headlamp sent the request.
+ */
+export function isTrustedSession(req: IncomingMessage, session: SessionTrust | undefined): boolean {
+  return session !== undefined
+    && req.headers['x-storage-operator-token'] === undefined && req.headers.authorization === undefined && !headlampCookie(req.headers.cookie)
+    && req.socket.localPort === session.port && session.networks.has(req.socket.remoteAddress);
+}
+
 export type Operator = {
   name: string;
   identity: KubernetesIdentity;
@@ -127,12 +156,7 @@ export function operatorAuth(
     const standard = req.headers.authorization;
     const direct = explicit ?? standard;
     const token = direct === undefined ? cookieBearer(req.headers.cookie, headlampCluster) : bearer(direct);
-    if (
-      session && explicit === undefined && standard === undefined && !headlampCookie(req.headers.cookie)
-      && req.socket.localPort === session.port && session.networks.has(req.socket.remoteAddress)
-    ) {
-      // kube-apiserver strips the user's credentials on the service proxy, so the peer address on the
-      // dedicated session port (never a forwarded header) is the only proof that Headlamp sent the request.
+    if (isTrustedSession(req, session)) {
       if (verb !== 'get') {
         const origin = req.headers.origin;
         if (origin && !config.allowedOrigins.includes(origin)) throw new StorageError(403, 'Origin not allowed');

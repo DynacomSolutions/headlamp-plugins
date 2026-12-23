@@ -780,19 +780,20 @@ A revocation after the final authority check can occur while a provider request 
 
 Headlamp can run with the service account token and no per-user login. The Incidents plugin then
 calls the agent through the Kubernetes service proxy, and kube-apiserver removes the
-`Authorization` header. Without a token, the storage routes return 401.
+`Authorization` header. Without a token, the storage routes and the launch writes return 401.
 
 Set both `STORAGE_SESSION_PROXY_CIDRS` and `STORAGE_SESSION_PORT`. The agent then opens a second
 HTTP listener on the session port, with the same handler and the same shutdown and drain
 behaviour as the main listener. On that listener only, a request without any credential from
-the addresses in the CIDRs is the operator `headlamp-session`. This is the same trust as the chat
+the addresses in the CIDRs is the operator `headlamp-session`. It may use the storage routes and run
+agents (see [Agent launches](#agent-launches)). This is the same trust as the chat
 and diagnosis views. Rules:
 
 - The session port must be a different port from `PORT`. Publish it only to the service proxy: give it a Service port that no public route uses, and let the network policy admit only the proxy addresses. The main port never trusts a session, so a public route to it cannot become `headlamp-session`.
 - Set both variables or neither. One without the other stops the agent at start.
 - Each CIDR is at most 64 characters, the list has at most 64 entries, and no range is wider than `/24` (IPv4) or `/120` (IPv6). Use only the addresses of the proxy hops. A CIDR that holds pods lets any pod in it act as the operator.
 - The agent reads only the TCP peer address and the local port. It never reads `X-Forwarded-For` or other forwarded headers. An IPv4-mapped IPv6 address counts as its IPv4 address.
-- A request with any credential keeps the human-token path, where Kubernetes verifies the identity and the RBAC rights, and `STORAGE_OPERATOR_GROUPS` applies. Any `Authorization` header, any `X-Storage-Operator-Token` header (even an empty one) and any `headlamp-auth-` cookie count as a credential, and none of them can become a session. A human token cannot use the username `headlamp-session`.
+- A request with any credential is not a session. On the storage routes it keeps the human-token path, where Kubernetes verifies the identity and the RBAC rights, and `STORAGE_OPERATOR_GROUPS` applies. On the launch routes it needs a token with the scope `agent:launch`. Any `Authorization` header, any `X-Storage-Operator-Token` header (even an empty one) and any `headlamp-auth-` cookie count as a credential, and none of them can become a session. A human token cannot use the username `headlamp-session`.
 - A write needs a JSON body (415 otherwise). An `Origin` header, when present, must be in `ALLOWED_ORIGINS` (403 otherwise).
 - The scanner and reconcile routes keep their own machine tokens.
 
@@ -815,9 +816,31 @@ One operator may approve their own request. The record keeps who asked and who
 decided (`requestedBy`, `decidedBy`). The Kubernetes service proxy does not
 pass the user to this service, so these names come from the `x-remote-user` or
 `x-forwarded-user` header, then from the optional `requestedBy` or `by` body
-field, and are labels, not proof.
+field, then from the client name of the token. They are labels, not proof.
 
-**Who may call the routes.** The routes have no login of their own. They rely on
+**Who may run agents.** A launched agent has its own tools and credentials, so a
+place in the network is not enough to start one. The four launch writes (create,
+approve, reject and message) need one of these:
+
+- **A bearer token with the scope `agent:launch`** from the shared token file
+  (`AGENT_API_TOKENS_FILE`), for example
+  `[{ "name": "my-client", "token": "<at least 16 characters>", "scopes": ["agent:launch"] }]`.
+  No other scope gives this right. The MCP endpoint ignores the scope.
+- **The trusted Headlamp session.** kube-apiserver removes the `Authorization` header from a
+  proxied request, so the Incidents plugin cannot send a token. It sends these calls to the
+  Service port `session`, where the agent trusts the addresses of the proxy. Set
+  `STORAGE_SESSION_PROXY_CIDRS` and `STORAGE_SESSION_PORT` for this, and give the Service a port with
+  the name `session`. Storage incidents can stay off. See [Storage session trust](#storage-session-trust).
+
+Every other write gets 401, or 403 for a known token without the scope. The agent checks this
+before it reads the body. With no token file and no session trust, nobody can run an agent.
+`headlamp_agent_launch_auth_failures_total{reason}` counts the refused writes. The reads and
+`POST /api/launches/preview` stay open, because they start and store nothing.
+
+When you update from a version without this check, release the Incidents plugin first and then
+the agent. An older plugin uses the main port, so its launch writes get 401 from the new agent.
+
+**The network boundary.** The other routes have no login of their own. They rely on
 the network boundary of the deployment (a private network such as Tailscale and a
 Kubernetes NetworkPolicy) plus two checks on every write (`POST` on `/api/launches`,
 `/api/diagnoses` and `/api/chats`, `PATCH` on chats). A write needs the content type
@@ -903,8 +926,8 @@ fix and the incident. A cut part ends with `[cut]` inside its fence. The preambl
 fences and the rules always stay. Each part is masked on its own, so a masking pattern cannot
 reach past its fence.
 
-All routes answer JSON and have the same protection as `POST /api/diagnoses`.
-They answer 503 with the reason when launching is off. Only `GET
+All routes answer JSON. The writes, except the preview, need a login (see **Who may run agents**).
+All routes answer 503 with the reason when launching is off. Only `GET
 /api/launches/config` always answers.
 
 | Route | Answer |
@@ -974,7 +997,7 @@ turns launching off with a reason. It does not stop the service.
 | `AGENT_DIAGNOSIS_TIMEOUT_MS` | `480000` | Wall-clock limit of one diagnosis that the webhook, a rerun or a resume starts. Diagnoses run one after another, so it is shorter than a chat turn |
 | `AGENT_MAX_MODEL_CALLS` | `60` | Soft cap on the model calls of one run (at least 2). The call that reaches it must submit (diagnosis) or answer without tools (chat) |
 | `AGENT_ACP_MAX_SESSIONS` | `4` | ACP sessions that may be open at once on `/acp`. `0` turns the endpoint off |
-| `AGENT_API_TOKENS_FILE` | empty | JSON file of scoped bearer tokens, mounted from a Secret. Without it `/acp` answers 401 |
+| `AGENT_API_TOKENS_FILE` | empty | JSON file of scoped bearer tokens, mounted from a Secret. Without it `/acp` answers 401, and only the trusted Headlamp session can run agents |
 | `AGENT_MAX_CHAT_TURNS` | `3` | Chat turns that may run at once across all chats. More get a 429 |
 | `T3_URL` | – | Base URL of the T3 server. Launching agents is off without it |
 | `T3_TOKEN_FILE` | – | Path of a mounted file with the T3 bearer token (plain text, or the JSON of `t3 auth session issue --json`). Read on each use, so a rotated token needs no restart. Needs the scopes `orchestration:read` and `orchestration:operate` |
