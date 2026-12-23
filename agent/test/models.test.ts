@@ -671,6 +671,29 @@ describe('model client', () => {
     });
   });
 
+  describe('retry waits', () => {
+    afterEach(() => vi.useRealTimers());
+
+    it.each([
+      ['an error status', () => new Response('busy', { status: 503 }), 2000 + 4000, 'answered 503'],
+      ['a Retry-After header', () => new Response('busy', { status: 503, headers: { 'retry-after': '5' } }), 5000 + 5000, 'answered 503'],
+      ['a network error', () => Promise.reject(new TypeError('fetch failed')), 1500 + 3000, 'fetch failed'],
+    ])('waits between the three tries and not after the last one: %s', async (_name, answer, waits, message) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const calls = vi.fn(answer);
+      vi.stubGlobal('fetch', calls);
+      let failure: Error | undefined;
+      void new ModelClient(route('a1'), 'm').complete(req).catch(error => (failure = error));
+      await vi.advanceTimersByTimeAsync(waits - 1);
+      expect(calls).toHaveBeenCalledTimes(2);
+      expect(failure).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(calls).toHaveBeenCalledTimes(3);
+      expect(String(failure)).toContain(message);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
   describe('abort', () => {
     it('stops a retry wait when the signal aborts, at once', async () => {
       capture(() => new Response('busy', { status: 503 }));

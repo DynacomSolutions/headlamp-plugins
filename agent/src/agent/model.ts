@@ -233,7 +233,10 @@ export class ModelClient implements ChatModel {
   /** POST with retries on 429, 5xx and network errors. Returns the raw body text. */
   private async postText(url: string, headers: Record<string, string>, body: unknown, abort?: AbortSignal): Promise<string> {
     let lastError: unknown;
+    let wait = 0;
     for (let attempt = 0; attempt < 3; attempt++) {
+      // The wait belongs to the next try, so the last failure reaches the caller at once.
+      if (wait) await sleep(wait, abort);
       if (abort?.aborted) throw new Error('cancelled');
       try {
         const timeout = AbortSignal.timeout(this.route.timeoutMs);
@@ -249,12 +252,11 @@ export class ModelClient implements ChatModel {
         const retryable = !credential && ((res.status === 429 && !this.options.failFast429) || res.status >= 500);
         lastError = new ModelHttpError(res.status, text, parseRetryAfter(res.headers.get('retry-after')), answered);
         if (!retryable) break;
-        const wait = Math.min(Number(res.headers.get('retry-after') ?? 0) * 1000 || 2000 * (attempt + 1), 20_000);
-        await sleep(wait, abort);
+        wait = Math.min(Number(res.headers.get('retry-after') ?? 0) * 1000 || 2000 * (attempt + 1), 20_000);
       } catch (error) {
         if (abort?.aborted) throw new Error('cancelled');
         lastError = error;
-        await sleep(1500 * (attempt + 1), abort);
+        wait = 1500 * (attempt + 1);
       }
     }
     throw lastError instanceof Error ? lastError : new Error(String(lastError));
