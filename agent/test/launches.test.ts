@@ -216,6 +216,22 @@ describe('brief builder', () => {
     const brief = buildBrief({ preamble: '', purpose: `Use token ${FAKE_SECRET} now` });
     expect(brief).not.toContain(FAKE_SECRET);
   });
+
+  it('filters truncated legacy fix title and alert name from the purpose', () => {
+    const d = diagnosis('d1');
+    d.alert.name = 'VeryLongAlertNameThatGetsCutOffMidWordByTheLimit';
+    const fix = { index: 0, title: 'Restart the deployment and check that all replicas become ready soon', detail: 'x' };
+    const truncatedAlert = `${fix.title} (VeryLongAlertNameThat`;
+    const b1 = buildBrief({ preamble: '', purpose: truncatedAlert, diagnosis: d, fix });
+    const i1 = outsideFences(b1);
+    expect(i1).toContain('## Purpose\nthe requested fix (the incident)\n');
+    expect(i1).not.toContain('VeryLongAlertName');
+    const truncatedTitle = fix.title.slice(0, 40);
+    const b2 = buildBrief({ preamble: '', purpose: truncatedTitle, diagnosis: d, fix });
+    const i2 = outsideFences(b2);
+    expect(i2).toContain('## Purpose\nthe requested fix\n');
+    expect(i2).not.toContain('Restart the deployment');
+  });
 });
 
 describe('approval gate', () => {
@@ -243,6 +259,19 @@ describe('approval gate', () => {
     const req = fake.frames.find(f => f.tag === 'orchestration.launchThread')!.payload as any;
     expect(req).toMatchObject({ projectId: 'project-0', title: 'Incident agent: Fix the DNS drift', generateTitle: false, runtimeMode: 'full-access', interactionMode: 'default', workspaceStrategy: { type: 'root' }, modelSelection: { instanceId: 'provider-0', model: 'model-0' } });
     expect(req.initialMessage.text).toBe(l.brief);
+  });
+
+  it('sanitizes and masks the thread title using the filtered purpose', async () => {
+    const s = service();
+    const d = diagnosis();
+    const fixTitle = d.result!.fixes[0].title;
+    const l = await s.create({ purpose: `${fixTitle} (${d.alert.name}) with ${FAKE_SECRET}`, diagnosisId: 'd1', fix: 0 }, 'alice');
+    await s.approve(l.id, 'bob');
+    const req = fake.frames.find(f => f.tag === 'orchestration.launchThread')!.payload as any;
+    expect(req.title).toBe('Incident agent: the requested fix (the incident) with [masked]');
+    expect(req.title).not.toContain(fixTitle);
+    expect(req.title).not.toContain(d.alert.name);
+    expect(req.title).not.toContain(FAKE_SECRET);
   });
 
   it('uses the project of the request', async () => {
@@ -521,15 +550,16 @@ describe('HTTP API', () => {
   it('runs request, approve, tracking, message and list over HTTP', async () => {
     const { server, call } = await api();
     try {
-      const created = await call('POST', '/api/launches', { purpose: 'Fix DNS', projectKey: 'default' }, { 'x-remote-user': 'alice' });
+      const created = await call('POST', '/api/launches', { purpose: 'Fix DNS', projectKey: 'default', requestedBy: 'spoofed' }, { 'x-remote-user': 'alice' });
       expect(created.status).toBe(201);
-      expect(created.body).toMatchObject({ status: 'pending_approval', requestedBy: 'alice' });
+      // Verified bearer token caller name wins over x-remote-user and body requestedBy.
+      expect(created.body).toMatchObject({ status: 'pending_approval', requestedBy: 'launcher' });
       const id = created.body.id as string;
       expect(fake.connections).toBe(0);
       expect((await call('GET', `/api/launches/${id}`)).body.status).toBe('pending_approval');
-      const approved = await call('POST', `/api/launches/${id}/approve`, {}, { 'x-remote-user': 'bob' });
+      const approved = await call('POST', `/api/launches/${id}/approve`, { by: 'spoofed' }, { 'x-remote-user': 'bob' });
       expect(approved.status).toBe(200);
-      expect(approved.body).toMatchObject({ status: 'running', decidedBy: 'bob' });
+      expect(approved.body).toMatchObject({ status: 'running', decidedBy: 'launcher' });
       const msg = await call('POST', `/api/launches/${id}/messages`, { text: 'Go on.' });
       expect(msg.status).toBe(202);
       const list = await call('GET', '/api/launches?limit=10');
@@ -1047,11 +1077,11 @@ describe('who may run agents', () => {
     for (const [reason, count] of [['missing', 8], ['invalid', 4], ['scope', 4], ['unconfigured', 0]]) expect(metrics).toContain(`headlamp_agent_launch_auth_failures_total{reason="${reason}"} ${count}\n`);
 
     const auth = { authorization: bearer('launcher') };
-    // The record shows the client of the token when the request gives no name.
+    // The verified token name wins over a name in the request body or headers.
     const created = await call('POST', '/api/launches', { purpose: 'x' }, auth);
     expect(created).toMatchObject({ status: 201, body: { requestedBy: 'launcher' } });
     expect(await call('POST', `/api/launches/${created.body.id}/reject`, {}, auth)).toMatchObject({ status: 200, body: { status: 'rejected', decidedBy: 'launcher' } });
-    expect(await call('POST', `/api/launches/${id}/approve`, { by: 'bob' }, auth)).toMatchObject({ status: 200, body: { status: 'running', decidedBy: 'bob' } });
+    expect(await call('POST', `/api/launches/${id}/approve`, { by: 'bob' }, auth)).toMatchObject({ status: 200, body: { status: 'running', decidedBy: 'launcher' } });
     expect((await call('POST', `/api/launches/${id}/messages`, { text: 'Go on.' }, auth)).status).toBe(202);
   });
 

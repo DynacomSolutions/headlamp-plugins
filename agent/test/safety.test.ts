@@ -58,6 +58,17 @@ describe('masking of secrets inside text', () => {
     ['--token with an equals sign', `tool --token=${S} run`, `tool --token=${MASK} run`],
     ['a longer flag', `tool --db-password ${S}`, `tool --db-password ${MASK}`],
     ['a flag in a JSON list', json(['--password', S, '--log', 'info']), json(['--password', MASK, '--log', 'info'])],
+    ['an escaped quoted value', `password=\\"${S}\\"`, `password=${MASK}`],
+    ['an escaped quoted value with spaces', `password=\\"a ${S}\\"`, `password=${MASK}`],
+    ['a double-escaped quoted value', `password=\\\\"${S}\\\\"`, `password=${MASK}`],
+    ['a Cookie header', `Cookie: sid=${S}`, `Cookie: ${MASK}`],
+    ['SENTRY_DSN', `SENTRY_DSN=${S}`, `SENTRY_DSN=${MASK}`],
+    ['signing_key', `signing_key=${S}`, `signing_key=${MASK}`],
+    ['session_id', `session_id=${S}`, `session_id=${MASK}`],
+    ['webhook_url', `webhook_url=https://example.com/${S}`, `webhook_url=${MASK}`],
+    ['auth= and REDIS_AUTH=', `auth=${S} REDIS_AUTH=${S}`, `auth=${MASK} REDIS_AUTH=${MASK}`],
+    ['passwd', `passwd=${S}`, `passwd=${MASK}`],
+    ['nested secret key DB_PASS: token: X', `DB_PASS: token: ${S}`, `DB_PASS: token: ${MASK}`],
   ];
   it.each(forms)('masks %s', (_name, text, expected) => {
     expect(maskText(text)).toBe(expected);
@@ -73,6 +84,7 @@ describe('masking of secrets inside text', () => {
     'docker://registry:5000/app@sha256:abc',
     'bypass: true, compass=3',
     'proxy_pass http://backend:80;',
+    'author: Ada, auth_mode: none',
   ])('leaves %s alone', text => {
     // The rule for `key: value` in plain text leans towards masking, also for a reference.
     expect(maskText(text)).toBe(text.startsWith('secretName') ? `secretName: ${MASK}` : text);
@@ -85,6 +97,27 @@ describe('masking of secrets inside text', () => {
       bypass: 'on',
       env: [{ name: 'DB_PASS', value: MASK }, { name: 'ENCRYPTION_KEY', value: MASK }],
       args: ['--requirepass', MASK, '--port', '6379', '--token', '--debug'],
+    });
+  });
+
+  it('masks secret-named fields holding arrays or objects', () => {
+    const out = mask({
+      tokens: [S, 'second'],
+      password: [S],
+      secret: { nested: S, list: [S], secretKeyRef: { name: 'api', key: 'token' } },
+      basicAuth: { username: 'u', password: S },
+      env: [{ name: 'DB_PASS', value: [S] }],
+      tokenCount: 5,
+      tokensNum: 5,
+    });
+    expect(out).toEqual({
+      tokens: [MASK, MASK],
+      password: [MASK],
+      secret: { nested: MASK, list: [MASK], secretKeyRef: { name: 'api', key: 'token' } },
+      basicAuth: { username: MASK, password: MASK },
+      env: [{ name: 'DB_PASS', value: [MASK] }],
+      tokenCount: 5,
+      tokensNum: 5,
     });
   });
 

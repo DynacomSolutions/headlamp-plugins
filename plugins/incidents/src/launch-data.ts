@@ -46,11 +46,18 @@ async function write(s: Settings, path: string, body: unknown): Promise<unknown>
     );
   } catch (error) {
     const status = (error as { status?: number })?.status;
+    const message = error instanceof Error ? error.message : String(error ?? '');
     if (status === 401)
       throw new Error(
         "The agent did not accept this Headlamp session. Reload the page. If this stays, check the agent's STORAGE_SESSION_PROXY_CIDRS and STORAGE_SESSION_PORT."
       );
-    if (status === 403) throw new Error('You need permission to run agents.');
+    if (status === 403) {
+      if (/origin not allowed/i.test(message))
+        throw new Error(
+          'This page origin is not allowed to run agents. Add this Headlamp origin to ALLOWED_ORIGINS.'
+        );
+      throw new Error('You need permission to run agents.');
+    }
     throw error;
   }
 }

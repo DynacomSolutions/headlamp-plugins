@@ -502,10 +502,11 @@ function settingCaller(req: IncomingMessage, claimed?: string): { by: string; vi
   return { by: maskText(name.slice(0, 80)), via: 'direct' };
 }
 
-/** Who asked. The service proxy does not pass the user on, so this is a label for the record, not proof. */
-function operator(req: IncomingMessage, claimed?: string, fallback = 'operator'): string {
+/** Who asked. A verified token name wins. For a session call, the service proxy does not pass the user on, so this is a label for the record, not proof. */
+function operator(req: IncomingMessage, claimed?: string, verified?: string): string {
+  if (verified) return maskText(verified.slice(0, 80));
   const header = req.headers['x-remote-user'] ?? req.headers['x-forwarded-user'];
-  const value = (Array.isArray(header) ? header[0] : header) || claimed || fallback;
+  const value = (Array.isArray(header) ? header[0] : header) || claimed || 'operator';
   return maskText(value.slice(0, 80));
 }
 
