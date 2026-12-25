@@ -63,6 +63,7 @@ describe('masking of secrets inside text', () => {
     ['a double-escaped quoted value', `password=\\\\"${S}\\\\"`, `password=${MASK}`],
     ['a Cookie header', `Cookie: sid=${S}`, `Cookie: ${MASK}`],
     ['a multi-pair Cookie header', `Cookie: theme=dark; sid=${S}`, `Cookie: ${MASK}`],
+    ['a Cookie header with bare first segment', `Cookie: foo; sid=${S}`, `Cookie: ${MASK}`],
     ['a Cookie header with quoted value and trailing text', `Cookie: theme="dark mode"; sid=${S}; csrf=xyz status=200`, `Cookie: ${MASK} status=200`],
     ['a Set-Cookie header', `Set-Cookie: sid=${S}; Path=/; HttpOnly`, `Set-Cookie: ${MASK}`],
     ['SENTRY_DSN', `SENTRY_DSN=${S}`, `SENTRY_DSN=${MASK}`],
@@ -86,6 +87,11 @@ describe('masking of secrets inside text', () => {
     ['flow-style list under auth', `auth: [token: ${S}]`, `auth: ${MASK}]`],
     ['flow-style map under cookie', `cookie: {password: ${S}}`, `cookie: ${MASK}}`],
     ['flow-style map under dsn', `dsn: {password: ${S}}`, `dsn: ${MASK}}`],
+    ['nested key with spaces around =', `auth: password = ${S}`, `auth: ${MASK}`],
+    ['YAML nested key with spaces around =', `auth:\n  password = ${S}`, `auth:\n  ${MASK}`],
+    ['deeply nested YAML chain (>4 keys)', `auth:\n  a:\n    b:\n      c:\n        d:\n          password: ${S}`, `auth:\n  ${MASK}`],
+    ['YAML empty-value chain before secret', `password:\nuser:\nhost:\nport:\nname:\ntoken: ${S}`, `password:\n${MASK}`],
+    ['unclosed quote before nested secret', `auth: config: "password: ${S}`, `auth: ${MASK}`],
   ];
   it.each(forms)('masks %s', (_name, text, expected) => {
     expect(maskText(text)).toBe(expected);
