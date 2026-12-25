@@ -97,6 +97,9 @@ describe('masking of secrets inside text', () => {
     ['unclosed double quote with nested config and single-quoted secret', `auth: config: "password: '${S}' x`, `auth: ${MASK} x`],
     ['unclosed single quote with unclosed double quote', `auth: 'password: "${S}`, `auth: ${MASK}`],
     ['unclosed double quote with escaped quote before secret', `auth: "password: \\"${S}`, `auth: ${MASK}`],
+    ['same-type inner quotes in connection string', `connection_string="Server=db;Password="${S}";"`, `connection_string=${MASK};"`],
+    ['same-type inner quotes in dsn', `dsn="host=db password="${S}" user=x"`, `dsn=${MASK} user=x"`],
+    ['same-type inner quotes in nested auth', `auth: "password: "${S}""`, `auth: ${MASK}"`],
   ];
   it.each(forms)('masks %s', (_name, text, expected) => {
     expect(maskText(text)).toBe(expected);
