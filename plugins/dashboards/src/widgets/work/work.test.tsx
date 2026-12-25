@@ -13,7 +13,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
 }));
 
 import { parsePanel } from '../panels/model';
-import { flattenTree, formatAge, joinWork, visibleRows } from './join';
+import { flattenTree, formatAge, joinWork } from './join';
 import { WorkView } from './WorkView';
 
 afterEach(cleanup);
@@ -85,30 +85,40 @@ describe('joinWork', () => {
   });
 });
 
-describe('visibleRows', () => {
-  it('shows every row when they fit', () => {
-    expect(visibleRows(3, 3 * 42)).toBe(3);
-    expect(visibleRows(0, 0)).toBe(0);
-  });
-  it('keeps room for the +N more line when rows are cut', () => {
-    expect(visibleRows(20, 10 * 42)).toBe(9);
-    expect(visibleRows(5, 10)).toBe(0);
-  });
-});
-
 describe('WorkView', () => {
-  const view = (fit: boolean, model = joinWork(FULL, NOW)) =>
+  const view = (compact = false, model = joinWork(FULL, NOW)) =>
     render(
       <ThemeProvider theme={createTheme({ palette: { mode: 'dark' } })}>
-        <WorkView model={model} fit={fit} />
+        <WorkView model={model} compact={compact} />
       </ThemeProvider>
     );
 
-  it('draws plain text only: no link, no new window', () => {
+  it('draws plain text only inside a vertical ScrollArea with horizontal overflow clipped', () => {
     const { container } = view(false);
     expect(container.querySelectorAll('a, [href], [target]')).toHaveLength(0);
     expect(container.querySelectorAll('[data-work-item]')).toHaveLength(3);
     expect(container.textContent).toContain('node-b · waiting on 2 background tasks');
+    expect(container.querySelector('[data-work-more]')).toBeNull();
+    const area = container.querySelector('[data-scroll-area]') as HTMLElement;
+    expect(area).not.toBeNull();
+    expect(area.getAttribute('aria-label')).toBe('Work in flight');
+    expect(getComputedStyle(area).overflowY).toBe('auto');
+    expect(getComputedStyle(area).overflowX).toBe('hidden');
+    const list = area.firstElementChild as HTMLElement;
+    expect(list.hasAttribute('data-work-list')).toBe(true);
+    expect(getComputedStyle(list).minWidth).toMatch(/^0(px)?$/);
+    expect(getComputedStyle(list).overflowX).toBe('hidden');
+  });
+
+  it('keeps all rows scrollable in compact/kiosk mode with no +N more cutoff', () => {
+    const many = panel(
+      Array.from({ length: 25 }, (_, i) =>
+        item(`Long running task ${i + 1}`, 'worker-1', 'waiting on check', ago((i + 1) * MIN))
+      )
+    );
+    const { container } = view(true, joinWork(many, NOW));
+    expect(container.querySelector('[data-scroll-area]')).not.toBeNull();
+    expect(container.querySelectorAll('[data-work-item]')).toHaveLength(25);
     expect(container.querySelector('[data-work-more]')).toBeNull();
   });
 
@@ -197,10 +207,10 @@ describe('work tree', () => {
     expect(flattenTree(m.projects, new Set(['t:n1:r1'])).filter(l => l.kind === 'thread')).toHaveLength(4);
   });
 
-  const view = (fit: boolean) =>
+  const view = (compact = false) =>
     render(
       <ThemeProvider theme={createTheme({ palette: { mode: 'dark' } })}>
-        <WorkView model={joinWork(TREE, NOW)} fit={fit} />
+        <WorkView model={joinWork(TREE, NOW)} compact={compact} />
       </ThemeProvider>
     );
 

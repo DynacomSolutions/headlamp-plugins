@@ -3,7 +3,7 @@
  * sends one item row for each agent thread that is not idle, already in the right order (failed
  * first, then waiting, then running, the longest first). The `meta` of a row holds the thread
  * state, the node and the ISO time since the thread is in that state. This file turns that into a
- * model and also holds the age text and the row budget of a box with no scrollbar.
+ * model and also holds the age text and row height.
  */
 import type { PanelModel, PanelRow, PanelRowIcon, PanelStatus, Stat } from '../panels/model';
 
@@ -167,15 +167,5 @@ export function joinWork(panel: PanelModel | null | undefined, now: number = Dat
   return { stats: (panel?.stats ?? []).slice(0, 3), items, projects: buildTree(items), summary: panel?.summary ?? '', status: panel?.status ?? 'unknown' };
 }
 
-/** The height of one row and of the "+N more" line, in px. */
+/** The height of one row, in px. */
 export const ITEM_HEIGHT = 42;
-export const MORE_HEIGHT = 22;
-
-/**
- * How many of `total` rows fit in `available` px, with no scrollbar. When not all rows fit, the
- * last line is "+N more", so it takes room too.
- */
-export function visibleRows(total: number, available: number, itemHeight = ITEM_HEIGHT, moreHeight = MORE_HEIGHT): number {
-  if (total * itemHeight <= available) return total;
-  return Math.max(0, Math.floor((available - moreHeight) / itemHeight));
-}

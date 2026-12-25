@@ -59,8 +59,17 @@ export function WorkWidget({
         </Alert>
       )}
       {!none && (
-        <Box sx={{ flex: '1 1 0', minHeight: 0, minWidth: 0 }}>
-          <WorkView model={model} fit={!!kiosk && !focused} focused={focused} source={source} />
+        <Box
+          sx={{
+            flex: '1 1 0',
+            minHeight: 0,
+            minWidth: 0,
+            display: 'flex',
+            flexDirection: 'column',
+            overflow: 'hidden',
+          }}
+        >
+          <WorkView model={model} compact={!!kiosk || !!focused} source={source} />
         </Box>
       )}
     </Box>
