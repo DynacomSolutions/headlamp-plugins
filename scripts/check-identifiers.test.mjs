@@ -173,6 +173,12 @@ test('check-bundle.sh preserves regex quantifiers with commas inside braces', ()
   assert.match(leak.out, /main\.js:1$/m);
   const clean = checkBundle('other', 'none,secretcor{2,3}p,last', { 'main.js': 'x="secretcorp"\n' });
   assert.equal(clean.status, 0, clean.out);
+
+  for (const extra of ['foo[{],secretorg', 'foo{,secretorg', 'a{2,secretorg']) {
+    const r = checkBundle('other', extra, { 'main.js': 'x="secretorg"\n' });
+    assert.equal(r.status, 1, `${extra}: ${r.out}`);
+    assert.match(r.out, /main\.js:1$/m);
+  }
 });
 
 test('--all uses NUL-safe listing and --require-denylist fails on empty file list', () => {

@@ -36,7 +36,6 @@ fi
 if [ -n "${IDENTIFIERS_DENYLIST_EXTRA:-}" ]; then
   printf '%s\n' "$IDENTIFIERS_DENYLIST_EXTRA" | awk '
     {
-      depth = 0
       out = ""
       len = length($0)
       for (i = 1; i <= len; i++) {
@@ -46,9 +45,12 @@ if [ -n "${IDENTIFIERS_DENYLIST_EXTRA:-}" ]; then
           i++
           continue
         }
-        if (c == "{") depth++
-        else if (c == "}" && depth > 0) depth--
-        if (c == "," && depth == 0) {
+        if (c == "{" && match(substr($0, i), /^\{([0-9]+,[0-9]*|,[0-9]+)\}/)) {
+          out = out substr($0, i, RLENGTH)
+          i += RLENGTH - 1
+          continue
+        }
+        if (c == ",") {
           print out
           out = ""
         } else {
