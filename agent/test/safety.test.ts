@@ -74,6 +74,11 @@ describe('masking of secrets inside text', () => {
     ['nested secret key DB_PASS: token: X', `DB_PASS: token: ${S}`, `DB_PASS: ${MASK}`],
     ['deeply nested secret keys', `DB_PASS: token: secret: ${S}`, `DB_PASS: ${MASK}`],
     ['secret-prefixed token before colon', `invalid token: secret_${S}: unauthorized`, `invalid token: ${MASK}`],
+    ['YAML cookie block with nested secret', `cookie:\n  secret: ${S}`, `cookie:\n  ${MASK}`],
+    ['YAML auth block with prefixed password', `auth:\n  adminPassword: ${S}`, `auth:\n  ${MASK}`],
+    ['YAML auth block with DB_PASS', `auth:\n  DB_PASS: ${S}`, `auth:\n  ${MASK}`],
+    ['YAML cookie block with prefixed token', `cookie:\n  my_token: ${S}`, `cookie:\n  ${MASK}`],
+    ['inline auth with prefixed password', `auth: adminPassword: ${S}`, `auth: ${MASK}`],
   ];
   it.each(forms)('masks %s', (_name, text, expected) => {
     expect(maskText(text)).toBe(expected);
