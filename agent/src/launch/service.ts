@@ -4,7 +4,7 @@ import { maskText } from '../mask.js';
 import type { LaunchConfig } from '../config.js';
 import type { DiagnosisStore } from '../store.js';
 import { T3Error, type T3Client } from '../t3/client.js';
-import { buildBrief } from './brief.js';
+import { buildBrief, trustedPurpose } from './brief.js';
 import { ACTIVE_STATUSES, FINAL_STATUSES, type Launch, type LaunchFix, type LaunchStore } from './store.js';
 import { mapProjection } from './timeline.js';
 
@@ -226,13 +226,15 @@ export class LaunchService {
       return { launch: next, projectId: project.projectId };
     });
     const l = launching.launch;
+    const diagnosis = l.source.diagnosisId ? await this.o.diagnoses.get(l.source.diagnosisId) : undefined;
+    const safeTitle = maskText(trustedPurpose({ purpose: l.purpose, diagnosis, fix: l.source.fix })).replace(/\s+/g, ' ').trim();
     this.inflight.add(id);
     try {
       try {
         await t3.launchThread({
           threadId,
           projectId: launching.projectId,
-          title: `Incident agent: ${l.purpose}`.slice(0, 200),
+          title: `Incident agent: ${safeTitle || 'incident'}`.slice(0, 200),
           modelSelection: { instanceId: l.model.instanceId, model: l.model.model, ...(this.o.config.settings.model.options ? { options: this.o.config.settings.model.options } : {}) },
           text: l.brief,
         });

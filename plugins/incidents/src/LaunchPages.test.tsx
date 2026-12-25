@@ -124,15 +124,17 @@ describe('launch calls', () => {
   });
 
   it('explain a 401 and a 403, and keep any other error', async () => {
-    const failWith = (status: number) =>
-      request.mockRejectedValue(Object.assign(new Error('Text of the server'), { status }));
+    const failWith = (status: number, message = 'Text of the server') =>
+      request.mockRejectedValue(Object.assign(new Error(message), { status }));
     for (const [path, call] of writes) {
       failWith(401);
       await expect(call(), path).rejects.toThrow(
         /did not accept this Headlamp session.*STORAGE_SESSION_PROXY_CIDRS/
       );
-      failWith(403);
+      failWith(403, 'Forbidden - undefined');
       await expect(call(), path).rejects.toThrow('You need permission to run agents.');
+      failWith(403, 'Forbidden - Origin not allowed');
+      await expect(call(), path).rejects.toThrow(/origin is not allowed.*ALLOWED_ORIGINS/i);
       failWith(409);
       await expect(call(), path).rejects.toThrow('Text of the server');
     }

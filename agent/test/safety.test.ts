@@ -58,6 +58,55 @@ describe('masking of secrets inside text', () => {
     ['--token with an equals sign', `tool --token=${S} run`, `tool --token=${MASK} run`],
     ['a longer flag', `tool --db-password ${S}`, `tool --db-password ${MASK}`],
     ['a flag in a JSON list', json(['--password', S, '--log', 'info']), json(['--password', MASK, '--log', 'info'])],
+    ['an escaped quoted value', `password=\\"${S}\\"`, `password=${MASK}`],
+    ['an escaped quoted value with spaces', `password=\\"a ${S}\\"`, `password=${MASK}`],
+    ['a double-escaped quoted value', `password=\\\\"${S}\\\\"`, `password=${MASK}`],
+    ['a Cookie header', `Cookie: sid=${S}`, `Cookie: ${MASK}`],
+    ['a multi-pair Cookie header', `Cookie: theme=dark; sid=${S}`, `Cookie: ${MASK}`],
+    ['a Cookie header with bare first segment', `Cookie: foo; sid=${S}`, `Cookie: ${MASK}`],
+    ['a Cookie header with quoted value and trailing text', `Cookie: theme="dark mode"; sid=${S}; csrf=xyz status=200`, `Cookie: ${MASK} status=200`],
+    ['a Set-Cookie header', `Set-Cookie: sid=${S}; Path=/; HttpOnly`, `Set-Cookie: ${MASK}`],
+    ['SENTRY_DSN', `SENTRY_DSN=${S}`, `SENTRY_DSN=${MASK}`],
+    ['signing_key', `signing_key=${S}`, `signing_key=${MASK}`],
+    ['session_id', `session_id=${S}`, `session_id=${MASK}`],
+    ['webhook_url', `webhook_url=https://example.com/${S}`, `webhook_url=${MASK}`],
+    ['auth= and REDIS_AUTH=', `auth=${S} REDIS_AUTH=${S}`, `auth=${MASK} REDIS_AUTH=${MASK}`],
+    ['passwd', `passwd=${S}`, `passwd=${MASK}`],
+    ['nested secret key DB_PASS: token: X', `DB_PASS: token: ${S}`, `DB_PASS: ${MASK}`],
+    ['deeply nested secret keys', `DB_PASS: token: secret: ${S}`, `DB_PASS: ${MASK}`],
+    ['secret-prefixed token before colon', `invalid token: secret_${S}: unauthorized`, `invalid token: ${MASK}`],
+    ['YAML cookie block with nested secret', `cookie:\n  secret: ${S}`, `cookie:\n  ${MASK}`],
+    ['YAML auth block with prefixed password', `auth:\n  adminPassword: ${S}`, `auth:\n  ${MASK}`],
+    ['YAML auth block with camel-case Pass', `auth:\n  smtpPass: ${S}`, `auth:\n  ${MASK}`],
+    ['inline auth with camel-case Pass', `auth: smtpPass: ${S}`, `auth: ${MASK}`],
+    ['YAML auth block with DB_PASS', `auth:\n  DB_PASS: ${S}`, `auth:\n  ${MASK}`],
+    ['YAML cookie block with prefixed token', `cookie:\n  my_token: ${S}`, `cookie:\n  ${MASK}`],
+    ['inline auth with prefixed password', `auth: adminPassword: ${S}`, `auth: ${MASK}`],
+    ['flow-style map under auth', `auth: {password: ${S}}`, `auth: ${MASK}}`],
+    ['flow-style map with trailing field under auth', `auth: {token: ${S}, user: x}`, `auth: ${MASK}, user: x}`],
+    ['flow-style list under auth', `auth: [token: ${S}]`, `auth: ${MASK}]`],
+    ['flow-style map under cookie', `cookie: {password: ${S}}`, `cookie: ${MASK}}`],
+    ['flow-style map under dsn', `dsn: {password: ${S}}`, `dsn: ${MASK}}`],
+    ['nested key with spaces around =', `auth: password = ${S}`, `auth: ${MASK}`],
+    ['YAML nested key with spaces around =', `auth:\n  password = ${S}`, `auth:\n  ${MASK}`],
+    ['deeply nested YAML chain (>4 keys)', `auth:\n  a:\n    b:\n      c:\n        d:\n          password: ${S}`, `auth:\n  ${MASK}`],
+    ['YAML empty-value chain before secret', `password:\nuser:\nhost:\nport:\nname:\ntoken: ${S}`, `password:\n${MASK}`],
+    ['unclosed quote before nested secret', `auth: config: "password: ${S}`, `auth: ${MASK}`],
+    ['unclosed quote with single-quoted secret inside dsn', `dsn="password='${S}' host=db`, `dsn=${MASK} host=db`],
+    ['unclosed double quote with unclosed single quote', `auth: "password: '${S}`, `auth: ${MASK}`],
+    ['unclosed double quote with nested config and single-quoted secret', `auth: config: "password: '${S}' x`, `auth: ${MASK} x`],
+    ['unclosed single quote with unclosed double quote', `auth: 'password: "${S}`, `auth: ${MASK}`],
+    ['unclosed double quote with escaped quote before secret', `auth: "password: \\"${S}`, `auth: ${MASK}`],
+    ['same-type inner quotes in connection string', `connection_string="Server=db;Password="${S}";"`, `connection_string=${MASK};"`],
+    ['same-type inner quotes in dsn', `dsn="host=db password="${S}" user=x"`, `dsn=${MASK} user=x"`],
+    ['same-type inner quotes in nested auth', `auth: "password: "${S}""`, `auth: ${MASK}"`],
+    ['same-type inner quotes followed by nested key in dsn', `dsn="host="password: ${S}"`, `dsn=${MASK}`],
+    ['same-type inner quotes followed by quoted nested value in dsn', `dsn="host="password="${S}""`, `dsn=${MASK}`],
+    ['same-type inner quotes followed by spaced nested key', `connection_string="Server="Password = "${S}"`, `connection_string=${MASK}`],
+    ['same-type inner quotes followed by nested key in auth', `auth: "config: "password: ${S}""`, `auth: ${MASK}"`],
+    ['base64 padding quote followed by nested secret', `token="YWJj="secret: ${S}`, `token=${MASK}`],
+    ['Puppet Hiera auth::password key', `nova::keystone::auth::password: '${S}'`, `nova::keystone::auth::password: ${MASK}`],
+    ['module-scoped auth::token key', `auth::token="${S}"`, `auth::token=${MASK}`],
   ];
   it.each(forms)('masks %s', (_name, text, expected) => {
     expect(maskText(text)).toBe(expected);
@@ -73,6 +122,7 @@ describe('masking of secrets inside text', () => {
     'docker://registry:5000/app@sha256:abc',
     'bypass: true, compass=3',
     'proxy_pass http://backend:80;',
+    'author: Ada, auth_mode: none',
   ])('leaves %s alone', text => {
     // The rule for `key: value` in plain text leans towards masking, also for a reference.
     expect(maskText(text)).toBe(text.startsWith('secretName') ? `secretName: ${MASK}` : text);
@@ -88,9 +138,30 @@ describe('masking of secrets inside text', () => {
     });
   });
 
+  it('masks secret-named fields holding arrays or objects', () => {
+    const out = mask({
+      tokens: [S, 'second'],
+      password: [S],
+      secret: { nested: S, list: [S], secretKeyRef: { name: 'api', key: 'token' } },
+      basicAuth: { username: 'u', password: S },
+      env: [{ name: 'DB_PASS', value: [S] }],
+      tokenCount: 5,
+      tokensNum: 5,
+    });
+    expect(out).toEqual({
+      tokens: [MASK, MASK],
+      password: [MASK],
+      secret: { nested: MASK, list: [MASK], secretKeyRef: { name: 'api', key: 'token' } },
+      basicAuth: { username: MASK, password: MASK },
+      env: [{ name: 'DB_PASS', value: [MASK] }],
+      tokenCount: 5,
+      tokensNum: 5,
+    });
+  });
+
   it('masks a long unbroken text in milliseconds', () => {
     // The old pattern needed about 5 seconds for the first of these. The limit leaves room for a slow test machine.
-    for (const seed of ['a.', 'a-', 'eyJ-', 'token', 'x://y:', '"a":"', '\\"', 'password=\\', '-----BEGIN ']) {
+    for (const seed of ['a.', 'a-', 'eyJ-', 'token', 'x://y:', '"a":"', '\\"', 'password=\\', '-----BEGIN ', 'Cookie: a;', 'token: secret_a: ']) {
       const text = seed.repeat(Math.ceil(48_000 / seed.length)).slice(0, 48_000);
       const start = performance.now();
       maskText(text);

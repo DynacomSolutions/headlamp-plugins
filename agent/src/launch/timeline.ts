@@ -139,7 +139,7 @@ export function mapProjection(p: ThreadProjection): Tracked {
 
   const assistant = [...p.messages].reverse().find(m => m.role === 'assistant' && m.text.trim() !== '');
   const streaming = p.messages.some(m => m.role === 'assistant' && m.streaming);
-  const lastReply = assistant ? maskText(clip(assistant.text, REPLY_CHARS)) : undefined;
+  const lastReply = assistant ? clip(maskText(assistant.text), REPLY_CHARS) : undefined;
   const pending = p.runtimeRequests.some(r => r.status === 'pending');
   const errorItem = [...p.turnItems].reverse().find(i => str(i.type) === 'error');
   const failure = errorItem?.failure;

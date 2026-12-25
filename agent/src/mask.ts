@@ -8,9 +8,34 @@
 
 export const MASK = '[masked]';
 
+/** Shared secret words used for object/env field names, text `key=value` pairs and flags. */
+const SECRET_WORDS = [
+  'passw(?:or)?d',
+  'passwd',
+  'pwd',
+  'passphrase',
+  'secret',
+  'token',
+  'api[_-]?key',
+  'access[_-]?key',
+  'private[_-]?key',
+  'encryption[_-]?key',
+  'client[_-]?secret',
+  'credential',
+  'authorization',
+  'basic[_-]?auth',
+  'auth[_-]?token',
+  'cookie',
+  'session[_-]?id',
+  'signing[_-]?key',
+  'dsn',
+  'webhook[_-]?url',
+  'connection[_-]?string',
+];
+/** The secret words in a `key=value` pair and in a command line flag. */
+const WORD = SECRET_WORDS.join('|');
 /** Names of fields, env vars and keys whose values are secret whatever they look like. */
-const SECRET_NAME =
-  /(passw(or)?d|passwd|pwd|passphrase|secret|token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|encryption[_-]?key|client[_-]?secret|credential|authorization|^auth$|basic[_-]?auth|auth[_-]?token|cookie|session[_-]?id|signing[_-]?key|dsn|webhook[_-]?url|connection[_-]?string)/i;
+const SECRET_NAME = new RegExp(`(${WORD}|^auth$)`, 'i');
 
 /** `pass` as the last word of a name: `pass`, `DB_PASS`, `redis.pass`. Not `bypass`. */
 const PASS_NAME = /(^|[^a-z0-9])pass\d*$/i;
@@ -24,13 +49,17 @@ function secretName(name: string): boolean {
   return (SECRET_NAME.test(name) || PASS_NAME.test(name) || PASS_CAMEL.test(name)) && !SAFE_NAME.test(name);
 }
 
-/** The secret words in a `key=value` pair and in a command line flag. */
-const WORD = 'passw(?:or)?d|pwd|passphrase|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|encryption[_-]?key|credential';
 const SEPARATOR = String.raw`(\s{0,64}[=:]\s{0,64})`;
 /** A value that is masked whole stays as it is, so a second pass changes nothing. */
-const NOT_MASKED = String.raw`(?!\[masked\]|"\[masked\]"|'\[masked\]')`;
-/** A quoted value, or one word. A quote with no end (a line that was cut) counts as part of the word. */
-const VALUE = String.raw`${NOT_MASKED}(?:"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|["']?[^\s,;&"'}\]]+)`;
+const NOT_MASKED = String.raw`(?!\[masked\]|"\[masked\]"|'\[masked\]'|\\{1,15}"\[masked\]\\{1,15}")`;
+/** A nested key prefix (`DB_PASS: token: X`, `auth:\n  smtpPass: X`, `auth: {password: X}`, `auth: password = X`) is masked together with its value. */
+const NESTED_PREFIX = String.raw`(?:[\[{]\s{0,8}){0,4}[^\s,;&"'}\]\[=:]{1,128}\s{0,64}[=:]\s{0,64}`;
+/** A quoted value (including escaped JSON quotes), or one word (with any nested key-value pairs). A quote with no end (a line that was cut) counts as part of the word. */
+const VALUE = String.raw`${NOT_MASKED}(?:${NESTED_PREFIX})*(?:"(?:[^"\\]|\\[\s\S])*"(?:(?<=[=:]\s{0,8}")(?:${NESTED_PREFIX})*(?:"[^"\n]*"|'[^'\n]*'|\\{0,15}["']?[^\s,;&"'}\]]+)["']?)?|'(?:[^'\\]|\\[\s\S])*'(?:(?<=[=:]\s{0,8}')(?:${NESTED_PREFIX})*(?:"[^"\n]*"|'[^'\n]*'|\\{0,15}["']?[^\s,;&"'}\]]+)["']?)?|(?<es>\\{1,15})"(?:(?!(?<!\\)\k<es>")[^\n])*(?:\k<es>"|$|(?=\n))|["'](?:${NESTED_PREFIX})+(?:"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|\\{0,15}["']?[^\s,;&"'}\]]+)|["']?[^\s,;&"'}\]]+)`;
+/** The first segment of a Cookie or Set-Cookie header (`name=value`, or a bare token followed by `;`), and any following pair or attribute. */
+const COOKIE_PAIR = String.raw`[^\s;,"'}\]{[(=:]+=(?:"[^"\n]*"|[^\s;,"'}\]]*)`;
+const COOKIE_PART = String.raw`[^\s;,"'}\]=]+(?:=(?:"[^"\n]*"|[^\s;,"'}\]]*))?`;
+const COOKIE_HEADER = String.raw`(?:${COOKIE_PAIR}(?:[^\S\n]{0,16};[^\S\n]{0,16}${COOKIE_PART})*|[^\s;,"'}\]{[(=:]+(?:[^\S\n]{0,16};[^\S\n]{0,16}${COOKIE_PART})+)`;
 /** A flag whose next word is a secret. `--password-file` names a path, so it does not match. */
 const FLAG = String.raw`--?[\w-]{0,64}?(?:${WORD}|(?<![a-z])pass|requirepass)`;
 const SECRET_FLAG = new RegExp(`^${FLAG}$`, 'i');
@@ -104,8 +133,10 @@ const KEY_PATTERNS: Array<[RegExp, string]> = [
   // --password value, and the same as two items of a list: ["--password", "value"].
   [new RegExp(String.raw`(?<![\w-])(${FLAG}[^\S\n]{1,64})(?!-|[=:]\s)${NOT_MASKED}(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|\\{1,15}"[^"\n]*"|["']?[^\s"'\\]+)`, 'gi'), `$1${MASK}`],
   [new RegExp(String.raw`(?<![\w-])(${FLAG}\\{0,15}["']\s{0,64},\s{0,64}\\{0,15}["'])(?!-)${NOT_MASKED}[^"'\\\n]+`, 'gi'), `$1${MASK}`],
+  // Cookie and Set-Cookie headers carry semicolon-separated pairs on one line, so mask the whole header value.
+  [new RegExp(String.raw`\b((?:set-)?cookie)([^\S\n]{0,64}:[^\S\n]{0,64})${NOT_MASKED}${COOKIE_HEADER}`, 'gi'), `$1$2${MASK}`],
   // key=value and key: value where the key says it is secret, DB_PASS=value and smtpPass: value.
-  [new RegExp(String.raw`((?:${WORD})[\w.-]{0,128}|(?<![a-z0-9])pass\d{0,4})${SEPARATOR}${VALUE}`, 'gi'), `$1$2${MASK}`],
+  [new RegExp(String.raw`((?:${WORD})[\w.-]{0,128}|(?<![a-z0-9])(?:pass\d{0,4}|auth(?![a-z0-9]|::)))${SEPARATOR}${VALUE}`, 'gi'), `$1$2${MASK}`],
   [new RegExp(String.raw`((?<=[a-z0-9])Pass\d{0,4})${SEPARATOR}${VALUE}`, 'g'), `$1$2${MASK}`],
 ];
 
@@ -127,28 +158,29 @@ export function mask<T>(value: T): T {
   return walk(value, undefined) as T;
 }
 
-function walk(value: unknown, key: string | undefined): unknown {
+function walk(value: unknown, key: string | undefined, inSecret = false): unknown {
+  const isSecret = inSecret || (!!key && secretName(key));
   if (typeof value === 'string') {
-    if (key && secretName(key) && value.length > 0) return MASK;
+    if (isSecret && value.length > 0 && !(key && SAFE_NAME.test(key))) return MASK;
     return maskText(value);
   }
   if (Array.isArray(value)) {
     return value.map((item, i) => {
       const before: unknown = value[i - 1];
       const secret = typeof item === 'string' && item !== '' && !item.startsWith('-') && typeof before === 'string' && SECRET_FLAG.test(before);
-      return secret ? MASK : walk(item, undefined);
+      return secret ? MASK : walk(item, key, isSecret);
     });
   }
   if (value && typeof value === 'object') {
     const obj = value as Record<string, unknown>;
     // Kubernetes env var, header or generic name/value pair.
-    if (typeof obj.name === 'string' && 'value' in obj && typeof obj.value === 'string' && secretName(obj.name)) {
+    if (typeof obj.name === 'string' && 'value' in obj && secretName(obj.name)) {
       const copy: Record<string, unknown> = {};
-      for (const [k, v] of Object.entries(obj)) copy[k] = k === 'value' ? MASK : walk(v, k);
+      for (const [k, v] of Object.entries(obj)) copy[k] = k === 'value' ? (typeof v === 'string' && v.length > 0 ? MASK : walk(v, k, true)) : walk(v, k, isSecret);
       return copy;
     }
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(obj)) out[k] = walk(v, k);
+    for (const [k, v] of Object.entries(obj)) out[k] = walk(v, k, isSecret && !SAFE_NAME.test(k));
     return out;
   }
   return value;

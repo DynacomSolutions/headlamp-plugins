@@ -67,19 +67,37 @@ export interface BriefInput {
   fix?: LaunchFix;
 }
 
+const normalizeWords = (text: string): string => text.trim().replace(/\s+/g, ' ').toLowerCase();
+
 /**
  * The purpose stands outside the fences, as the words of the operator. The title of the fix comes from a model and the
  * alert name from the cluster, so neither may stand there, whoever put it in the purpose (an older plugin did). A neutral
- * word takes its place, and the text itself is in the fenced sections.
+ * word takes its place, including when the legacy text was truncated at the purpose length limit, and the text itself
+ * is in the fenced sections.
  */
-function trustedPurpose({ purpose, diagnosis, fix }: BriefInput): string {
+export function trustedPurpose({ purpose, diagnosis, fix }: Pick<BriefInput, 'purpose' | 'diagnosis' | 'fix'>): string {
   let out = purpose.trim();
-  for (const [text, neutral] of [
+  const pairs: Array<[string | undefined, string]> = [
     [fix?.title, 'the requested fix'],
     [diagnosis?.alert.name, 'the incident'],
-  ] as const) {
+  ];
+  for (const [text, neutral] of pairs) {
     const words = text?.trim().split(/\s+/).filter(Boolean).map(escapeRegExp).join('\\s+');
     if (words) out = out.replace(new RegExp(`(?<!\\w)${words}(?!\\w)`, 'gi'), neutral);
+  }
+  // Legacy `${fix.title} (${alert.name})` truncated inside the alert name after the fix title was replaced.
+  const alertName = diagnosis?.alert.name ? normalizeWords(diagnosis.alert.name) : '';
+  if (alertName) {
+    out = out.replace(/(the requested fix\s*\()([^)]+)$/i, (match, head: string, tail: string) => {
+      const normTail = normalizeWords(tail);
+      return normTail && alertName.startsWith(normTail) ? `${head}the incident)` : match;
+    });
+  }
+  // Purpose that is a truncated prefix of the fix title or alert name itself.
+  const normOut = normalizeWords(out);
+  for (const [text, neutral] of pairs) {
+    const normText = text ? normalizeWords(text) : '';
+    if (normText && normOut.length >= 16 && normText.startsWith(normOut)) return neutral;
   }
   return out;
 }
