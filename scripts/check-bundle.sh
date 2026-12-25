@@ -34,7 +34,32 @@ elif [ -f "$root/.identifiers-denylist" ]; then
   cat "$root/.identifiers-denylist" >>"$list"
 fi
 if [ -n "${IDENTIFIERS_DENYLIST_EXTRA:-}" ]; then
-  printf '%s\n' "$IDENTIFIERS_DENYLIST_EXTRA" | tr ',' '\n' >>"$list"
+  printf '%s\n' "$IDENTIFIERS_DENYLIST_EXTRA" | awk '
+    {
+      out = ""
+      len = length($0)
+      for (i = 1; i <= len; i++) {
+        c = substr($0, i, 1)
+        if (c == "\\" && i < len) {
+          out = out c substr($0, i + 1, 1)
+          i++
+          continue
+        }
+        if (c == "{" && match(substr($0, i), /^\{([0-9]+,[0-9]*|,[0-9]+)\}/)) {
+          out = out substr($0, i, RLENGTH)
+          i += RLENGTH - 1
+          continue
+        }
+        if (c == ",") {
+          print out
+          out = ""
+        } else {
+          out = out c
+        }
+      }
+      print out
+    }
+  ' >>"$list"
 fi
 # Drop blanks and comments. Print only the count, never a value.
 grep -vE '^[[:space:]]*(#|$)' "$list" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' >"$list.clean"

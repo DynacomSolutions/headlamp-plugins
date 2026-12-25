@@ -142,3 +142,62 @@ test('check-bundle.sh fails on a malformed entry in either secret', () => {
     assert.match(r.out, /is not a valid extended regular expression/);
   }
 });
+
+test('integrity skip applies only to lockfiles and not to bundles or text files', () => {
+  const bundle = check(['secretorg'], { 'main.js': '{"integrity":"sha512-abc","url":"secretorg"}\n' });
+  assert.equal(bundle.status, 1, bundle.out);
+  assert.match(bundle.out, /^main\.js:1$/m);
+
+  const lock = check(['secretorg'], {
+    'package-lock.json': '{\n  "integrity": "sha512-secretorg",\n  "name": "secretorg"\n}\n',
+  });
+  assert.equal(lock.status, 1, lock.out);
+  assert.doesNotMatch(lock.out, /package-lock\.json:2/);
+  assert.match(lock.out, /^package-lock\.json:3$/m);
+});
+
+test('text extensions are scanned even when they contain NUL bytes', () => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'nul-'));
+  fs.writeFileSync(path.join(dir, 'main.js'), Buffer.from('a\0secretorg\n'));
+  fs.writeFileSync(path.join(dir, 'list.txt'), 'secretorg\n');
+  const r = run('check-identifiers.sh', ['--require-denylist', '--denylist-only', 'main.js'], dir, {
+    IDENTIFIERS_DENYLIST: path.join(dir, 'list.txt'),
+  });
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /^main\.js:1$/m);
+});
+
+test('check-bundle.sh preserves regex quantifiers with commas inside braces', () => {
+  const leak = checkBundle('other', 'none,secretcor{2,3}p,last', { 'main.js': 'x="secretcorrrp"\n' });
+  assert.equal(leak.status, 1, leak.out);
+  assert.match(leak.out, /main\.js:1$/m);
+  const clean = checkBundle('other', 'none,secretcor{2,3}p,last', { 'main.js': 'x="secretcorp"\n' });
+  assert.equal(clean.status, 0, clean.out);
+
+  for (const extra of ['foo[{],secretorg', 'foo{,secretorg', 'a{2,secretorg']) {
+    const r = checkBundle('other', extra, { 'main.js': 'x="secretorg"\n' });
+    assert.equal(r.status, 1, `${extra}: ${r.out}`);
+    assert.match(r.out, /main\.js:1$/m);
+  }
+});
+
+test('--all uses NUL-safe listing and --require-denylist fails on empty file list', () => {
+  const listDir = folder({ 'list.txt': 'secretorg\n' });
+  const listPath = path.join(listDir, 'list.txt');
+
+  const emptyDir = folder({});
+  execFileSync('git', ['init', '-q'], { cwd: emptyDir });
+  const rEmpty = run('check-identifiers.sh', ['--all', '--require-denylist'], emptyDir, {
+    IDENTIFIERS_DENYLIST: listPath,
+  });
+  assert.equal(rEmpty.status, 1, rEmpty.out);
+  assert.match(rEmpty.out, /no files to scan/);
+
+  const spaced = folder({ 'my file.txt': 'secretorg\n' });
+  execFileSync('git', ['init', '-q'], { cwd: spaced });
+  const rSpaced = run('check-identifiers.sh', ['--all', '--require-denylist', '--denylist-only'], spaced, {
+    IDENTIFIERS_DENYLIST: listPath,
+  });
+  assert.equal(rSpaced.status, 1, rSpaced.out);
+  assert.match(rSpaced.out, /^my file\.txt:1$/m);
+});

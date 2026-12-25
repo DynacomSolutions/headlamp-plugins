@@ -33,6 +33,8 @@ import type { History, PluginConfig, Raw, Status } from './types';
 export const CONFIG_KEY = 'github-runners';
 export const configStore = new ConfigStore<PluginConfig>(CONFIG_KEY);
 export const POLL_MS = 10000;
+/** Ends a direct request that gets no answer, because the next poll waits for it. */
+const FETCH_TIMEOUT_MS = 120_000;
 
 let defaultsPromise: Promise<PluginConfig> | null = null;
 
@@ -117,7 +119,11 @@ export async function getJson(url: string): Promise<any> {
     return res.json();
   }
   // Absolute URL: plain browser fetch. No credentials are ever attached.
-  const res = await fetch(url, { cache: 'no-store', credentials: 'omit' });
+  const res = await fetch(url, {
+    cache: 'no-store',
+    credentials: 'omit',
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+  });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
@@ -153,6 +159,7 @@ export function useRemote(cfg: PluginConfig): Remote {
       return;
     }
     let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const loadEndpoint = async () => {
       const [s, h] = await Promise.allSettled([
         getJson(statusUrl),
@@ -206,11 +213,17 @@ export function useRemote(cfg: PluginConfig): Remote {
       }));
     };
     const load = statusUrl ? loadEndpoint : loadMetrics;
-    load();
-    const t = setInterval(load, POLL_MS);
+    const run = async () => {
+      try {
+        await load();
+      } finally {
+        if (alive) timer = setTimeout(run, POLL_MS);
+      }
+    };
+    run();
     return () => {
       alive = false;
-      clearInterval(t);
+      clearTimeout(timer);
     };
   }, [statusUrl, historyUrl, metricsOn, metrics]);
   return state;
@@ -230,6 +243,7 @@ export function useExternalWorkers(cfg: PluginConfig): { items: Raw[]; error: st
       return;
     }
     let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       try {
         const body = await getJson(`/apis/${group}/${version}/externalworkers`);
@@ -238,12 +252,12 @@ export function useExternalWorkers(cfg: PluginConfig): { items: Raw[]; error: st
         // Absent CRD (404) or no access: show nothing rather than failing the page.
         if (alive) setState({ items: [], error: String((e as Error)?.message || e) });
       }
+      if (alive) timer = setTimeout(load, POLL_MS);
     };
     load();
-    const t = setInterval(load, POLL_MS);
     return () => {
       alive = false;
-      clearInterval(t);
+      clearTimeout(timer);
     };
   }, [group, version]);
   return state;
@@ -280,6 +294,7 @@ export function usePoolService(cfg: PluginConfig): PoolServiceData {
   React.useEffect(() => {
     if (!enabled) return;
     let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       const results = await Promise.allSettled(PANEL_IDS.map(id => getJson(panelPath(source, id))));
       if (!alive) return;
@@ -305,12 +320,12 @@ export function usePoolService(cfg: PluginConfig): PoolServiceData {
           error: any ? null : failed[0]?.reason ?? 'No panel answered',
         };
       });
+      if (alive) timer = setTimeout(load, POLL_MS);
     };
     load();
-    const t = setInterval(load, POLL_MS);
     return () => {
       alive = false;
-      clearInterval(t);
+      clearTimeout(timer);
     };
   }, [enabled, key, source]);
   const fresh = state.key === key;
