@@ -136,7 +136,7 @@ const KEY_PATTERNS: Array<[RegExp, string]> = [
   // Cookie and Set-Cookie headers carry semicolon-separated pairs on one line, so mask the whole header value.
   [new RegExp(String.raw`\b((?:set-)?cookie)([^\S\n]{0,64}:[^\S\n]{0,64})${NOT_MASKED}${COOKIE_HEADER}`, 'gi'), `$1$2${MASK}`],
   // key=value and key: value where the key says it is secret, DB_PASS=value and smtpPass: value.
-  [new RegExp(String.raw`((?:${WORD})[\w.-]{0,128}|(?<![a-z0-9])(?:pass\d{0,4}|auth(?![a-z0-9])))${SEPARATOR}${VALUE}`, 'gi'), `$1$2${MASK}`],
+  [new RegExp(String.raw`((?:${WORD})[\w.-]{0,128}|(?<![a-z0-9])(?:pass\d{0,4}|auth(?![a-z0-9]|::)))${SEPARATOR}${VALUE}`, 'gi'), `$1$2${MASK}`],
   [new RegExp(String.raw`((?<=[a-z0-9])Pass\d{0,4})${SEPARATOR}${VALUE}`, 'g'), `$1$2${MASK}`],
 ];
 
