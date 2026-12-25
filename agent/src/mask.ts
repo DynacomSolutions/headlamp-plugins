@@ -52,11 +52,12 @@ function secretName(name: string): boolean {
 const SEPARATOR = String.raw`(\s{0,64}[=:]\s{0,64})`;
 /** A value that is masked whole stays as it is, so a second pass changes nothing. */
 const NOT_MASKED = String.raw`(?!\[masked\]|"\[masked\]"|'\[masked\]'|\\{1,15}"\[masked\]\\{1,15}")`;
-/** A nested secret key prefix (`DB_PASS: token: X`, `auth:\n  adminPassword: X`, `token: secret_123: unauthorized`) is masked together with its value. */
-const NESTED_PREFIX = String.raw`(?:[\w.-]{0,64}?(?:${WORD})[\w.-]{0,128}|(?:[\w.-]{0,64}[_.-])?(?<![a-z0-9])(?:pass\d{0,4}|auth(?![a-z0-9])))\s{0,64}[=:]\s{0,64}`;
-/** A quoted value (including escaped JSON quotes), or one word (with any nested secret key-value pairs). A quote with no end (a line that was cut) counts as part of the word. */
+/** A nested key prefix (`DB_PASS: token: X`, `auth:\n  smtpPass: X`, `auth: {password: X}`) is masked together with its value. */
+const NESTED_PREFIX = String.raw`(?:[\[{]\s{0,8}){0,4}[^\s,;&"'}\]\[=:]{1,128}[=:]\s{0,64}`;
+/** A quoted value (including escaped JSON quotes), or one word (with any nested key-value pairs). A quote with no end (a line that was cut) counts as part of the word. */
 const VALUE = String.raw`${NOT_MASKED}(?:${NESTED_PREFIX}){0,4}(?:"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|(?<es>\\{1,15})"(?:(?!(?<!\\)\k<es>")[^\n])*(?:\k<es>"|$|(?=\n))|["']?[^\s,;&"'}\]]+)`;
-/** One `name=value` or attribute segment of a Cookie or Set-Cookie header. */
+/** The first `name=value` pair of a Cookie or Set-Cookie header, and any following pair or attribute. */
+const COOKIE_PAIR = String.raw`[^\s;,"'}\]{[(=]+=(?:"[^"\n]*"|[^\s;,"'}\]]*)`;
 const COOKIE_PART = String.raw`[^\s;,"'}\]=]+(?:=(?:"[^"\n]*"|[^\s;,"'}\]]*))?`;
 /** A flag whose next word is a secret. `--password-file` names a path, so it does not match. */
 const FLAG = String.raw`--?[\w-]{0,64}?(?:${WORD}|(?<![a-z])pass|requirepass)`;
@@ -131,8 +132,8 @@ const KEY_PATTERNS: Array<[RegExp, string]> = [
   // --password value, and the same as two items of a list: ["--password", "value"].
   [new RegExp(String.raw`(?<![\w-])(${FLAG}[^\S\n]{1,64})(?!-|[=:]\s)${NOT_MASKED}(?:"(?:[^"\\\n]|\\.)*"|'[^'\n]*'|\\{1,15}"[^"\n]*"|["']?[^\s"'\\]+)`, 'gi'), `$1${MASK}`],
   [new RegExp(String.raw`(?<![\w-])(${FLAG}\\{0,15}["']\s{0,64},\s{0,64}\\{0,15}["'])(?!-)${NOT_MASKED}[^"'\\\n]+`, 'gi'), `$1${MASK}`],
-  // Cookie and Set-Cookie headers carry semicolon-separated pairs on one line, so mask the whole header value.
-  [new RegExp(String.raw`\b((?:set-)?cookie)([^\S\n]{0,64}:[^\S\n]{0,64})${NOT_MASKED}${COOKIE_PART}(?:[^\S\n]{0,16};[^\S\n]{0,16}${COOKIE_PART})*`, 'gi'), `$1$2${MASK}`],
+  // Cookie and Set-Cookie headers carry semicolon-separated name=value pairs on one line, so mask the whole header value.
+  [new RegExp(String.raw`\b((?:set-)?cookie)([^\S\n]{0,64}:[^\S\n]{0,64})${NOT_MASKED}${COOKIE_PAIR}(?:[^\S\n]{0,16};[^\S\n]{0,16}${COOKIE_PART})*`, 'gi'), `$1$2${MASK}`],
   // key=value and key: value where the key says it is secret, DB_PASS=value and smtpPass: value.
   [new RegExp(String.raw`((?:${WORD})[\w.-]{0,128}|(?<![a-z0-9])(?:pass\d{0,4}|auth(?![a-z0-9])))${SEPARATOR}${VALUE}`, 'gi'), `$1$2${MASK}`],
   [new RegExp(String.raw`((?<=[a-z0-9])Pass\d{0,4})${SEPARATOR}${VALUE}`, 'g'), `$1$2${MASK}`],

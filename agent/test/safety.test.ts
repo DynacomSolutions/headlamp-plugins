@@ -76,9 +76,16 @@ describe('masking of secrets inside text', () => {
     ['secret-prefixed token before colon', `invalid token: secret_${S}: unauthorized`, `invalid token: ${MASK}`],
     ['YAML cookie block with nested secret', `cookie:\n  secret: ${S}`, `cookie:\n  ${MASK}`],
     ['YAML auth block with prefixed password', `auth:\n  adminPassword: ${S}`, `auth:\n  ${MASK}`],
+    ['YAML auth block with camel-case Pass', `auth:\n  smtpPass: ${S}`, `auth:\n  ${MASK}`],
+    ['inline auth with camel-case Pass', `auth: smtpPass: ${S}`, `auth: ${MASK}`],
     ['YAML auth block with DB_PASS', `auth:\n  DB_PASS: ${S}`, `auth:\n  ${MASK}`],
     ['YAML cookie block with prefixed token', `cookie:\n  my_token: ${S}`, `cookie:\n  ${MASK}`],
     ['inline auth with prefixed password', `auth: adminPassword: ${S}`, `auth: ${MASK}`],
+    ['flow-style map under auth', `auth: {password: ${S}}`, `auth: ${MASK}}`],
+    ['flow-style map with trailing field under auth', `auth: {token: ${S}, user: x}`, `auth: ${MASK}, user: x}`],
+    ['flow-style list under auth', `auth: [token: ${S}]`, `auth: ${MASK}]`],
+    ['flow-style map under cookie', `cookie: {password: ${S}}`, `cookie: ${MASK}}`],
+    ['flow-style map under dsn', `dsn: {password: ${S}}`, `dsn: ${MASK}}`],
   ];
   it.each(forms)('masks %s', (_name, text, expected) => {
     expect(maskText(text)).toBe(expected);
