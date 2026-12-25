@@ -131,9 +131,9 @@ describe('launch calls', () => {
       await expect(call(), path).rejects.toThrow(
         /did not accept this Headlamp session.*STORAGE_SESSION_PROXY_CIDRS/
       );
-      failWith(403);
+      failWith(403, 'Forbidden - undefined');
       await expect(call(), path).rejects.toThrow('You need permission to run agents.');
-      failWith(403, 'Origin not allowed');
+      failWith(403, 'Forbidden - Origin not allowed');
       await expect(call(), path).rejects.toThrow(/origin is not allowed.*ALLOWED_ORIGINS/i);
       failWith(409);
       await expect(call(), path).rejects.toThrow('Text of the server');

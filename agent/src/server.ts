@@ -1049,7 +1049,7 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
       const storageRoute = path === '/api/storage' || path.startsWith('/api/storage/');
       if (status === 500) log('error', 'request failed', storageRoute ? { path: '/api/storage' } : { path, error: String(error) });
       const message = storageRoute && status === 500 ? 'Storage request failed' : error instanceof Error ? error.message : String(error);
-      if (!res.headersSent) send(res, status, { error: message });
+      if (!res.headersSent) send(res, status, { error: message, message });
     }
   };
 

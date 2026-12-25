@@ -62,13 +62,18 @@ describe('masking of secrets inside text', () => {
     ['an escaped quoted value with spaces', `password=\\"a ${S}\\"`, `password=${MASK}`],
     ['a double-escaped quoted value', `password=\\\\"${S}\\\\"`, `password=${MASK}`],
     ['a Cookie header', `Cookie: sid=${S}`, `Cookie: ${MASK}`],
+    ['a multi-pair Cookie header', `Cookie: theme=dark; sid=${S}`, `Cookie: ${MASK}`],
+    ['a Cookie header with quoted value and trailing text', `Cookie: theme="dark mode"; sid=${S}; csrf=xyz status=200`, `Cookie: ${MASK} status=200`],
+    ['a Set-Cookie header', `Set-Cookie: sid=${S}; Path=/; HttpOnly`, `Set-Cookie: ${MASK}`],
     ['SENTRY_DSN', `SENTRY_DSN=${S}`, `SENTRY_DSN=${MASK}`],
     ['signing_key', `signing_key=${S}`, `signing_key=${MASK}`],
     ['session_id', `session_id=${S}`, `session_id=${MASK}`],
     ['webhook_url', `webhook_url=https://example.com/${S}`, `webhook_url=${MASK}`],
     ['auth= and REDIS_AUTH=', `auth=${S} REDIS_AUTH=${S}`, `auth=${MASK} REDIS_AUTH=${MASK}`],
     ['passwd', `passwd=${S}`, `passwd=${MASK}`],
-    ['nested secret key DB_PASS: token: X', `DB_PASS: token: ${S}`, `DB_PASS: token: ${MASK}`],
+    ['nested secret key DB_PASS: token: X', `DB_PASS: token: ${S}`, `DB_PASS: ${MASK}`],
+    ['deeply nested secret keys', `DB_PASS: token: secret: ${S}`, `DB_PASS: ${MASK}`],
+    ['secret-prefixed token before colon', `invalid token: secret_${S}: unauthorized`, `invalid token: ${MASK}`],
   ];
   it.each(forms)('masks %s', (_name, text, expected) => {
     expect(maskText(text)).toBe(expected);
@@ -123,7 +128,7 @@ describe('masking of secrets inside text', () => {
 
   it('masks a long unbroken text in milliseconds', () => {
     // The old pattern needed about 5 seconds for the first of these. The limit leaves room for a slow test machine.
-    for (const seed of ['a.', 'a-', 'eyJ-', 'token', 'x://y:', '"a":"', '\\"', 'password=\\', '-----BEGIN ']) {
+    for (const seed of ['a.', 'a-', 'eyJ-', 'token', 'x://y:', '"a":"', '\\"', 'password=\\', '-----BEGIN ', 'Cookie: a;', 'token: secret_a: ']) {
       const text = seed.repeat(Math.ceil(48_000 / seed.length)).slice(0, 48_000);
       const start = performance.now();
       maskText(text);

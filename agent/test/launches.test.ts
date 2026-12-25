@@ -961,7 +961,10 @@ describe('write checks over HTTP', () => {
     try {
       const json = { 'content-type': 'application/json' };
       for (const path of ['/api/launches', '/api/launches/preview', '/api/diagnoses', '/api/chats']) {
-        expect((await call('POST', path, { purpose: 'x' }, { ...json, origin: 'https://evil.example.com' })).status, path).toBe(403);
+        const res = await call('POST', path, { purpose: 'x' }, { ...json, origin: 'https://evil.example.com' });
+        expect(res.status, path).toBe(403);
+        expect(res.body.error, path).toBe('Origin not allowed');
+        expect(res.body.message, path).toBe('Origin not allowed');
       }
       const id = (await call('POST', '/api/launches', { purpose: 'x' })).body.id as string;
       for (const action of ['approve', 'reject']) expect((await call('POST', `/api/launches/${id}/${action}`, {}, { ...json, origin: 'https://evil.example.com' })).status).toBe(403);
