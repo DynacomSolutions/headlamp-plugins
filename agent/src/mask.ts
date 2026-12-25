@@ -55,7 +55,7 @@ const NOT_MASKED = String.raw`(?!\[masked\]|"\[masked\]"|'\[masked\]'|\\{1,15}"\
 /** A nested key prefix (`DB_PASS: token: X`, `auth:\n  smtpPass: X`, `auth: {password: X}`, `auth: password = X`) is masked together with its value. */
 const NESTED_PREFIX = String.raw`(?:[\[{]\s{0,8}){0,4}[^\s,;&"'}\]\[=:]{1,128}\s{0,64}[=:]\s{0,64}`;
 /** A quoted value (including escaped JSON quotes), or one word (with any nested key-value pairs). A quote with no end (a line that was cut) counts as part of the word. */
-const VALUE = String.raw`${NOT_MASKED}(?:${NESTED_PREFIX})*(?:"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|(?<es>\\{1,15})"(?:(?!(?<!\\)\k<es>")[^\n])*(?:\k<es>"|$|(?=\n))|(?:["'](?:${NESTED_PREFIX})*)?[^\s,;&"'}\]]+)`;
+const VALUE = String.raw`${NOT_MASKED}(?:${NESTED_PREFIX})*(?:"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|(?<es>\\{1,15})"(?:(?!(?<!\\)\k<es>")[^\n])*(?:\k<es>"|$|(?=\n))|["'](?:${NESTED_PREFIX})+(?:"(?:[^"\\]|\\[\s\S])*"|'(?:[^'\\]|\\[\s\S])*'|\\{0,15}["']?[^\s,;&"'}\]]+)|["']?[^\s,;&"'}\]]+)`;
 /** The first segment of a Cookie or Set-Cookie header (`name=value`, or a bare token followed by `;`), and any following pair or attribute. */
 const COOKIE_PAIR = String.raw`[^\s;,"'}\]{[(=:]+=(?:"[^"\n]*"|[^\s;,"'}\]]*)`;
 const COOKIE_PART = String.raw`[^\s;,"'}\]=]+(?:=(?:"[^"\n]*"|[^\s;,"'}\]]*))?`;

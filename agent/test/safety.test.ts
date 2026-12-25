@@ -92,6 +92,11 @@ describe('masking of secrets inside text', () => {
     ['deeply nested YAML chain (>4 keys)', `auth:\n  a:\n    b:\n      c:\n        d:\n          password: ${S}`, `auth:\n  ${MASK}`],
     ['YAML empty-value chain before secret', `password:\nuser:\nhost:\nport:\nname:\ntoken: ${S}`, `password:\n${MASK}`],
     ['unclosed quote before nested secret', `auth: config: "password: ${S}`, `auth: ${MASK}`],
+    ['unclosed quote with single-quoted secret inside dsn', `dsn="password='${S}' host=db`, `dsn=${MASK} host=db`],
+    ['unclosed double quote with unclosed single quote', `auth: "password: '${S}`, `auth: ${MASK}`],
+    ['unclosed double quote with nested config and single-quoted secret', `auth: config: "password: '${S}' x`, `auth: ${MASK} x`],
+    ['unclosed single quote with unclosed double quote', `auth: 'password: "${S}`, `auth: ${MASK}`],
+    ['unclosed double quote with escaped quote before secret', `auth: "password: \\"${S}`, `auth: ${MASK}`],
   ];
   it.each(forms)('masks %s', (_name, text, expected) => {
     expect(maskText(text)).toBe(expected);
