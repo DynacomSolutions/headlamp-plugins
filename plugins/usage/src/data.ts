@@ -109,30 +109,34 @@ export function useUsage(range: Range, plan: FetchPlan, enabled = true): UsageRe
   const [loaded, setLoaded] = React.useState<Loaded | null>(null);
   const requestKey = `${range}|${plan.live}|${plan.labelKey ?? ''}`;
 
-  // External sync: fetch now and then on the range's refresh interval.
+  // External sync: fetch now and wait until each fetch finishes before scheduling the next.
   React.useEffect(() => {
     if (!enabled) {
       return undefined;
     }
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const load = () =>
-      fetchUsage(range, { live: plan.live, labelKey: plan.labelKey }).then(
-        data => !cancelled && setLoaded({ requestKey, data, error: null, at: new Date() }),
-        (err: Error) =>
-          !cancelled &&
-          // Keep the last-known-good data for the same request on a failed refresh.
-          setLoaded(prev => ({
-            requestKey,
-            data: prev?.requestKey === requestKey ? prev.data : { rows: [], labelSource: null },
-            error: err.message || 'Failed to query metrics service',
-            at: prev?.requestKey === requestKey ? prev.at : new Date(),
-          }))
-      );
+      fetchUsage(range, { live: plan.live, labelKey: plan.labelKey })
+        .then(
+          data => !cancelled && setLoaded({ requestKey, data, error: null, at: new Date() }),
+          (err: Error) =>
+            !cancelled &&
+            // Keep the last-known-good data for the same request on a failed refresh.
+            setLoaded(prev => ({
+              requestKey,
+              data: prev?.requestKey === requestKey ? prev.data : { rows: [], labelSource: null },
+              error: err.message || 'Failed to query metrics service',
+              at: prev?.requestKey === requestKey ? prev.at : new Date(),
+            }))
+        )
+        .finally(() => {
+          if (!cancelled) timer = setTimeout(load, refreshIntervalMs(range));
+        });
     load();
-    const timer = setInterval(load, refreshIntervalMs(range));
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [requestKey, range, plan.live, plan.labelKey, enabled]);
 

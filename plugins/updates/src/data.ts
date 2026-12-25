@@ -55,15 +55,17 @@ export function useReport(): LoadState {
   const [state, setState] = React.useState<LoadState>({ phase: 'loading' });
   React.useEffect(() => {
     let alive = true;
-    const run = () =>
-      loadReport().then(s => {
-        if (alive) setState(s);
-      });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = async () => {
+      const s = await loadReport();
+      if (!alive) return;
+      setState(s);
+      timer = setTimeout(run, POLL_MS);
+    };
     run();
-    const t = setInterval(run, POLL_MS);
     return () => {
       alive = false;
-      clearInterval(t);
+      clearTimeout(timer);
     };
   }, []);
   return state;

@@ -416,4 +416,14 @@ describe('VNC start on the page', () => {
     await advance(0);
     expect(screen.getByText(/Starting profile two/)).toBeInTheDocument();
   });
+
+  it('clears the spinner when the profile stays idle past the start timeout', async () => {
+    // Launcher returns success for start, but profile stays idle between polls.
+    start = () => ({});
+    await openVnc('one');
+    expect(screen.getByText(/Starting profile one/)).toBeInTheDocument();
+    await advance(60_000);
+    expect(screen.queryByText(/Starting profile one/)).not.toBeInTheDocument();
+    expect(screen.getByText(/VNC endpoint is not available for one/)).toBeInTheDocument();
+  });
 });

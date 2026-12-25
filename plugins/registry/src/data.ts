@@ -38,7 +38,10 @@ export interface CatalogueResult {
   refresh: () => void;
 }
 
-/** Polls the catalogue backend through the Kubernetes API service proxy. */
+/**
+ * Polls the catalogue backend through the Kubernetes API service proxy. The wait for the
+ * next poll starts when the last one is over, so polls never overlap.
+ */
 export function useCatalogue(s: Settings): CatalogueResult {
   const [res, setRes] = React.useState<Omit<CatalogueResult, 'refresh'>>({
     catalogue: null,
@@ -48,6 +51,7 @@ export function useCatalogue(s: Settings): CatalogueResult {
   const [tick, setTick] = React.useState(0);
   React.useEffect(() => {
     let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const url = backendUrl(s, '/api/repositories');
     const load = async () => {
       try {
@@ -56,12 +60,12 @@ export function useCatalogue(s: Settings): CatalogueResult {
       } catch (e: any) {
         if (alive) setRes(r => ({ ...r, loading: false, error: String(e?.message || e) }));
       }
+      if (alive) timer = setTimeout(load, s.refreshSeconds * 1000);
     };
     load();
-    const t = setInterval(load, s.refreshSeconds * 1000);
     return () => {
       alive = false;
-      clearInterval(t);
+      clearTimeout(timer);
     };
   }, [s.namespace, s.service, s.port, s.refreshSeconds, tick]);
   const refresh = React.useCallback(() => setTick(n => n + 1), []);

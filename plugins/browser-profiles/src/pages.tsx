@@ -37,6 +37,8 @@ import { VpnExitsStrip } from './VpnExitsStrip';
 const VNC_CLIENT_ID = 'headlamp-vnc';
 /** The wait between an answer and the next refresh while the profile of the VNC panel starts. */
 const VNC_START_REFRESH_MS = 2000;
+/** Stop showing the VNC start spinner if the profile stays idle or never leaves starting within this bound. */
+const VNC_START_TIMEOUT_MS = 60_000;
 
 export interface BrowserProfilesViewProps {
   settings: Settings;
@@ -73,8 +75,10 @@ export function BrowserProfilesView(props: BrowserProfilesViewProps) {
   const [actionError, setActionError] = React.useState<string | null>(null);
   const [confirmStopProfile, setConfirmStopProfile] = React.useState<BrowserProfile | null>(null);
   const [vncProfileName, setVncProfileName] = React.useState<string | null>(null);
-  /** The profile that the VNC button starts, until the start fails or the list shows it. */
-  const [vncStartingName, setVncStartingName] = React.useState<string | null>(null);
+  /** The profile that the VNC button starts, until the start fails, times out, or the list shows it. */
+  const [vncStarting, setVncStarting] = React.useState<{ name: string; startedAt: number } | null>(
+    null
+  );
   const [clockMs, setClockMs] = React.useState(() => props.nowMs ?? Date.now());
 
   React.useEffect(() => {
@@ -96,10 +100,25 @@ export function BrowserProfilesView(props: BrowserProfilesViewProps) {
   );
 
   const vncStatus = activeVncProfile?.status;
-  const startNotInList = activeVncProfile !== null && activeVncProfile.name === vncStartingName;
+  const startNotInList = activeVncProfile !== null && activeVncProfile.name === vncStarting?.name;
   // The list shows the start now. From here the status alone tells how it goes, so a profile that fails or
   // stops ends the wait too.
-  if (startNotInList && vncStatus !== 'idle' && vncStatus !== 'stopping') setVncStartingName(null);
+  if (startNotInList && vncStatus !== 'idle' && vncStatus !== 'stopping') setVncStarting(null);
+
+  // If the launcher falls back to idle between polls, clear the pending start once the timeout expires.
+  React.useEffect(() => {
+    if (!vncStarting) return undefined;
+    const elapsed = Math.max(0, Date.now() - vncStarting.startedAt);
+    const remaining = VNC_START_TIMEOUT_MS - elapsed;
+    if (remaining <= 0) {
+      setVncStarting(cur => (cur?.name === vncStarting.name ? null : cur));
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      setVncStarting(cur => (cur?.name === vncStarting.name ? null : cur));
+    }, remaining);
+    return () => clearTimeout(timer);
+  }, [vncStarting]);
 
   // While the profile starts, refresh faster than the normal poll. The timer starts with each answer
   // (lastUpdatedAt), because a refresh drops the answer of a request that still runs.
@@ -164,7 +183,7 @@ export function BrowserProfilesView(props: BrowserProfilesViewProps) {
     setVncProfileName(profile.name);
     setActionError(null);
     if (profile.status === 'idle' || profile.status === 'stopping') {
-      setVncStartingName(profile.name);
+      setVncStarting({ name: profile.name, startedAt: Date.now() });
       const started = await runAction(profile.name, () =>
         doStart(profile.name, {
           client: VNC_CLIENT_ID,
@@ -174,7 +193,7 @@ export function BrowserProfilesView(props: BrowserProfilesViewProps) {
         })
       );
       // The user can start another profile in the meantime. That wait goes on.
-      if (!started) setVncStartingName(name => (name === profile.name ? null : name));
+      if (!started) setVncStarting(cur => (cur?.name === profile.name ? null : cur));
     }
   };
 

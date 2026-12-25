@@ -82,7 +82,10 @@ interface RawFetchState {
   lastUpdatedMs: number | null;
 }
 
-/** Polls Nodes, Pods and AgentSessions through Headlamp's Kubernetes API proxy. */
+/**
+ * Polls Nodes, Pods and AgentSessions through Headlamp's Kubernetes API proxy. The wait for the
+ * next poll starts when the last one is over, so polls never overlap.
+ */
 export function useGpuQueueData(settings: Settings): GpuQueueData {
   const [raw, setRaw] = React.useState<RawFetchState>({
     nodes: [],
@@ -98,6 +101,7 @@ export function useGpuQueueData(settings: Settings): GpuQueueData {
 
   React.useEffect(() => {
     let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       const [nodesRes, podsRes, sessionsRes] = await Promise.allSettled([
         ApiProxy.request('/api/v1/nodes', { method: 'GET' }),
@@ -142,13 +146,13 @@ export function useGpuQueueData(settings: Settings): GpuQueueData {
         sessionsError,
         lastUpdatedMs: Date.now(),
       }));
+      if (alive) timer = setTimeout(load, settings.refreshSeconds * 1000);
     };
 
     load();
-    const timer = setInterval(load, settings.refreshSeconds * 1000);
     return () => {
       alive = false;
-      clearInterval(timer);
+      clearTimeout(timer);
     };
   }, [
     settings.sessionGroup,
