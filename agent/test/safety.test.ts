@@ -100,6 +100,11 @@ describe('masking of secrets inside text', () => {
     ['same-type inner quotes in connection string', `connection_string="Server=db;Password="${S}";"`, `connection_string=${MASK};"`],
     ['same-type inner quotes in dsn', `dsn="host=db password="${S}" user=x"`, `dsn=${MASK} user=x"`],
     ['same-type inner quotes in nested auth', `auth: "password: "${S}""`, `auth: ${MASK}"`],
+    ['same-type inner quotes followed by nested key in dsn', `dsn="host="password: ${S}"`, `dsn=${MASK}`],
+    ['same-type inner quotes followed by quoted nested value in dsn', `dsn="host="password="${S}""`, `dsn=${MASK}`],
+    ['same-type inner quotes followed by spaced nested key', `connection_string="Server="Password = "${S}"`, `connection_string=${MASK}`],
+    ['same-type inner quotes followed by nested key in auth', `auth: "config: "password: ${S}""`, `auth: ${MASK}"`],
+    ['base64 padding quote followed by nested secret', `token="YWJj="secret: ${S}`, `token=${MASK}`],
   ];
   it.each(forms)('masks %s', (_name, text, expected) => {
     expect(maskText(text)).toBe(expected);
