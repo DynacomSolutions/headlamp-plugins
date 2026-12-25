@@ -353,6 +353,7 @@ function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
           sx={{
             flex: '1 1 0',
             minHeight: 0,
+            minWidth: 0,
             overflow: scroll ? 'auto' : 'hidden',
             px: 1.25,
             pt: 1.75,
