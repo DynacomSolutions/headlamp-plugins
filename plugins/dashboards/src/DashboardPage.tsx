@@ -57,6 +57,7 @@ import { LinkContext } from './links';
 import {
   ALL_COMPONENTS_ID,
   collectTabComponents,
+  MIN_MOBILE_WIDGET_ROWS,
   mobileWidgetHeight,
   resolveSelectedComponent,
   useIsMobileViewport,
@@ -910,11 +911,14 @@ function DashboardView({ name }: { name: string }): JSX.Element {
   const selectedMobileWidget = isSingleMobilePanel
     ? tabComponents.find(item => item.widget.id === selectedComponentId)?.widget
     : undefined;
-  const singleMobilePanelHeight = isSingleMobilePanel
-    ? Math.max(
-        remainingMobileHeight ?? 0,
-        selectedMobileWidget ? mobileWidgetHeight(selectedMobileWidget) : 0
+  const minMobilePanelHeight = selectedMobileWidget
+    ? Math.min(
+        mobileWidgetHeight(selectedMobileWidget),
+        mobileWidgetHeight({ h: MIN_MOBILE_WIDGET_ROWS })
       )
+    : 0;
+  const singleMobilePanelHeight = isSingleMobilePanel
+    ? Math.max(remainingMobileHeight ?? 0, minMobilePanelHeight)
     : undefined;
   const sections = (
     <Box sx={{ flex: 1, minWidth: 0 }}>

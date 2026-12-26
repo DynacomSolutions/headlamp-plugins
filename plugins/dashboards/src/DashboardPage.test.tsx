@@ -1391,4 +1391,55 @@ describe('mobile component sub-tabs', () => {
       Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight });
     }
   });
+
+  it('caps the mobile minimum height floor so a tall widget uses remaining viewport height', async () => {
+    mockMobile(true);
+    const originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 450 });
+    try {
+      const tabId = spec.tabs[0].id;
+      const sectionId = spec.tabs[0].sections[0].id;
+      const added = addWidget(
+        spec,
+        tabId,
+        sectionId,
+        'core.header',
+        { w: 6, h: 14 },
+        { text: 'Tall panel', subtitle: '', style: 'both', size: 'medium', align: 'left' }
+      );
+      spec = {
+        ...added.spec,
+        tabs: added.spec.tabs.map((t, i) =>
+          i !== 0
+            ? t
+            : {
+                ...t,
+                sections: t.sections.map((s, j) =>
+                  j !== 0
+                    ? s
+                    : {
+                        ...s,
+                        widgets: s.widgets.map(w =>
+                          w.id === added.widgetId
+                            ? { ...w, title: 'Tall panel', h: 14 }
+                            : { ...w, title: 'Logs panel' }
+                        ),
+                      }
+                ),
+              }
+        ),
+      };
+      const tallWidget = spec.tabs[0].sections[0].widgets.find(w => w.id === added.widgetId)!;
+      expect(mobileWidgetHeight(tallWidget)).toBeGreaterThan(450);
+
+      const { container } = mount(`/dashboards/ops?subtab=${added.widgetId}`);
+      await waitFor(() =>
+        expect(container.querySelector('[data-mobile-component-panels]')).not.toBeNull()
+      );
+      const panels = container.querySelector('[data-mobile-component-panels]') as HTMLElement;
+      expect(Number.parseFloat(getComputedStyle(panels).height)).toBe(450);
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight });
+    }
+  });
 });
