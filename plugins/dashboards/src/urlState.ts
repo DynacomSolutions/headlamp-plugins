@@ -19,6 +19,7 @@
  *   title=0     with widget: hide the title row of the widget
  *   round=1     with widget: a round screen, so the content stays inside the inscribed square
  *   ring=cpu|memory  with widget: show only this ring of a widget with two rings (CPU and memory)
+ *   subtab=<id> active mobile component sub-tab id (or __all__)
  *   ns=a,b      namespaces        node=a,b   nodes
  *   sel=<text>  label selector    range=<r>  time range
  *   w.<widget id>=<text>  the view state of one widget, for example which rows of a list are open.
@@ -60,6 +61,8 @@ export interface DashboardQuery {
   round: boolean;
   /** The one ring of the focus view, from `ring=`, or ''. It counts only with `widget`. */
   ring: FocusRing | '';
+  /** Active mobile component sub-tab id, from `subtab=`, or ''. */
+  subtab: string;
   /** Saved view id, or ''. */
   view: string;
   /** Automatic refresh in seconds given in the URL, or undefined to use the dashboard's own. */
@@ -144,6 +147,7 @@ export function parseQuery(search: string): DashboardQuery {
     title: p.get('title') !== '0',
     round: p.get('round') === '1',
     ring: p.has('widget') && (ring === 'cpu' || ring === 'memory') ? ring : '',
+    subtab: p.get('subtab') ?? '',
     view: p.get('view') ?? '',
     refresh,
     filters,
@@ -189,6 +193,7 @@ export function serialiseQuery(
     title?: boolean;
     round?: boolean;
     ring?: FocusRing | '';
+    subtab?: string;
     view: string;
     refresh?: number;
     filters: DashboardFilters;
@@ -205,6 +210,7 @@ export function serialiseQuery(
     if (q.round) p.set('round', '1');
     if (q.ring) p.set('ring', q.ring);
   }
+  if (q.subtab) p.set('subtab', q.subtab);
   if (q.view) p.set('view', q.view);
   if (q.refresh !== undefined) p.set('refresh', String(q.refresh));
   if (!sameList(q.filters.namespaces, base.namespaces)) p.set('ns', enc(q.filters.namespaces));

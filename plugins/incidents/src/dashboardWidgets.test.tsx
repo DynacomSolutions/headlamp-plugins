@@ -25,6 +25,7 @@ import {
   incidentChatWidget,
   incidentListWidget,
   registerIncidentWidgets,
+  resetPersistedChatIds,
 } from './dashboardWidgets';
 import { fetchAllDiagnoses } from './data';
 import { mockFitSizes, shownRows } from './fitTestUtil';
@@ -105,6 +106,7 @@ afterEach(() => {
   cleanup();
   setSelection(null);
   resetFocus();
+  resetPersistedChatIds();
 });
 
 /** Opens the group of an alert and returns its header. Every group is closed at first. */
@@ -756,5 +758,170 @@ describe('a group as the chat context', () => {
     view(<List {...props(SHOW_ALL)} />);
     await screen.findByText('KubePodCrashLooping');
     expect(groupButton('KubePodCrashLooping')).toBeNull();
+  });
+
+  it('persists chatIds across remounts on the same dashboard scope', async () => {
+    const Chat = incidentChatWidget.Component;
+    const renderAt = (pathname: string) =>
+      render(
+        <ThemeProvider theme={createTheme({ palette: { mode: 'dark' } })}>
+          <MemoryRouter initialEntries={[pathname]}>
+            <Chat {...props({}, { instanceId: 'chat-1' })} />
+          </MemoryRouter>
+        </ThemeProvider>
+      );
+
+    const first = renderAt('/c/test/dashboards/ops');
+    fireEvent.click(await screen.findByText('Summarise the most recent incidents.'));
+    await waitFor(() =>
+      expect(calls.some(c => c.method === 'POST' && c.url.endsWith('/api/chats'))).toBe(true)
+    );
+    expect(await screen.findByText('Why is api failing?', { selector: 'div' })).toBeTruthy();
+    first.unmount();
+
+    // Remount the same widget instance on the same dashboard path; it resumes c1 without POSTing again.
+    calls.length = 0;
+    const second = renderAt('/c/test/dashboards/ops');
+    expect(await screen.findByText('Why is api failing?', { selector: 'div' })).toBeTruthy();
+    expect(calls.some(c => c.method === 'POST' && c.url.endsWith('/api/chats'))).toBe(false);
+    second.unmount();
+
+    // A different dashboard path does not collide with /dashboards/ops.
+    const other = renderAt('/c/test/dashboards/other');
+    expect(await screen.findByText('Summarise the most recent incidents.')).toBeTruthy();
+    other.unmount();
+  });
+
+  it('clears a stale persisted chatId when the server returns 404', async () => {
+    const Chat = incidentChatWidget.Component;
+    const renderAt = () =>
+      render(
+        <ThemeProvider theme={createTheme({ palette: { mode: 'dark' } })}>
+          <MemoryRouter initialEntries={['/c/test/dashboards/ops']}>
+            <Chat {...props({}, { instanceId: 'chat-404' })} />
+          </MemoryRouter>
+        </ThemeProvider>
+      );
+
+    const first = renderAt();
+    fireEvent.click(await screen.findByText('Summarise the most recent incidents.'));
+    await waitFor(() =>
+      expect(calls.some(c => c.method === 'POST' && c.url.endsWith('/api/chats'))).toBe(true)
+    );
+    expect(await screen.findByText('Why is api failing?', { selector: 'div' })).toBeTruthy();
+    first.unmount();
+
+    const real = request.getMockImplementation()!;
+    request.mockImplementation(async (url: string, params?: any) => {
+      if (url.endsWith('/api/chats/c1')) {
+        throw Object.assign(new Error('not found'), { status: 404 });
+      }
+      return real(url, params);
+    });
+
+    renderAt();
+    // Stale chat id is cleared so the user can start a fresh chat immediately.
+    expect(await screen.findByText('Summarise the most recent incidents.')).toBeTruthy();
+    expect(screen.queryByText('Why is api failing?', { selector: 'div' })).toBeNull();
+  });
+
+  it('does not clear a persisted chatId when a 502 error mentions 404', async () => {
+    const Chat = incidentChatWidget.Component;
+    const renderAt = () =>
+      render(
+        <ThemeProvider theme={createTheme({ palette: { mode: 'dark' } })}>
+          <MemoryRouter initialEntries={['/c/test/dashboards/ops']}>
+            <Chat {...props({}, { instanceId: 'chat-502' })} />
+          </MemoryRouter>
+        </ThemeProvider>
+      );
+
+    const first = renderAt();
+    fireEvent.click(await screen.findByText('Summarise the most recent incidents.'));
+    await waitFor(() =>
+      expect(calls.some(c => c.method === 'POST' && c.url.endsWith('/api/chats'))).toBe(true)
+    );
+    expect(await screen.findByText('Why is api failing?', { selector: 'div' })).toBeTruthy();
+    first.unmount();
+
+    const real = request.getMockImplementation()!;
+    request.mockImplementation(async (url: string, params?: any) => {
+      if (url.endsWith('/api/chats/c1')) {
+        throw Object.assign(new Error('upstream 502: gateway saw 404'), { status: 502 });
+      }
+      return real(url, params);
+    });
+
+    renderAt();
+    expect(await screen.findByText(/upstream 502: gateway saw 404/)).toBeTruthy();
+    // Remount with the server recovered: the persisted chat id was kept, so it resumes c1.
+    request.mockImplementation(real);
+    cleanup();
+    calls.length = 0;
+    renderAt();
+    expect(await screen.findByText('Why is api failing?', { selector: 'div' })).toBeTruthy();
+    expect(calls.some(c => c.url.endsWith('/api/chats/c1'))).toBe(true);
+    expect(calls.some(c => c.method === 'POST' && c.url.endsWith('/api/chats'))).toBe(false);
+  });
+
+  it('reloads persisted chatIds when defaults.json sets a non-default agent address', async () => {
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        namespace: 'custom-ns',
+        serviceName: 'custom-agent',
+        servicePort: '9090',
+      }),
+    }) as any;
+    try {
+      vi.resetModules();
+      const mod = (await vi.importActual('./dashboardWidgets')) as {
+        resetPersistedChatIds: typeof resetPersistedChatIds;
+        incidentChatWidget: typeof incidentChatWidget;
+      };
+      mod.resetPersistedChatIds();
+      const Chat = mod.incidentChatWidget.Component;
+      const renderAt = (pathname: string) =>
+        render(
+          <ThemeProvider theme={createTheme({ palette: { mode: 'dark' } })}>
+            <MemoryRouter initialEntries={[pathname]}>
+              <Chat {...props({}, { instanceId: 'chat-defaults' })} />
+            </MemoryRouter>
+          </ThemeProvider>
+        );
+
+      const first = renderAt('/c/test/dashboards/ops');
+      await waitFor(() =>
+        expect(
+          calls.some(c =>
+            c.url.includes('/namespaces/custom-ns/services/custom-agent:9090/proxy/api/models')
+          )
+        ).toBe(true)
+      );
+      fireEvent.click(await screen.findByText('Summarise the most recent incidents.'));
+      await waitFor(() =>
+        expect(
+          calls.some(
+            c =>
+              c.method === 'POST' &&
+              c.url.includes('/namespaces/custom-ns/services/custom-agent:9090/proxy/api/chats')
+          )
+        ).toBe(true)
+      );
+      expect(await screen.findByText('Why is api failing?', { selector: 'div' })).toBeTruthy();
+      first.unmount();
+
+      // Remounting under the same dashboard waits for defaults.json to load and resumes c1.
+      calls.length = 0;
+      const second = renderAt('/c/test/dashboards/ops');
+      expect(await screen.findByText('Why is api failing?', { selector: 'div' })).toBeTruthy();
+      expect(calls.some(c => c.method === 'POST' && c.url.endsWith('/api/chats'))).toBe(false);
+      second.unmount();
+      mod.resetPersistedChatIds();
+    } finally {
+      globalThis.fetch = origFetch;
+      vi.resetModules();
+    }
   });
 });

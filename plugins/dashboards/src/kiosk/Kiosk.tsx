@@ -182,7 +182,7 @@ export function KioskFrame(props: {
                 boxSizing: 'border-box',
                 ...kioskQuietSx,
               }
-            : { p: 2 }
+            : { p: { xs: 1, sm: 2 }, minWidth: 0 }
         }
       >
         {children}

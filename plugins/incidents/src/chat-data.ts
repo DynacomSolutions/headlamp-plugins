@@ -113,6 +113,8 @@ export interface Loaded<T> {
   data: T | null;
   loading: boolean;
   error: string | null;
+  /** HTTP status code of the last failed request, when available. */
+  status?: number;
   /** Fetches again now and restarts the polling timer. */
   refresh: () => void;
 }
@@ -136,7 +138,7 @@ export function useLoaded<T>(
   const [seenUrl, setSeenUrl] = React.useState(url);
   if (seenUrl !== url) {
     setSeenUrl(url);
-    setState({ data: null, loading: true, error: null });
+    setState({ data: null, loading: true, error: null, status: undefined });
   }
   const dataRef = React.useRef<T | null>(null);
   React.useEffect(() => {
@@ -146,16 +148,17 @@ export function useLoaded<T>(
       try {
         const data = parse(await request(url));
         dataRef.current = data;
-        if (alive) setState({ data, loading: false, error: null });
+        if (alive) setState({ data, loading: false, error: null, status: undefined });
       } catch (e: any) {
-        if (alive) setState(s => ({ ...s, loading: false, error: cleanErrorText(e) }));
+        const status = typeof e?.status === 'number' ? e.status : undefined;
+        if (alive) setState(s => ({ ...s, loading: false, error: cleanErrorText(e), status }));
       }
       const wait = intervalMs(dataRef.current);
       if (alive && wait > 0) timer = setTimeout(load, wait);
     };
     dataRef.current = null;
     if (!url) {
-      setState({ data: null, loading: false, error: null });
+      setState({ data: null, loading: false, error: null, status: undefined });
       return undefined;
     }
     load();

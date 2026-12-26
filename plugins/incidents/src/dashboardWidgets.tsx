@@ -22,6 +22,7 @@ import Chip from '@mui/material/Chip';
 import CircularProgress from '@mui/material/CircularProgress';
 import Typography from '@mui/material/Typography';
 import React from 'react';
+import { useLocation } from 'react-router-dom';
 import {
   cancelChat,
   createChat,
@@ -205,7 +206,15 @@ function IncidentListWidget({
     [resolved, setFocus]
   );
   return (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+    <Box
+      sx={{
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        minWidth: 0,
+        minHeight: 0,
+      }}
+    >
       <Box sx={{ flex: 'none' }}>
         <IncidentHero counts={counts} />
         {state.error && (
@@ -300,7 +309,44 @@ const INCIDENT_PROMPTS = [
   'Is this still happening?',
 ];
 
+const MAX_PERSISTED_CHAT_ENTRIES = 64;
+
+/** Preserves chat ids per cluster, agent base URL, dashboard, and widget instance across remounts. */
+const persistedChatIds = new Map<string, Record<string, string>>();
+
+function chatCacheKey(settings: Settings, pathname: string, instanceId: string): string {
+  const match = /^((?:\/c\/[^/]+)?\/dashboards\/[^/]+)/.exec(pathname);
+  const scope = match ? match[1] : pathname;
+  return `${backendUrl(settings, '')}\u0000${scope}\u0000${instanceId}`;
+}
+
+function readPersistedChatIds(key: string): Record<string, string> {
+  const existing = persistedChatIds.get(key);
+  if (!existing) return {};
+  // Refresh LRU order.
+  persistedChatIds.delete(key);
+  persistedChatIds.set(key, existing);
+  return existing;
+}
+
+function writePersistedChatIds(key: string, value: Record<string, string>): void {
+  persistedChatIds.delete(key);
+  if (Object.keys(value).length === 0) return;
+  persistedChatIds.set(key, value);
+  while (persistedChatIds.size > MAX_PERSISTED_CHAT_ENTRIES) {
+    const oldest = persistedChatIds.keys().next().value;
+    if (oldest === undefined) break;
+    persistedChatIds.delete(oldest);
+  }
+}
+
+/** Clears cached chat ids (for tests). */
+export function resetPersistedChatIds(): void {
+  persistedChatIds.clear();
+}
+
 function IncidentChatWidget({
+  instanceId,
   refreshSignal,
   reportRefreshed,
   kiosk,
@@ -308,16 +354,48 @@ function IncidentChatWidget({
   setFocus: setUrlFocus,
 }: WidgetProps<IncidentChatConfig>): JSX.Element {
   const settings = useSettings();
+  const location = useLocation();
   const selected = useSelection();
   const { setFocus } = useFocus({ focus: urlFocus, setFocus: setUrlFocus });
   React.useEffect(() => registerChatWidget(), []);
   // One chat per context: the selected incident, the selected group (in its open or all view), or
   // '' for the cluster in general.
   const ctxKey = chatContextKey(selected);
-  const [chatIds, setChatIds] = React.useState<Record<string, string>>({});
+  const cacheKey = chatCacheKey(settings, location.pathname, instanceId);
+  const [seenCacheKey, setSeenCacheKey] = React.useState(cacheKey);
+  const [chatIds, setChatIdsState] = React.useState<Record<string, string>>(() =>
+    readPersistedChatIds(cacheKey)
+  );
+  if (seenCacheKey !== cacheKey) {
+    setSeenCacheKey(cacheKey);
+    setChatIdsState(readPersistedChatIds(cacheKey));
+  }
+  const setChatIds = React.useCallback(
+    (update: (ids: Record<string, string>) => Record<string, string>) => {
+      setChatIdsState(prev => {
+        const next = update(prev);
+        writePersistedChatIds(cacheKey, next);
+        return next;
+      });
+    },
+    [cacheKey]
+  );
   const chatId: string | undefined = chatIds[ctxKey];
   const models = useModels(settings);
   const chat = useChat(settings, chatId);
+
+  // Drop a stale persisted chat id if the server reports it was deleted (404).
+  React.useEffect(() => {
+    if (!chatId || !chat.error) return;
+    if (chat.status === 404 || (chat.status === undefined && /\b404\b/.test(chat.error))) {
+      setChatIds(ids => {
+        if (!(ctxKey in ids)) return ids;
+        const next = { ...ids };
+        delete next[ctxKey];
+        return next;
+      });
+    }
+  }, [chatId, chat.error, chat.status, ctxKey, setChatIds]);
   const [favourites, toggleFavourite] = useFavourites();
   const [picked, setPicked] = React.useState<string | null>(null);
   const [sendError, setSendError] = React.useState<string | null>(null);
@@ -411,6 +489,7 @@ function IncidentChatWidget({
           flex: 'none',
           pb: 1,
           minHeight: 28,
+          minWidth: 0,
           display: 'flex',
           alignItems: 'center',
           borderBottom: `1px solid ${theme.palette.divider}`,
@@ -444,7 +523,15 @@ function IncidentChatWidget({
       <Box
         ref={scroll.ref}
         onScroll={scroll.onScroll}
-        sx={{ flex: '1 1 0', minHeight: 0, ...scrollSx(), pr: kiosk ? 0 : 0.5 }}
+        sx={{
+          flex: '1 1 0',
+          minWidth: 0,
+          minHeight: 0,
+          ...scrollSx(),
+          overflowX: 'hidden',
+          WebkitOverflowScrolling: 'touch',
+          pr: kiosk ? 0 : 0.5,
+        }}
       >
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, minHeight: '100%' }}>
           {chatId && chat.loading && !chat.data && <CircularProgress aria-label="Loading" />}
@@ -495,7 +582,7 @@ function IncidentChatWidget({
           ))}
         </Box>
       </Box>
-      <Box sx={{ flex: 'none', pt: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
+      <Box sx={{ flex: 'none', pt: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
         {loadError && <Alert severity="error">Could not load the chat: {loadError}</Alert>}
         {sendError && (
           <Alert severity="error" onClose={() => setSendError(null)}>

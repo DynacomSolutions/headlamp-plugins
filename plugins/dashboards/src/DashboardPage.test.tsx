@@ -22,6 +22,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib/CommonComponents', () => ({
 import { readCachedDashboard, writeCachedDashboard } from './cache/dashboardCache';
 import { lastGoodStore, resetLastGoodStore } from './cache/lastGood';
 import { DashboardPage } from './DashboardPage';
+import { mobileWidgetHeight } from './mobile';
 import { getRegistry } from './registry';
 import { addTab, addWidget } from './spec/edit';
 import { emptySpec } from './spec/model';
@@ -1080,5 +1081,365 @@ describe('dashboard page', () => {
     const added = spec.tabs[0].sections[0].widgets.find(w => w.type.startsWith('agent.'));
     expect(added?.type).toBe('agent.panel');
     expect(added?.config).toMatchObject({ source: 'my-app' });
+  });
+});
+
+describe('mobile component sub-tabs', () => {
+  const originalMatchMedia = window.matchMedia;
+  let listeners: Array<() => void> = [];
+  let currentMatches = false;
+
+  function mockMobile(matches: boolean) {
+    currentMatches = matches;
+    listeners = [];
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: vi.fn().mockImplementation((query: string) => ({
+        get matches() {
+          return query.includes('max-width') ? currentMatches : false;
+        },
+        media: query,
+        addEventListener: (_type: string, cb: () => void) => {
+          listeners.push(cb);
+        },
+        removeEventListener: (_type: string, cb: () => void) => {
+          listeners = listeners.filter(x => x !== cb);
+        },
+        addListener: (cb: () => void) => {
+          listeners.push(cb);
+        },
+        removeListener: (cb: () => void) => {
+          listeners = listeners.filter(x => x !== cb);
+        },
+        onchange: null,
+        dispatchEvent: vi.fn(),
+      })),
+    });
+  }
+
+  function setMatches(next: boolean) {
+    currentMatches = next;
+    for (const cb of [...listeners]) cb();
+  }
+
+  function addSecondHeader(title1: string, title2: string, text2 = 'First panel') {
+    const tabId = spec.tabs[0].id;
+    const sectionId = spec.tabs[0].sections[0].id;
+    const added = addWidget(
+      spec,
+      tabId,
+      sectionId,
+      'core.header',
+      { w: 6, h: 4 },
+      { text: text2, subtitle: '', style: 'both', size: 'medium', align: 'left' }
+    );
+    spec = {
+      ...added.spec,
+      tabs: added.spec.tabs.map((t, i) =>
+        i !== 0
+          ? t
+          : {
+              ...t,
+              sections: t.sections.map((s, j) =>
+                j !== 0
+                  ? s
+                  : {
+                      ...s,
+                      widgets: s.widgets.map(w =>
+                        w.id === added.widgetId ? { ...w, title: title2 } : { ...w, title: title1 }
+                      ),
+                    }
+              ),
+            }
+      ),
+    };
+    return added.widgetId;
+  }
+
+  afterEach(() => {
+    Object.defineProperty(window, 'matchMedia', {
+      configurable: true,
+      writable: true,
+      value: originalMatchMedia,
+    });
+  });
+
+  it('shows scrollable sub-tabs on mobile, keeps all widgets mounted, and syncs subtab to URL', async () => {
+    mockMobile(true);
+    const secondId = addSecondHeader('Logs panel', 'Metrics panel');
+
+    const { container } = mount('/dashboards/ops');
+    await waitFor(() => expect(container.querySelector('[data-mobile-component-tabs]')).not.toBeNull());
+
+    const bar = container.querySelector('[data-mobile-component-tabs]') as HTMLElement;
+    expect(within(bar).getByRole('tab', { name: 'Logs panel' })).toBeTruthy();
+    expect(within(bar).getByRole('tab', { name: 'Metrics panel' })).toBeTruthy();
+    expect(within(bar).getByRole('tab', { name: 'All' })).toBeTruthy();
+
+    // Both widgets remain mounted in the DOM; inactive slot is hidden via CSS and aria-hidden.
+    const slots = container.querySelectorAll('[data-mobile-widget-slot]');
+    expect(slots).toHaveLength(2);
+    expect(getComputedStyle(slots[0] as HTMLElement).display).not.toBe('none');
+    expect(getComputedStyle(slots[1] as HTMLElement).display).toBe('none');
+    expect(slots[1].getAttribute('aria-hidden')).toBe('true');
+
+    // Switch to the second component; URL query records subtab and both stay mounted.
+    fireEvent.click(within(bar).getByRole('tab', { name: 'Metrics panel' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('where').textContent).toBe(`/dashboards/ops?subtab=${secondId}`)
+    );
+    expect(getComputedStyle(slots[0] as HTMLElement).display).toBe('none');
+    expect(slots[0].getAttribute('aria-hidden')).toBe('true');
+    expect(getComputedStyle(slots[1] as HTMLElement).display).not.toBe('none');
+    expect(slots[1].getAttribute('aria-hidden')).toBeNull();
+
+    // Switch to All view to see every component together without unmounting, with explicit height.
+    fireEvent.click(within(bar).getByRole('tab', { name: 'All' }));
+    await waitFor(() =>
+      expect(screen.getByTestId('where').textContent).toBe('/dashboards/ops?subtab=__all__')
+    );
+    expect(getComputedStyle(slots[0] as HTMLElement).display).not.toBe('none');
+    expect(getComputedStyle(slots[1] as HTMLElement).display).not.toBe('none');
+    expect(Number.parseFloat(getComputedStyle(slots[0] as HTMLElement).height)).toBeGreaterThan(0);
+    expect(Number.parseFloat(getComputedStyle(slots[1] as HTMLElement).height)).toBeGreaterThan(0);
+    expect(container.querySelector('[data-mobile-component-panel]')).toBeNull();
+  });
+
+  it('keeps sibling stateful widget mounted and shows an Open chat hint when focus is set', async () => {
+    mockMobile(true);
+    let mounts = 0;
+    getRegistry().registerWidget({
+      type: 'test.stateful.list',
+      title: 'Stateful list',
+      icon: 'mdi:format-list-bulleted',
+      category: 'Monitoring',
+      defaultSize: { w: 6, h: 4 },
+      defaultConfig: {},
+      Component: () => {
+        const [count, setCount] = React.useState(0);
+        React.useEffect(() => {
+          mounts += 1;
+        }, []);
+        return (
+          <button type="button" onClick={() => setCount(c => c + 1)}>
+            clicks:{count}
+          </button>
+        );
+      },
+    });
+    getRegistry().registerWidget({
+      type: 'incidents.chat',
+      title: 'Incident chat',
+      icon: 'mdi:chat',
+      category: 'Monitoring',
+      defaultSize: { w: 6, h: 4 },
+      defaultConfig: {},
+      Component: () => <div>Chat body</div>,
+    });
+    const tabId = spec.tabs[0].id;
+    const sectionId = spec.tabs[0].sections[0].id;
+    const withList = addWidget(spec, tabId, sectionId, 'test.stateful.list', { w: 6, h: 4 }, {});
+    const withChat = addWidget(withList.spec, tabId, sectionId, 'incidents.chat', { w: 6, h: 4 }, {});
+    spec = withChat.spec;
+
+    const { container } = mount(`/dashboards/ops/${tabId}/incident/inc-1`);
+    await waitFor(() => expect(container.querySelector('[data-mobile-component-tabs]')).not.toBeNull());
+
+    // Default skips decorative core.header and picks the first data widget.
+    expect(screen.getByText('clicks:0')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'clicks:0' }));
+    expect(screen.getByText('clicks:1')).toBeTruthy();
+
+    // Open chat hint jumps to the sibling chat widget without unmounting the list.
+    const hint = container.querySelector('[data-mobile-open-chat]') as HTMLElement;
+    expect(hint).not.toBeNull();
+    fireEvent.click(hint);
+    await waitFor(() =>
+      expect(screen.getByTestId('where').textContent).toContain(`subtab=${withChat.widgetId}`)
+    );
+
+    // Switch back to list: local state and mount count prove it stayed mounted.
+    const bar = container.querySelector('[data-mobile-component-tabs]') as HTMLElement;
+    fireEvent.click(within(bar).getByRole('tab', { name: 'Stateful list' }));
+    expect(screen.getByText('clicks:1')).toBeTruthy();
+    expect(mounts).toBe(1);
+  });
+
+  it('disables mobile sub-tabs in kiosk, edit, and focus modes', async () => {
+    mockMobile(true);
+    const secondId = addSecondHeader('Logs panel', 'Metrics panel');
+
+    const kioskView = mount('/dashboards/ops?kiosk=1');
+    await waitFor(() => expect(kioskView.getByText('First panel')).toBeTruthy());
+    expect(kioskView.container.querySelector('[data-mobile-component-tabs]')).toBeNull();
+    kioskView.unmount();
+
+    const editView = mount('/dashboards/ops?edit=1');
+    await waitFor(() => expect(editView.getByText('First panel')).toBeTruthy());
+    expect(editView.container.querySelector('[data-mobile-component-tabs]')).toBeNull();
+    editView.unmount();
+
+    const focusView = mount(`/dashboards/ops?widget=${secondId}`);
+    await waitFor(() => expect(focusView.getByText('First panel')).toBeTruthy());
+    expect(focusView.container.querySelector('[data-mobile-component-tabs]')).toBeNull();
+  });
+
+  it('collapses the left tab rail to horizontal tabs on mobile, but keeps it in kiosk mode', async () => {
+    mockMobile(true);
+    const tab2 = addTab(spec);
+    spec = { ...tab2.spec, tabPosition: 'left', tabRail: 'compact' };
+    const normal = mount('/dashboards/ops');
+    await waitFor(() => expect(screen.getByRole('tablist', { name: 'Dashboard tabs' })).toBeTruthy());
+    expect(normal.container.querySelector('[data-tab-rail]')).toBeNull();
+    normal.unmount();
+
+    const kiosk = mount('/dashboards/ops?kiosk=1');
+    await waitFor(() => expect(kiosk.container.querySelector('[data-tab-rail="compact"]')).not.toBeNull());
+  });
+
+  it('responds to matchMedia change events when rotating or resizing', async () => {
+    mockMobile(false);
+    addSecondHeader('Logs panel', 'Metrics panel');
+    const { container } = mount('/dashboards/ops');
+    await waitFor(() => expect(screen.getByText('First panel')).toBeTruthy());
+    expect(container.querySelector('[data-mobile-component-tabs]')).toBeNull();
+
+    setMatches(true);
+    await waitFor(() => expect(container.querySelector('[data-mobile-component-tabs]')).not.toBeNull());
+
+    setMatches(false);
+    await waitFor(() => expect(container.querySelector('[data-mobile-component-tabs]')).toBeNull());
+  });
+
+  it('does not show sub-tabs on mobile when a tab has only one widget', async () => {
+    mockMobile(true);
+    const { container } = mount('/dashboards/ops');
+    await waitFor(() => expect(screen.getByText('Hello header')).toBeTruthy());
+    expect(container.querySelector('[data-mobile-component-tabs]')).toBeNull();
+  });
+
+  it('keeps the desktop grid without mobile sub-tabs on wide viewports', async () => {
+    mockMobile(false);
+    addSecondHeader('Logs panel', 'Metrics panel', 'Second desktop panel');
+    const { container } = mount('/dashboards/ops');
+    await waitFor(() => expect(screen.getByText('Second desktop panel')).toBeTruthy());
+    expect(container.querySelector('[data-mobile-component-tabs]')).toBeNull();
+    expect(container.querySelector('[data-mobile-component-panel]')).toBeNull();
+  });
+
+  it('keeps a usable minimum height on the single mobile panel when a tall footer leaves no room', async () => {
+    mockMobile(true);
+    const originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 400 });
+    try {
+      spec = {
+        ...spec,
+        footer: {
+          ...spec.footer,
+          section: {
+            ...spec.footer.section,
+            widgets: [
+              {
+                id: 'footer-w',
+                type: 'core.header',
+                title: 'Tall footer',
+                config: { text: 'Footer', subtitle: '', style: 'both', size: 'medium', align: 'left' },
+                x: 0,
+                y: 0,
+                w: 12,
+                h: 6,
+              },
+            ],
+          },
+        },
+      };
+      addSecondHeader('Logs panel', 'Metrics panel');
+      const firstWidget = spec.tabs[0].sections[0].widgets[0];
+      const secondWidget = spec.tabs[0].sections[0].widgets[1];
+      // Force the footer to report a height taller than the viewport so remaining height <= 0.
+      const origOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+        configurable: true,
+        get(this: HTMLElement) {
+          if (this.getAttribute('data-band') === 'footer') return 600;
+          return origOffsetHeight?.get ? origOffsetHeight.get.call(this) : 0;
+        },
+      });
+      try {
+        const { container } = mount('/dashboards/ops');
+        await waitFor(() =>
+          expect(container.querySelector('[data-mobile-component-panels]')).not.toBeNull()
+        );
+        const panels = container.querySelector('[data-mobile-component-panels]') as HTMLElement;
+        expect(Number.parseFloat(getComputedStyle(panels).height)).toBe(
+          mobileWidgetHeight(firstWidget)
+        );
+        const bar = container.querySelector('[data-mobile-component-tabs]') as HTMLElement;
+        fireEvent.click(within(bar).getByRole('tab', { name: 'Metrics panel' }));
+        await waitFor(() =>
+          expect(Number.parseFloat(getComputedStyle(panels).height)).toBe(
+            mobileWidgetHeight(secondWidget)
+          )
+        );
+      } finally {
+        if (origOffsetHeight) {
+          Object.defineProperty(HTMLElement.prototype, 'offsetHeight', origOffsetHeight);
+        }
+      }
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight });
+    }
+  });
+
+  it('caps the mobile minimum height floor so a tall widget uses remaining viewport height', async () => {
+    mockMobile(true);
+    const originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 450 });
+    try {
+      const tabId = spec.tabs[0].id;
+      const sectionId = spec.tabs[0].sections[0].id;
+      const added = addWidget(
+        spec,
+        tabId,
+        sectionId,
+        'core.header',
+        { w: 6, h: 14 },
+        { text: 'Tall panel', subtitle: '', style: 'both', size: 'medium', align: 'left' }
+      );
+      spec = {
+        ...added.spec,
+        tabs: added.spec.tabs.map((t, i) =>
+          i !== 0
+            ? t
+            : {
+                ...t,
+                sections: t.sections.map((s, j) =>
+                  j !== 0
+                    ? s
+                    : {
+                        ...s,
+                        widgets: s.widgets.map(w =>
+                          w.id === added.widgetId
+                            ? { ...w, title: 'Tall panel', h: 14 }
+                            : { ...w, title: 'Logs panel' }
+                        ),
+                      }
+                ),
+              }
+        ),
+      };
+      const tallWidget = spec.tabs[0].sections[0].widgets.find(w => w.id === added.widgetId)!;
+      expect(mobileWidgetHeight(tallWidget)).toBeGreaterThan(450);
+
+      const { container } = mount(`/dashboards/ops?subtab=${added.widgetId}`);
+      await waitFor(() =>
+        expect(container.querySelector('[data-mobile-component-panels]')).not.toBeNull()
+      );
+      const panels = container.querySelector('[data-mobile-component-panels]') as HTMLElement;
+      expect(Number.parseFloat(getComputedStyle(panels).height)).toBe(450);
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight });
+    }
   });
 });

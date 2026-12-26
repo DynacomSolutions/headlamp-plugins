@@ -221,6 +221,8 @@ function Pools(props: { pools: RunnerPool[] }): JSX.Element {
         display: 'flex',
         flexWrap: 'nowrap',
         overflowX: 'auto',
+        WebkitOverflowScrolling: 'touch',
+        touchAction: 'pan-x pan-y',
         flex: 'none',
         justifyContent: 'safe center',
       }}

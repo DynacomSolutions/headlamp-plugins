@@ -39,10 +39,23 @@ export interface WidgetFrameProps {
    * shows only when `showTitle` is true.
    */
   focusView?: { showTitle: boolean; ring?: 'cpu' | 'memory'; round?: boolean };
+  /** True when rendered alone inside a mobile component sub-tab, enabling smooth scroll in both axes. */
+  mobileSingle?: boolean;
 }
 
 function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
-  const { sectionId, id, type, title, config, selfScroll, actions, inline, focusView } = props;
+  const {
+    sectionId,
+    id,
+    type,
+    title,
+    config,
+    selfScroll,
+    actions,
+    inline,
+    focusView,
+    mobileSingle,
+  } = props;
   const {
     filters,
     refreshSignal,
@@ -251,6 +264,8 @@ function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
           height: '100%',
           display: 'flex',
           flexDirection: 'column',
+          minWidth: 0,
+          minHeight: 0,
           position: 'relative',
           outline: editing ? '1px dashed' : 'none',
           outlineColor: 'divider',
@@ -281,7 +296,17 @@ function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
             <StaleMarker since={staleSince} cached={stale?.cached} />
           </Box>
         )}
-        <Box sx={{ flex: 1, minHeight: 0, overflow: scroll ? 'auto' : 'hidden' }}>{body}</Box>
+        <Box
+          sx={{
+            flex: 1,
+            minHeight: 0,
+            minWidth: 0,
+            overflow: scroll ? 'auto' : mobileSingle ? 'visible' : 'hidden',
+            WebkitOverflowScrolling: 'touch',
+          }}
+        >
+          {body}
+        </Box>
       </Box>
     );
   }
@@ -297,6 +322,7 @@ function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
           height: '100%',
           display: 'flex',
           flexDirection: 'column',
+          minWidth: 0,
           minHeight: 0,
           border: `1px solid ${
             theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.24)'
@@ -354,7 +380,9 @@ function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
             flex: '1 1 0',
             minHeight: 0,
             minWidth: 0,
-            overflow: scroll ? 'auto' : 'hidden',
+            overflowY: scroll || mobileSingle ? 'auto' : 'hidden',
+            overflowX: scroll ? 'auto' : 'hidden',
+            WebkitOverflowScrolling: 'touch',
             px: 1.25,
             pt: 1.75,
             pb: 0.75,

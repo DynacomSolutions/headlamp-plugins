@@ -237,7 +237,15 @@ function UsageSunburstWidget({
   if (state.loading) return <Loading />;
   const failed = state.error && state.rows.length === 0;
   return (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+    <Box
+      sx={{
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        minWidth: 0,
+        minHeight: 0,
+      }}
+    >
       {state.error && (
         <Message severity={failed ? 'error' : 'warning'}>
           {failed
@@ -249,7 +257,7 @@ function UsageSunburstWidget({
         <Message severity="info">No usage metrics match the current filters.</Message>
       )}
       {!failed && data.categories.length > 0 && (
-        <Box sx={{ flex: '1 1 0', minHeight: 0 }}>
+        <Box sx={{ flex: '1 1 0', minWidth: 0, minHeight: 0 }}>
           <SunburstChart
             data={data}
             title={resource === 'cpu' ? 'CPU' : 'Memory'}
@@ -310,6 +318,9 @@ function UsageDonutWidget({
         // The whole widget scrolls, so every group of the legend is reachable. In the kiosk it scrolls by
         // touch, with no visible scrollbar.
         overflowY: 'auto',
+        overflowX: 'hidden',
+        WebkitOverflowScrolling: 'touch',
+        touchAction: 'pan-y',
         minWidth: 0,
         ...(kiosk ? { scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } } : {}),
       }}

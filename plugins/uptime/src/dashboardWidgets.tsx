@@ -999,7 +999,13 @@ function TargetGroups(props: {
             ref={listRef}
             data-uptime-list=""
             style={{ '--uptime-name-col': `${nameCol}px` } as React.CSSProperties}
-            sx={{ flex: '1 1 0', minHeight: 0, display: 'flex', flexDirection: 'column' }}
+            sx={{
+              flex: '1 1 0',
+              minWidth: 0,
+              minHeight: 0,
+              display: 'flex',
+              flexDirection: 'column',
+            }}
           >
             <AxisRow grid={grid} startSec={startSec} gutter={gutter} />
             {focused ? (

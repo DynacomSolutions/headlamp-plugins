@@ -15,7 +15,8 @@ import { showSwipeHint, SwipeHint } from './swipeHint';
  * pans only. The tab swipe reads the sideways drag itself. A wide table keeps its own sideways
  * scroll: it sets `touch-action: pan-x pan-y` again.
  */
-export const SIDEWAYS_SCROLL_SELECTOR = '& [data-table], & [role="table"]';
+export const SIDEWAYS_SCROLL_SELECTOR =
+  '& [data-table], & [role="table"], & [role="tablist"], & .MuiTabs-scroller, & [data-promql-table], & [data-matrix-grid], & [data-pools], & [data-scroll-x], & pre';
 
 export const TAB_AREA_TOUCH = {
   touchAction: 'pan-y',
