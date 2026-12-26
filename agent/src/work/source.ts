@@ -272,7 +272,16 @@ const hostOf = (url: string): string => {
 };
 
 /** The icon types that the dashboard draws. Any other answer of a node gives no icon. */
-const ICON_TYPES = ['image/svg+xml', 'image/png'];
+export const ICON_TYPES = [
+  'image/svg+xml',
+  'image/png',
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+];
 
 export interface IconAnswer {
   type: string;

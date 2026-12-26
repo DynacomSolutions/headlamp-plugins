@@ -16,11 +16,11 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
 
 import { parsePanel } from '../panels/model';
 import { DEFAULT_DISPLAY, PanelView } from '../panels/PanelView';
+import { clearIconCache } from '../panels/rowIcons';
 import {
   clearIconMapCache,
   fetchIconMap,
   ICON_CACHE_MS,
-  ICON_MAP_VALUE_MAX,
   iconForLabel,
   iconMapFrom,
   mapIconFor,
@@ -28,6 +28,8 @@ import {
   orgIconKey,
   repoIconFor,
   repoIconKey,
+  repoIconPath,
+  repoPartsForLabel,
 } from './icons';
 import { joinRunners } from './join';
 import { RunnersView } from './RunnersView';
@@ -43,6 +45,7 @@ const MAP = new Map<string, string>([
 
 beforeEach(() => {
   clearIconMapCache();
+  clearIconCache();
   request.mockReset();
 });
 afterEach(() => {
@@ -50,18 +53,20 @@ afterEach(() => {
 });
 
 describe('the icon map', () => {
-  it('keeps only small SVG and PNG data addresses, with lower-case keys', () => {
+  it('keeps SVG and PNG data addresses without a size cap, with lower-case keys', () => {
+    const huge = `data:image/png;base64,${'A'.repeat(256 * 1024)}`;
     const map = iconMapFrom({
       data: {
         'GH.Acme': ` ${PNG} `,
         bad: 'https://example.com/x.png',
-        huge: `data:image/png;base64,${'A'.repeat(ICON_MAP_VALUE_MAX)}`,
+        huge,
         gif: 'data:image/gif;base64,AAAA',
         num: 5,
       },
     });
-    expect([...map.keys()]).toEqual(['gh.acme']);
+    expect([...map.keys()]).toEqual(['gh.acme', 'huge']);
     expect(map.get('gh.acme')).toBe(PNG);
+    expect(map.get('huge')).toBe(huge);
   });
 
   it('gives an empty map for a missing or wrong ConfigMap', () => {
@@ -310,5 +315,59 @@ describe('the icons in a panel list', () => {
     await Promise.resolve();
     expect(request).not.toHaveBeenCalled();
     expect(c.querySelector('[data-group-icon-slot]')).toBeNull();
+  });
+});
+
+describe('live repository icon helpers and resolution', () => {
+  afterEach(() => {
+    cleanup();
+    clearIconCache();
+    vi.unstubAllGlobals();
+  });
+
+  it('builds validated repo icon paths and rejects unsafe or unknown segments', () => {
+    expect(repoIconPath('acme', 'web-app')).toBe('icons/repo/acme/web-app');
+    expect(repoIconPath('my_org', 'my.repo')).toBe('icons/repo/my_org/my.repo');
+    expect(repoIconPath('No org', 'web')).toBeUndefined();
+    expect(repoIconPath('acme', 'Repo not known')).toBeUndefined();
+    expect(repoIconPath('..', 'web')).toBeUndefined();
+    expect(repoIconPath('acme', '../x')).toBeUndefined();
+    expect(repoIconPath('acme', 'a/b')).toBeUndefined();
+    expect(repoIconPath('acme', 'x'.repeat(101))).toBeUndefined();
+
+    expect(repoPartsForLabel('acme/web-app')).toEqual({ org: 'acme', repo: 'web-app' });
+    expect(repoPartsForLabel('pool-linux')).toBeUndefined();
+    expect(repoPartsForLabel('acme/web 12 failed')).toBeUndefined();
+  });
+
+  it('prefers live repo icons from the agent source over the static ConfigMap in RunnersView', async () => {
+    const body = new Uint8Array([137, 80, 78, 71]);
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: vi.fn(() => 'blob:live/repo-icon'),
+      revokeObjectURL: vi.fn(),
+    });
+    request.mockImplementation(async (url: string) => {
+      if (url.includes('/api/widgets/icons/repo/nobody/tool')) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: (k: string) => (k.toLowerCase() === 'content-type' ? 'image/png' : null) },
+          arrayBuffer: () => Promise.resolve(body.buffer.slice(0)),
+        };
+      }
+      if (url.includes('/api/widgets/icons/repo/')) {
+        throw Object.assign(new Error('Not Found'), { status: 404 });
+      }
+      return { data: { 'gh.acme': PNG, 'gh.acme.web': SVG } };
+    });
+
+    const { container } = draw();
+    const icon = (key: string) =>
+      container.querySelector(`[data-group-key="${key}"] [data-group-icon]`)?.getAttribute('src');
+    await waitFor(() => expect(icon('r|nobody/tool')).toBe('blob:live/repo-icon'));
+    expect(icon('r|acme/web')).toBe(SVG);
+    expect(icon('r|acme/docs')).toBe(PNG);
+    expect(icon('o|acme')).toBe(PNG);
   });
 });

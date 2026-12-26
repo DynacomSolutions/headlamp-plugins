@@ -2,7 +2,7 @@
  * Row icons. A browser `<img>` cannot send the Headlamp login, so an icon is fetched through the
  * same request path as the panel JSON (the Kubernetes service proxy for a `service` source,
  * `fetch` with the cookies for a `url` source) and shown from an object URL. The answer must be
- * SVG or PNG and at most `ICON_MAX_BYTES`. The bytes are cached for the page session, once per
+ * an allowed image type. The bytes are cached for the page session, once per
  * source and path, so a refresh or ten widgets never fetch an icon again. Object URLs are counted
  * by use and revoked when the last user lets go. A failed fetch gives null and is tried again
  * only after `FAILURE_RETRY_MS`. Nothing is logged.
@@ -11,12 +11,19 @@ import { ApiProxy } from '@kinvolk/headlamp-plugin/lib';
 import { withTimeout } from './data';
 import { iconUrl, PanelSource, sourceKey } from './sources';
 
-/** The largest icon that is accepted, in bytes. */
-export const ICON_MAX_BYTES = 64 * 1024;
 /** How long a failed icon is left alone before the next try. */
 export const FAILURE_RETRY_MS = 5 * 60_000;
 
-const ACCEPTED = ['image/svg+xml', 'image/png'];
+const ACCEPTED = [
+  'image/svg+xml',
+  'image/png',
+  'image/x-icon',
+  'image/vnd.microsoft.icon',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+];
 
 /** The media type of a Content-Type header, in lower case without parameters. */
 export const mediaType = (header: string | null | undefined): string =>
@@ -37,37 +44,6 @@ const uses = new Map<string, Use>();
 
 const cacheKey = (source: PanelSource, path: string): string => `${sourceKey(source)} ${path}`;
 
-/** The body of a response, read up to the size cap. Throws when it is larger. */
-async function readCapped(res: Response): Promise<Uint8Array> {
-  const declared = Number(res.headers.get('content-length'));
-  if (Number.isFinite(declared) && declared > ICON_MAX_BYTES) throw new Error('too large');
-  const reader = res.body?.getReader?.();
-  if (!reader) {
-    const buf = new Uint8Array(await res.arrayBuffer());
-    if (buf.byteLength > ICON_MAX_BYTES) throw new Error('too large');
-    return buf;
-  }
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > ICON_MAX_BYTES) {
-      await reader.cancel().catch(() => undefined);
-      throw new Error('too large');
-    }
-    chunks.push(value);
-  }
-  const out = new Uint8Array(total);
-  let at = 0;
-  for (const c of chunks) {
-    out.set(c, at);
-    at += c.byteLength;
-  }
-  return out;
-}
-
 async function requestIcon(source: PanelSource, url: string, signal: AbortSignal): Promise<Blob> {
   const accept = ACCEPTED.join(', ');
   const res: Response =
@@ -77,7 +53,7 @@ async function requestIcon(source: PanelSource, url: string, signal: AbortSignal
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const type = mediaType(res.headers.get('content-type'));
   if (!ACCEPTED.includes(type)) throw new Error('not an icon');
-  const bytes = await readCapped(res);
+  const bytes = new Uint8Array(await res.arrayBuffer());
   return new Blob([bytes], { type });
 }
 

@@ -19,6 +19,9 @@
  */
 import { ApiProxy } from '@kinvolk/headlamp-plugin/lib';
 import React from 'react';
+import { useRowIconUrl } from '../panels/RowIcon';
+import { AGENT_SOURCE_ID } from '../panels/sources';
+import { useSourceLookup } from '../panels/sourcesConfig';
 import { NO_ORG, splitRepo, UNKNOWN_REPO } from './join';
 
 export const ICON_MAP_NAMESPACE = 'headlamp-dashboards';
@@ -26,8 +29,6 @@ export const ICON_MAP_NAMESPACE = 'headlamp-dashboards';
 export const ICON_MAP_NAME = 'uptime-icons';
 /** The icon map of the runner list: the `gh.` keys. It has the same format and the same limits. */
 export const RUNNER_ICON_MAP_NAME = 'runner-icons';
-/** The largest icon value that is accepted, in characters. */
-export const ICON_MAP_VALUE_MAX = 192 * 1024;
 export const ICON_CACHE_MS = 60_000;
 /** The prefix of the keys that belong to runner groups. */
 export const ICON_KEY_PREFIX = 'gh.';
@@ -44,7 +45,7 @@ export function iconMapFrom(configMap: unknown): IconMap {
   for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
     if (typeof value !== 'string') continue;
     const v = value.trim();
-    if (v.length > ICON_MAP_VALUE_MAX || !DATA_IMAGE.test(v)) continue;
+    if (!DATA_IMAGE.test(v)) continue;
     out.set(key.trim().toLowerCase(), v);
   }
   return out;
@@ -97,6 +98,58 @@ export function iconForLabel(label: string, map: IconMap): string | undefined {
   const { org, name } = splitRepo(label.trim());
   if (org === NO_ORG || /\s/.test(label.trim())) return undefined;
   return repoIconFor(org, name, map);
+}
+
+const REPO_ICON_SEGMENT = /^[A-Za-z0-9._-]+$/;
+const REPO_ICON_MAX_SEGMENT_LENGTH = 100;
+
+function isValidRepoSegment(seg: string): boolean {
+  return (
+    seg.length >= 1 &&
+    seg.length <= REPO_ICON_MAX_SEGMENT_LENGTH &&
+    seg !== '.' &&
+    seg !== '..' &&
+    REPO_ICON_SEGMENT.test(seg)
+  );
+}
+
+/**
+ * The agent-relative icon path (`icons/repo/<org>/<repo>`) for a live repository favicon,
+ * or undefined when either segment is unsafe or unknown.
+ */
+export function repoIconPath(org: string, repo: string): string | undefined {
+  if (org === NO_ORG || repo === UNKNOWN_REPO) return undefined;
+  if (!isValidRepoSegment(org) || !isValidRepoSegment(repo)) return undefined;
+  return `icons/repo/${org}/${repo}`;
+}
+
+/** Parses an `org/repo` label into validated parts, or undefined for any other label. */
+export function repoPartsForLabel(label: string): { org: string; repo: string } | undefined {
+  const trimmed = label.trim();
+  if (!trimmed || /\s/.test(trimmed)) return undefined;
+  const { org, name } = splitRepo(trimmed);
+  if (org === NO_ORG || name === UNKNOWN_REPO) return undefined;
+  return { org, repo: name };
+}
+
+/**
+ * Resolves a live repository icon from the built-in `agent` source (`icons/repo/<org>/<repo>`),
+ * falling back to `fallbackSrc` while loading or when unavailable.
+ */
+export function useRepoIconUrl(
+  org: string,
+  repo: string,
+  fallbackSrc?: string,
+  enabled = true
+): string | undefined {
+  const path = enabled ? repoIconPath(org, repo) : undefined;
+  const { source } = useSourceLookup(AGENT_SOURCE_ID);
+  const icon = React.useMemo(
+    () => (path ? { src: path, alt: `${org}/${repo}` } : undefined),
+    [path, org, repo]
+  );
+  const liveUrl = useRowIconUrl(path ? source : undefined, icon);
+  return liveUrl ?? fallbackSrc;
 }
 
 let cached: { at: number; map: Promise<IconMap> } | undefined;

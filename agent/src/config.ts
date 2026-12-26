@@ -48,6 +48,8 @@ export interface WorkEnv {
   threadsUrls: string[];
   /** In-cluster URLs of AIS Console endpoints (`/api/processes` or `/api/widgets/agents`, WORK_GATEWAY_URL, comma separated). Empty: T3 threads only. */
   gatewayUrls: string[];
+  /** Optional in-cluster base URL of the project icons service (`PROJECT_ICONS_URL`). Empty disables repo icon proxying. */
+  projectIconsUrl: string;
   cacheSeconds: number;
 }
 
@@ -585,6 +587,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     work: {
       threadsUrls: list(env.WORK_THREADS_URL, []),
       gatewayUrls: list(env.WORK_GATEWAY_URL, []),
+      projectIconsUrl: (env.PROJECT_ICONS_URL ?? '').trim().replace(/\/+$/, ''),
       cacheSeconds: int(env.WORK_CACHE_SECONDS, 15),
     },
     push: {

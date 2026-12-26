@@ -143,6 +143,19 @@ describe('work in flight: project, parent and icon', () => {
     expect(await src.icon('icons/work/n1/p.svg')).toBeNull();
     expect(await src.icon('icons/work/n1/html.svg')).toBeNull();
   });
+
+  it('accepts ico and webp project icons', async () => {
+    const ico = Buffer.from([0, 0, 1, 0]);
+    const webp = Buffer.from([82, 73, 70, 70]);
+    const src = new WorkSource({
+      config: { threadsUrls: ['http://t3-n1.example.svc:9479/threads'], cacheSeconds: 300 },
+      serviceGet: async () => projectList('ico-proj', 'webp-proj'),
+      serviceGetBytes: async url =>
+        url.includes('/ico-proj/') ? { type: 'image/x-icon', body: ico } : { type: 'image/webp', body: webp },
+    });
+    expect(await src.icon('icons/work/n1/ico-proj.svg')).toEqual({ type: 'image/x-icon', body: ico });
+    expect(await src.icon('icons/work/n1/webp-proj.svg')).toEqual({ type: 'image/webp', body: webp });
+  });
 });
 
 describe('work in flight: age of the data', () => {
@@ -361,14 +374,17 @@ describe('work in flight: sources', () => {
     const w = loadConfig({
       WORK_THREADS_URL: 'http://a.example.svc/x, http://b.example.svc/x',
       WORK_GATEWAY_URL: 'http://ais.example.svc:47140/api/widgets/agents',
+      PROJECT_ICONS_URL: 'http://project-icons.example.svc///',
       WORK_CACHE_SECONDS: '10',
     } as NodeJS.ProcessEnv).work;
     expect(w.threadsUrls).toEqual(['http://a.example.svc/x', 'http://b.example.svc/x']);
     expect(w.gatewayUrls).toEqual(['http://ais.example.svc:47140/api/widgets/agents']);
+    expect(w.projectIconsUrl).toBe('http://project-icons.example.svc');
     expect(w.cacheSeconds).toBe(10);
     const defaults = loadConfig({} as NodeJS.ProcessEnv).work;
     expect(defaults.threadsUrls).toEqual([]);
     expect(defaults.gatewayUrls).toEqual([]);
+    expect(defaults.projectIconsUrl).toBe('');
     expect(defaults.cacheSeconds).toBe(15);
     expect(PANELS.find(p => p.id === 'work-in-flight')?.refreshSeconds).toBe(15);
   });

@@ -9,7 +9,8 @@
 import Box from '@mui/material/Box';
 import React from 'react';
 import { InternalLink } from '../../links';
-import { GroupIcon } from '../runners/GroupIcon';
+import { GroupIcon, RepoGroupIcon } from '../runners/GroupIcon';
+import { repoPartsForLabel } from '../runners/icons';
 import type { PanelRow, PanelStatus } from './model';
 import { RowIcon } from './RowIcon';
 import type { PanelSource } from './sources';
@@ -88,6 +89,8 @@ export function RowList(props: {
   compact?: boolean;
   /** An icon address for a row (for example the org avatar of an `org/repo` label), or undefined. */
   nameIcon?: (row: PanelRow) => string | undefined;
+  /** Resolve live repository favicons from `headlamp-agent` for `org/repo` labels. */
+  liveRepoIcons?: boolean;
   /** The logo of the AI provider that a row names, or null. Rows of the AIS source only. */
   providerIcon?: (row: PanelRow) => JSX.Element | null;
 }): JSX.Element {
@@ -99,15 +102,19 @@ export function RowList(props: {
     swatch,
     compact = false,
     nameIcon,
+    liveRepoIcons = false,
     providerIcon,
   } = props;
   const tk = useTokens();
+  const [hasLiveNameIcon, setHasLiveNameIcon] = React.useState(false);
+  const markLiveNameIcon = React.useCallback(() => setHasLiveNameIcon(true), []);
   const items = React.useMemo(() => orderRows(rows), [rows]);
   // Under 360 px a bar would leave the label no room.
   const withBar = (width === 0 || width >= 360) && items.some(isInformative);
   const withIcon = source !== undefined && rows.some(r => r.icon !== undefined);
   // One slot for every row as soon as one row has an icon, so the labels stay aligned.
-  const withNameIcon = nameIcon !== undefined && rows.some(r => nameIcon(r) !== undefined);
+  const withNameIcon =
+    hasLiveNameIcon || (nameIcon !== undefined && rows.some(r => nameIcon(r) !== undefined));
   const withProviderIcon = providerIcon !== undefined && rows.some(r => providerIcon(r) !== null);
   const rowHeight = !compact ? ROW_HEIGHT : withIcon ? COMPACT_ROW_HEIGHT_ICON : COMPACT_ROW_HEIGHT;
   return (
@@ -158,7 +165,22 @@ export function RowList(props: {
                 {providerIcon?.(r)}
               </Box>
             )}
-            {withNameIcon && <GroupIcon src={nameIcon?.(r)} name={r.label} />}
+            {(() => {
+              const parts = liveRepoIcons ? repoPartsForLabel(r.label) : undefined;
+              if (parts) {
+                return (
+                  <RepoGroupIcon
+                    org={parts.org}
+                    repo={parts.repo}
+                    fallbackSrc={nameIcon?.(r)}
+                    name={r.label}
+                    slot={withNameIcon}
+                    onLoaded={markLiveNameIcon}
+                  />
+                );
+              }
+              return withNameIcon ? <GroupIcon src={nameIcon?.(r)} name={r.label} /> : null;
+            })()}
             {withIcon && (
               <Box data-row-icon-cell sx={{ display: 'flex' }}>
                 <RowIcon source={source} icon={r.icon} />

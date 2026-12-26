@@ -5,6 +5,7 @@
 import Box from '@mui/material/Box';
 import React from 'react';
 import { useTokens } from '../panels/tokens';
+import { useRepoIconUrl } from './icons';
 
 export const GROUP_ICON_TILE = 22;
 export const GROUP_ICON_SIZE = 16;
@@ -44,4 +45,25 @@ export function GroupIcon(props: { src: string | undefined; name: string }): JSX
       )}
     </Box>
   );
+}
+
+/**
+ * Like `GroupIcon`, but prefers the live repository favicon from `headlamp-agent`
+ * and falls back to `fallbackSrc` while loading or when unavailable.
+ */
+export function RepoGroupIcon(props: {
+  org: string;
+  repo: string;
+  fallbackSrc: string | undefined;
+  name: string;
+  slot: boolean;
+  onLoaded?: () => void;
+}): JSX.Element | null {
+  const src = useRepoIconUrl(props.org, props.repo, props.fallbackSrc);
+  const onLoaded = props.onLoaded;
+  React.useEffect(() => {
+    if (src !== undefined && onLoaded) onLoaded();
+  }, [src, onLoaded]);
+  if (!props.slot && src === undefined) return null;
+  return <GroupIcon src={src} name={props.name} />;
 }

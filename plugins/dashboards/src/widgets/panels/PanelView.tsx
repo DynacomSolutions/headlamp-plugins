@@ -322,6 +322,7 @@ export function PanelView({
                 source={source}
                 swatch={swatch}
                 nameIcon={nameIcon}
+                liveRepoIcons={display.orgIcons === true}
                 providerIcon={providerIcon}
               />
             )}

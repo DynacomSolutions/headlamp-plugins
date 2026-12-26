@@ -14,7 +14,6 @@ import {
   acquireIcon,
   clearIconCache,
   FAILURE_RETRY_MS,
-  ICON_MAX_BYTES,
   loadIcon,
   mediaType,
   releaseIcon,
@@ -52,7 +51,18 @@ const iconResponse = (
 };
 
 describe('safeIconPath', () => {
-  it.each(['icons/postgresql.svg', 'icons/a-b_c.v2.png', 'x.SVG', 'a/b/c.svg'])('accepts %s', p => {
+  it.each([
+    'icons/postgresql.svg',
+    'icons/a-b_c.v2.png',
+    'icons/favicon.ico',
+    'icons/logo.webp',
+    'icons/avatar.jpg',
+    'icons/avatar.jpeg',
+    'icons/anim.gif',
+    'icons/modern.avif',
+    'x.SVG',
+    'a/b/c.svg',
+  ])('accepts %s', p => {
     expect(safeIconPath(p)).toBe(p);
   });
   it.each([
@@ -195,15 +205,25 @@ describe('icon fetch', () => {
     const blob = await loadIcon(hoard, 'icons/a.svg');
     expect(blob?.type).toBe('image/svg+xml');
   });
-  it('gives null for a body that is too large, by header or by size', async () => {
-    request.mockResolvedValueOnce(
-      iconResponse('image/svg+xml', 10, { 'content-length': String(ICON_MAX_BYTES + 1) })
-    );
-    request.mockResolvedValueOnce(iconResponse('image/svg+xml', ICON_MAX_BYTES + 1));
-    request.mockResolvedValueOnce(iconResponse('image/svg+xml', ICON_MAX_BYTES));
-    expect(await loadIcon(hoard, 'icons/a.svg')).toBeNull();
-    expect(await loadIcon(hoard, 'icons/b.svg')).toBeNull();
-    expect((await loadIcon(hoard, 'icons/c.svg'))?.size).toBe(ICON_MAX_BYTES);
+  it.each([
+    ['image/x-icon', 'icons/a.ico'],
+    ['image/vnd.microsoft.icon', 'icons/b.ico'],
+    ['image/jpeg', 'icons/c.jpg'],
+    ['image/webp', 'icons/d.webp'],
+    ['image/gif', 'icons/e.gif'],
+    ['image/avif', 'icons/f.avif'],
+  ])('accepts %s for %s', async (mime, path) => {
+    request.mockResolvedValueOnce(iconResponse(mime, 128 * 1024));
+    const blob = await loadIcon(hoard, path);
+    expect(blob?.type).toBe(mime);
+    expect(blob?.size).toBe(128 * 1024);
+  });
+  it('accepts large project PNG favicons without an arbitrary byte-size cap', async () => {
+    const size = 5 * 1024 * 1024;
+    request.mockResolvedValueOnce(iconResponse('image/png', size));
+    const blob = await loadIcon(hoard, 'icons/large.png');
+    expect(blob?.type).toBe('image/png');
+    expect(blob?.size).toBe(size);
   });
   it('gives null for a failed request, quietly', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
