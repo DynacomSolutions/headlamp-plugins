@@ -13,6 +13,10 @@ import { iconUrl, PanelSource, sourceKey } from './sources';
 
 /** How long a failed icon is left alone before the next try. */
 export const FAILURE_RETRY_MS = 5 * 60_000;
+/** How long a live repository icon (`icons/repo/...`) is reused before refreshing. */
+export const LIVE_ICON_TTL_MS = 5 * 60_000;
+
+const isLiveRepoPath = (path: string): boolean => path.startsWith('icons/repo/');
 
 const ACCEPTED = [
   'image/svg+xml',
@@ -64,11 +68,16 @@ export async function loadIcon(
   now: () => number = Date.now
 ): Promise<Blob | null> {
   const key = cacheKey(source, path);
+  const liveRepo = isLiveRepoPath(path);
   const known = loads.get(key);
   if (known) {
     const v = await known;
-    // A success lasts for the page session. A failure is reused for a while.
-    if (v.blob !== null || now() - v.at < FAILURE_RETRY_MS) return v.blob;
+    // Static icons last for the page session; live repo icons and failures expire after their TTL.
+    const valid =
+      v.blob !== null
+        ? !liveRepo || now() - v.at < LIVE_ICON_TTL_MS
+        : now() - v.at < FAILURE_RETRY_MS;
+    if (valid) return v.blob;
     if (loads.get(key) === known) loads.delete(key);
   }
   let entry = loads.get(key);
@@ -110,6 +119,7 @@ export function releaseIcon(source: PanelSource, path: string): void {
   if (use.count <= 0) {
     URL.revokeObjectURL(use.url);
     uses.delete(key);
+    if (isLiveRepoPath(path)) loads.delete(key);
   }
 }
 

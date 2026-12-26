@@ -6,6 +6,7 @@ import { ICON_CACHE_BYTES } from '../src/work/source.js';
 import {
   DEFAULT_REPO_ICON_CACHE_SECONDS,
   parseRepoIconPath,
+  REPO_ICON_ERROR_TTL_SECONDS,
   RepoIconSource,
   repoIconUpstreamUrl,
 } from '../src/work/repo-icons.js';
@@ -161,13 +162,61 @@ describe('repo icons: source', () => {
     expect(asked).toEqual(['a', 'b', 'c', 'd', 'b']);
   });
 
-  it('serves an icon larger than the cache budget without caching it', async () => {
+  it('serves an icon larger than the cache budget without evicting existing cached icons', async () => {
+    const asked: string[] = [];
     const src = new RepoIconSource({
       baseUrl: 'http://project-icons.example.svc',
-      serviceGetBytes: async () => ({ type: 'image/png', body: Buffer.alloc(ICON_CACHE_BYTES, 1) }),
+      serviceGetBytes: async url => {
+        const repo = url.split('/').at(-2)!;
+        asked.push(repo);
+        if (repo === 'huge') return { type: 'image/png', body: Buffer.alloc(ICON_CACHE_BYTES, 1) };
+        return { type: 'image/png', body: Buffer.from([1, 2, 3, 4]) };
+      },
     });
+    for (const repo of ['a', 'b', 'c']) await src.icon(`icons/repo/acme/${repo}`);
+    const before = src.cacheStats();
+    expect(before.entries).toBe(3);
+
     expect((await src.icon('icons/repo/acme/huge'))?.body).toHaveLength(ICON_CACHE_BYTES);
-    expect(src.cacheStats()).toEqual({ entries: 0, bytes: 0 });
+    expect(src.cacheStats()).toEqual(before);
+
+    for (const repo of ['a', 'b', 'c']) await src.icon(`icons/repo/acme/${repo}`);
+    expect(asked).toEqual(['a', 'b', 'c', 'huge']);
+  });
+
+  it('keeps the last good icon on transient upstream errors and retries after the short error TTL', async () => {
+    let now = 1_000;
+    let fail = false;
+    let calls = 0;
+    const src = new RepoIconSource({
+      baseUrl: 'http://project-icons.example.svc',
+      cacheSeconds: DEFAULT_REPO_ICON_CACHE_SECONDS,
+      now: () => now,
+      serviceGetBytes: async () => {
+        calls++;
+        if (fail) throw new Error('HTTP 503');
+        return { type: 'image/png', body: Buffer.from([1, 2, 3]) };
+      },
+    });
+
+    expect((await src.icon('icons/repo/acme/app'))?.type).toBe('image/png');
+    expect(calls).toBe(1);
+
+    now += DEFAULT_REPO_ICON_CACHE_SECONDS * 1000;
+    fail = true;
+    expect((await src.icon('icons/repo/acme/app'))?.type).toBe('image/png');
+    expect(calls).toBe(2);
+
+    // Within the short error TTL, still serves stale good icon without re-fetching.
+    now += (REPO_ICON_ERROR_TTL_SECONDS - 1) * 1000;
+    expect((await src.icon('icons/repo/acme/app'))?.type).toBe('image/png');
+    expect(calls).toBe(2);
+
+    // After the short error TTL, retries upstream.
+    now += 1_000;
+    fail = false;
+    expect((await src.icon('icons/repo/acme/app'))?.type).toBe('image/png');
+    expect(calls).toBe(3);
   });
 
   it('coalesces concurrent requests for the same repo icon', async () => {

@@ -12,6 +12,7 @@ export const REPO_ICON_PREFIX = 'icons/repo/';
 export const REPO_ICON_SEGMENT = /^[A-Za-z0-9._-]+$/;
 export const REPO_ICON_MAX_SEGMENT_LENGTH = 100;
 export const DEFAULT_REPO_ICON_CACHE_SECONDS = 300;
+export const REPO_ICON_ERROR_TTL_SECONDS = 30;
 const REPO_ICON_ENTRY_BYTES = 512;
 
 export interface RepoIconSourceDeps {
@@ -24,8 +25,16 @@ export interface RepoIconSourceDeps {
 
 interface CacheEntry {
   at: number;
+  ttlMs: number;
   answer: IconAnswer | null;
 }
+
+const isNotFoundError = (err: unknown): boolean => {
+  const status = (err as { status?: unknown } | null)?.status;
+  if (status === 404) return true;
+  const msg = err instanceof Error ? err.message : String(err);
+  return /\b404\b/.test(msg);
+};
 
 const entryBytes = (entry: CacheEntry): number => REPO_ICON_ENTRY_BYTES + (entry.answer?.body.length ?? 0);
 
@@ -79,7 +88,7 @@ export class RepoIconSource {
 
     const url = repoIconUpstreamUrl(this.baseUrl, parsed.owner, parsed.repo);
     const hit = this.cache.get(url);
-    if (hit && this.now() - hit.at < this.ttl) {
+    if (hit && this.now() - hit.at < hit.ttlMs) {
       this.cache.delete(url);
       this.cache.set(url, hit);
       return hit.answer;
@@ -87,33 +96,40 @@ export class RepoIconSource {
 
     let load = this.inflight.get(url);
     if (!load) {
-      load = this.loadIcon(url).finally(() => this.inflight.delete(url));
+      load = this.loadIcon(url, hit?.answer ?? null).finally(() => this.inflight.delete(url));
       this.inflight.set(url, load);
     }
     return load;
   }
 
-  private async loadIcon(url: string): Promise<IconAnswer | null> {
+  private async loadIcon(url: string, stale: IconAnswer | null): Promise<IconAnswer | null> {
     let answer: IconAnswer | null = null;
+    let ttlMs = this.ttl;
     try {
       const got = await this.deps.serviceGetBytes!(url);
       const type = got.type.split(';')[0]!.trim().toLowerCase();
       if (ICON_TYPES.includes(type) && got.body.length > 0) {
         answer = { type, body: got.body };
       }
-    } catch {
-      answer = null;
+    } catch (err) {
+      if (isNotFoundError(err)) {
+        answer = null;
+      } else {
+        answer = stale;
+        ttlMs = Math.min(this.ttl, REPO_ICON_ERROR_TTL_SECONDS * 1000);
+      }
     }
-    this.keep(url, { at: this.now(), answer });
+    this.keep(url, { at: this.now(), ttlMs, answer });
     return answer;
   }
 
   private keep(url: string, entry: CacheEntry): void {
     this.drop(url);
+    if (entryBytes(entry) > ICON_CACHE_BYTES) return;
     this.cache.set(url, entry);
     this.cacheSize += entryBytes(entry);
     for (const [key, e] of this.cache) {
-      if (this.now() - e.at >= this.ttl) this.drop(key);
+      if (this.now() - e.at >= e.ttlMs) this.drop(key);
     }
     for (const key of this.cache.keys()) {
       if (this.cacheSize <= ICON_CACHE_BYTES) break;

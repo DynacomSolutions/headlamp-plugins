@@ -47,6 +47,8 @@ vi.mock('../panels/data', () => {
       if (id) fetched.ids.push(id);
       return { loading: false, error: null, panel: id ? panel(id, []) : null };
     },
+    withTimeout: (fn: (signal: AbortSignal) => Promise<unknown>) =>
+      fn(new AbortController().signal),
   };
 });
 

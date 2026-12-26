@@ -7,7 +7,7 @@
  * dropped, and a group without an icon gets an initial badge.
  *
  * The icon bytes are shown from an object URL in an `<img>`, never as inline markup, so an SVG cannot run
- * a script. The page and the icon are size-capped, a Service is asked once per page session (a failure is
+ * a script. The start page is size-capped, a Service is asked once per page session (a failure is
  * asked again after `FAILURE_RETRY_MS`), and only `ICON_CONCURRENCY` requests run at the same time.
  */
 import { ApiProxy } from '@kinvolk/headlamp-plugin/lib';
@@ -15,8 +15,6 @@ import type { Backend } from './routes';
 
 /** The most bytes of the start page that are read. The icon links are in the head. */
 export const PAGE_MAX_BYTES = 64 * 1024;
-/** The largest icon that is accepted, in bytes. */
-export const ICON_MAX_BYTES = 128 * 1024;
 /** How long a Service with no icon is left alone before the next try. */
 export const FAILURE_RETRY_MS = 5 * 60_000;
 /** How many Services are asked at the same time. */
@@ -175,7 +173,6 @@ function dataUrlBlob(href: string): Blob | undefined {
   if (!m) return undefined;
   try {
     const body = m[2] ? atob(decodeURIComponent(m[3])) : decodeURIComponent(m[3]);
-    if (body.length > ICON_MAX_BYTES) return undefined;
     const bytes = new Uint8Array(body.length);
     for (let i = 0; i < body.length; i++) bytes[i] = body.charCodeAt(i);
     return new Blob([bytes], { type: m[1].toLowerCase() });
@@ -191,7 +188,7 @@ async function fetchIcon(url: string): Promise<Blob | null> {
       const res = await get(url, IMAGE_TYPES.join(', '), signal);
       const type = mediaType(res.headers.get('content-type'));
       if (!IMAGE_TYPES.includes(type)) return null;
-      return new Blob([await readCapped(res, ICON_MAX_BYTES, false)], { type });
+      return new Blob([new Uint8Array(await res.arrayBuffer())], { type });
     });
   } catch {
     return null;

@@ -1,18 +1,20 @@
 /*
- * The org and repo icons of the runner list. They come from two ConfigMaps in the format that the
- * Uptime widget already uses: `runner-icons` (the keys below) and `uptime-icons` (the app icons of
- * the Uptime widget). Each key is a name and each value is a small `data:image/svg+xml` or
- * `data:image/png` address. The maps need no Service proxy access. The two are merged, and a key
- * of `runner-icons` wins. The keys of a ConfigMap cannot hold a slash, so a runner icon uses a
- * dotted key, in lower case:
+ * The org and repo icons of the runner list. For a repo row, `RepoGroupIcon` first asks the
+ * built-in `headlamp-agent` source for the live project favicon (`icons/repo/<org>/<repo>`) and
+ * falls back to two static ConfigMaps in the format that the Uptime widget already uses:
+ * `runner-icons` (the keys below) and `uptime-icons` (the app icons of the Uptime widget). Each
+ * key is a name and each value is a `data:image/svg+xml` or `data:image/png` address. The maps
+ * need no Service proxy access. The two are merged, and a key of `runner-icons` wins. The keys of
+ * a ConfigMap cannot hold a slash, so a runner icon uses a dotted key, in lower case:
  *
  *   gh.<org>         the avatar of an org
  *   gh.<org>.<repo>  the own icon of a repo
  *
- * A repo row takes, in this order: its own key, a map key with the repo name (the app icons of the
- * Uptime widget, with the same "key, then key-suffix" match), then the avatar of its org. An org
- * header takes the avatar of its org. With nothing in the map the row has no icon. The widget never
- * draws a made-up logo and never loads an icon from an external host.
+ * A repo row takes, in this order: its live repo icon from `headlamp-agent`, its own key in the
+ * icon map, a map key with the repo name (the app icons of the Uptime widget, with the same
+ * "key, then key-suffix" match), then the avatar of its org. An org header takes the avatar of its
+ * org. With nothing available the row has no icon. The widget never draws a made-up logo and never
+ * loads an icon from an external host.
  *
  * The map is read like the Uptime widget reads it, and is shared by every widget for a minute. A
  * read that fails gives an empty map and the widget goes on without icons.
@@ -27,7 +29,7 @@ import { NO_ORG, splitRepo, UNKNOWN_REPO } from './join';
 export const ICON_MAP_NAMESPACE = 'headlamp-dashboards';
 /** The icon map of the Uptime widget: app icons. */
 export const ICON_MAP_NAME = 'uptime-icons';
-/** The icon map of the runner list: the `gh.` keys. It has the same format and the same limits. */
+/** The icon map of the runner list: the `gh.` keys. It uses the same data-URL format. */
 export const RUNNER_ICON_MAP_NAME = 'runner-icons';
 export const ICON_CACHE_MS = 60_000;
 /** The prefix of the keys that belong to runner groups. */

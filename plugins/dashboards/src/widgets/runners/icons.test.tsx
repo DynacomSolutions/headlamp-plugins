@@ -370,4 +370,34 @@ describe('live repository icon helpers and resolution', () => {
     expect(icon('r|acme/docs')).toBe(PNG);
     expect(icon('o|acme')).toBe(PNG);
   });
+
+  it('falls back to the static icon when a live repo image fails to decode', async () => {
+    const body = new Uint8Array([0, 1, 2, 3]);
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: vi.fn(() => 'blob:live/corrupt-icon'),
+      revokeObjectURL: vi.fn(),
+    });
+    request.mockImplementation(async (url: string) => {
+      if (url.includes('/api/widgets/icons/repo/acme/web')) {
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: (k: string) => (k.toLowerCase() === 'content-type' ? 'image/png' : null) },
+          arrayBuffer: () => Promise.resolve(body.buffer.slice(0)),
+        };
+      }
+      if (url.includes('/api/widgets/icons/repo/')) {
+        throw Object.assign(new Error('Not Found'), { status: 404 });
+      }
+      return { data: { 'gh.acme': PNG, 'gh.acme.web': SVG } };
+    });
+
+    const { container } = draw();
+    const img = () =>
+      container.querySelector('[data-group-key="r|acme/web"] [data-group-icon]') as HTMLImageElement | null;
+    await waitFor(() => expect(img()?.getAttribute('src')).toBe('blob:live/corrupt-icon'));
+    img()!.dispatchEvent(new Event('error', { bubbles: false }));
+    await waitFor(() => expect(img()?.getAttribute('src')).toBe(SVG));
+  });
 });

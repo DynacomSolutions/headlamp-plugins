@@ -5,7 +5,10 @@ import { MemoryRouter, useHistory, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
-  ApiProxy: { request: vi.fn(), clusterRequest: vi.fn() },
+  ApiProxy: {
+    request: vi.fn(() => Promise.resolve({})),
+    clusterRequest: vi.fn(() => Promise.resolve({})),
+  },
   ConfigStore: class {
     useConfig() {
       return () => undefined;

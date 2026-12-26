@@ -14,6 +14,7 @@ import {
   acquireIcon,
   clearIconCache,
   FAILURE_RETRY_MS,
+  LIVE_ICON_TTL_MS,
   loadIcon,
   mediaType,
   releaseIcon,
@@ -261,6 +262,29 @@ describe('icon fetch', () => {
     const c = await acquireIcon(hoard, 'icons/a.svg');
     expect(c).toBe('blob:test/2');
     expect(request).toHaveBeenCalledTimes(1);
+  });
+  it('refreshes live repo icons after LIVE_ICON_TTL_MS and drops their cached blob on final release', async () => {
+    let now = 1000;
+    request.mockResolvedValue(iconResponse('image/png', 16));
+    expect(await loadIcon(agent, 'icons/repo/acme/web', () => now)).not.toBeNull();
+    expect(await loadIcon(agent, 'icons/repo/acme/web', () => now)).not.toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+
+    now += LIVE_ICON_TTL_MS + 1;
+    expect(await loadIcon(agent, 'icons/repo/acme/web', () => now)).not.toBeNull();
+    expect(request).toHaveBeenCalledTimes(2);
+
+    clearIconCache();
+    request.mockClear();
+    const url = await acquireIcon(agent, 'icons/repo/acme/web');
+    expect(url).toBe('blob:test/1');
+    expect(request).toHaveBeenCalledTimes(1);
+    releaseIcon(agent, 'icons/repo/acme/web');
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test/1');
+    // Releasing the last use drops the live repo blob so a later acquire fetches fresh bytes.
+    await acquireIcon(agent, 'icons/repo/acme/web');
+    expect(request).toHaveBeenCalledTimes(2);
+    releaseIcon(agent, 'icons/repo/acme/web');
   });
   it('gives no object URL for a failed icon', async () => {
     request.mockResolvedValue(iconResponse('text/html'));

@@ -61,9 +61,9 @@ describe('iconMapFrom and mapIconFor', () => {
     expect([...map.keys()].sort()).toEqual(['app', 'shop', 'shop-admin']);
   });
 
-  it('drops a value that is too large', () => {
+  it('accepts large data images without an arbitrary size cap', () => {
     const big = `data:image/png;base64,${'A'.repeat(200 * 1024)}`;
-    expect(iconMapFrom({ data: { big } }).size).toBe(0);
+    expect(iconMapFrom({ data: { big } }).get('big')).toBe(big);
   });
 
   it('finds the exact name, then the longest key that starts the name at a dash or a dot', () => {

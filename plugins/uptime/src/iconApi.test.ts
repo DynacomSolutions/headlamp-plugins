@@ -140,13 +140,15 @@ describe('loadBackendIcon', () => {
       expect(init).toMatchObject({ redirect: 'manual', autoLogoutOnAuthError: false, isJSON: false });
     }
   });
-  it('gives null when the page or the icon is missing, too large or not an image', async () => {
+  it('gives null when the page is missing, and accepts large icons without a byte-size cap', async () => {
     request.mockRejectedValue(Object.assign(new Error('nope'), { status: 404 }));
     expect(await loadBackendIcon(backend)).toBeNull();
     request.mockImplementation(async (url: string) =>
       url === base ? html('<link rel="icon" href="/big.png">') : image('image/png', 200 * 1024)
     );
-    expect(await loadBackendIcon(backend)).toBeNull();
+    const big = await loadBackendIcon(backend);
+    expect(big?.type).toBe('image/png');
+    expect(big?.size).toBe(200 * 1024);
   });
   it('reads an inline data icon with no further request', async () => {
     request.mockResolvedValue(

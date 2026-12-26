@@ -407,6 +407,7 @@ export class WorkSource {
   /** Stores an entry, then drops what is too old and what is over the limit. */
   private keepIcon(url: string, entry: IconEntry): void {
     this.dropIcon(url);
+    if (iconBytes(entry) > ICON_CACHE_BYTES) return;
     this.icons.set(url, entry);
     this.iconsSize += iconBytes(entry);
     for (const [key, e] of this.icons) if (this.now() - e.at >= this.ttl) this.dropIcon(key);
