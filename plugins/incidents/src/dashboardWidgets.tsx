@@ -308,7 +308,16 @@ const INCIDENT_PROMPTS = [
   'Is this still happening?',
 ];
 
+/** Preserves chat ids per widget instance across remounts (e.g. viewport rotation across 640px). */
+const persistedChatIds = new Map<string, Record<string, string>>();
+
+/** Clears cached chat ids (for tests). */
+export function resetPersistedChatIds(): void {
+  persistedChatIds.clear();
+}
+
 function IncidentChatWidget({
+  instanceId,
   refreshSignal,
   reportRefreshed,
   kiosk,
@@ -322,7 +331,19 @@ function IncidentChatWidget({
   // One chat per context: the selected incident, the selected group (in its open or all view), or
   // '' for the cluster in general.
   const ctxKey = chatContextKey(selected);
-  const [chatIds, setChatIds] = React.useState<Record<string, string>>({});
+  const [chatIds, setChatIdsState] = React.useState<Record<string, string>>(
+    () => persistedChatIds.get(instanceId) ?? {}
+  );
+  const setChatIds = React.useCallback(
+    (update: (ids: Record<string, string>) => Record<string, string>) => {
+      setChatIdsState(prev => {
+        const next = update(prev);
+        persistedChatIds.set(instanceId, next);
+        return next;
+      });
+    },
+    [instanceId]
+  );
   const chatId: string | undefined = chatIds[ctxKey];
   const models = useModels(settings);
   const chat = useChat(settings, chatId);
@@ -458,8 +479,7 @@ function IncidentChatWidget({
           minWidth: 0,
           minHeight: 0,
           ...scrollSx(),
-          overflowX: 'auto',
-          touchAction: 'pan-x pan-y',
+          overflowX: 'hidden',
           WebkitOverflowScrolling: 'touch',
           pr: kiosk ? 0 : 0.5,
         }}

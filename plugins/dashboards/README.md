@@ -59,6 +59,7 @@ when they have their default value.
 | `title=0`        | With `widget`: hide the title row of the widget                                                               |
 | `round=1`        | With `widget`: round screen. The content stays inside the inscribed square                                    |
 | `ring=cpu` or `ring=memory` | With `widget`: show only this ring of a widget with two rings (CPU and memory). Other widgets ignore it |
+| `subtab=<id>`    | Active mobile component sub-tab widget id (or `__all__` to show every component stacked) on viewports under 640 px |
 
 A filter key in the URL overrides the saved view, even with an empty value.
 

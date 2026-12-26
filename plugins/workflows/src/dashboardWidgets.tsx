@@ -125,9 +125,9 @@ function WorkflowsStatusWidget(props: WidgetProps<WidgetConfig>): JSX.Element {
           minWidth: 0,
           minHeight: 0,
           overflowY: 'auto',
-          overflowX: 'auto',
+          overflowX: 'hidden',
           WebkitOverflowScrolling: 'touch',
-          touchAction: 'pan-x pan-y',
+          touchAction: 'pan-y',
         }}
         role="list"
         aria-label="Workflows"

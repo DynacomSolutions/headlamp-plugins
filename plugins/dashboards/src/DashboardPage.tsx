@@ -57,6 +57,7 @@ import { LinkContext } from './links';
 import {
   ALL_COMPONENTS_ID,
   collectTabComponents,
+  mobileWidgetHeight,
   resolveSelectedComponent,
   useIsMobileViewport,
   useRemainingViewportHeight,
@@ -694,7 +695,7 @@ function DashboardView({ name }: { name: string }): JSX.Element {
   const paletteTarget = sectionsOfTab.some(s => s.id === paletteSection)
     ? paletteSection
     : sectionsOfTab[0].id;
-  const left = spec.tabPosition === 'left' && !isMobile;
+  const left = spec.tabPosition === 'left' && !(isMobile && !kioskOn);
   const compact = left && spec.tabRail === 'compact';
   const showTabs = spec.tabs.length > 1 || editing;
 
@@ -944,7 +945,7 @@ function DashboardView({ name }: { name: string }): JSX.Element {
                         overflowX: 'hidden',
                         WebkitOverflowScrolling: 'touch',
                       }
-                    : { flex: 'none', overflowX: 'hidden' }),
+                    : { flex: 'none', height: mobileWidgetHeight(item.widget), overflowX: 'hidden' }),
                 }}
               >
                 <WidgetFrame

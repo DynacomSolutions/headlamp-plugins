@@ -237,7 +237,7 @@ function SectionViewImpl(props: SectionViewProps): JSX.Element {
           minWidth: 0,
           height: fixedHeight ? section.height : undefined,
           overflowY: fixedHeight ? 'auto' : undefined,
-          overflowX: fixedHeight ? 'auto' : undefined,
+          overflowX: fixedHeight ? 'hidden' : undefined,
           ...hideScrollbars,
           // The grid animates its height on a change of the row height. The fit measures the height
           // right after the change, so in a fitted tab it must jump, not slide.

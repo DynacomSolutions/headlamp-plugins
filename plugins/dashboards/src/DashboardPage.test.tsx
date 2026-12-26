@@ -1193,13 +1193,15 @@ describe('mobile component sub-tabs', () => {
     expect(getComputedStyle(slots[1] as HTMLElement).display).not.toBe('none');
     expect(slots[1].getAttribute('aria-hidden')).toBeNull();
 
-    // Switch to All view to see every component together without unmounting.
+    // Switch to All view to see every component together without unmounting, with explicit height.
     fireEvent.click(within(bar).getByRole('tab', { name: 'All' }));
     await waitFor(() =>
       expect(screen.getByTestId('where').textContent).toBe('/dashboards/ops?subtab=__all__')
     );
     expect(getComputedStyle(slots[0] as HTMLElement).display).not.toBe('none');
     expect(getComputedStyle(slots[1] as HTMLElement).display).not.toBe('none');
+    expect(Number.parseFloat(getComputedStyle(slots[0] as HTMLElement).height)).toBeGreaterThan(0);
+    expect(Number.parseFloat(getComputedStyle(slots[1] as HTMLElement).height)).toBeGreaterThan(0);
     expect(container.querySelector('[data-mobile-component-panel]')).toBeNull();
   });
 
@@ -1282,13 +1284,17 @@ describe('mobile component sub-tabs', () => {
     expect(focusView.container.querySelector('[data-mobile-component-tabs]')).toBeNull();
   });
 
-  it('collapses the left tab rail to horizontal tabs on mobile', async () => {
+  it('collapses the left tab rail to horizontal tabs on mobile, but keeps it in kiosk mode', async () => {
     mockMobile(true);
     const tab2 = addTab(spec);
     spec = { ...tab2.spec, tabPosition: 'left', tabRail: 'compact' };
-    const { container } = mount('/dashboards/ops');
+    const normal = mount('/dashboards/ops');
     await waitFor(() => expect(screen.getByRole('tablist', { name: 'Dashboard tabs' })).toBeTruthy());
-    expect(container.querySelector('[data-tab-rail]')).toBeNull();
+    expect(normal.container.querySelector('[data-tab-rail]')).toBeNull();
+    normal.unmount();
+
+    const kiosk = mount('/dashboards/ops?kiosk=1');
+    await waitFor(() => expect(kiosk.container.querySelector('[data-tab-rail="compact"]')).not.toBeNull());
   });
 
   it('responds to matchMedia change events when rotating or resizing', async () => {

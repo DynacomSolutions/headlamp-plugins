@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { GRID_MARGIN, ROW_HEIGHT } from './layout';
 import {
   ALL_COMPONENTS_ID,
   collectTabComponents,
+  measureRemainingViewportHeight,
+  MIN_MOBILE_WIDGET_ROWS,
+  mobileWidgetHeight,
   resolveSelectedComponent,
 } from './mobile';
 import { emptySection, Section, WidgetInstance } from './spec/model';
@@ -97,5 +101,49 @@ describe('resolveSelectedComponent', () => {
 
   it('falls back to All when there are no components', () => {
     expect(resolveSelectedComponent([], '')).toBe(ALL_COMPONENTS_ID);
+  });
+});
+
+describe('mobileWidgetHeight', () => {
+  it('computes explicit pixel height from grid rows and margin, falling back to minimum rows', () => {
+    expect(mobileWidgetHeight({ h: 4 })).toBe(4 * ROW_HEIGHT + 3 * GRID_MARGIN[1]);
+    expect(mobileWidgetHeight({ h: 0 })).toBe(
+      MIN_MOBILE_WIDGET_ROWS * ROW_HEIGHT + (MIN_MOBILE_WIDGET_ROWS - 1) * GRID_MARGIN[1]
+    );
+  });
+});
+
+describe('measureRemainingViewportHeight', () => {
+  const originalScrollY = window.scrollY;
+  const originalInnerHeight = window.innerHeight;
+
+  afterEach(() => {
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: originalScrollY });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight });
+    document.body.innerHTML = '';
+  });
+
+  it('accounts for window scrollY, bottom padding, and footer height', () => {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 });
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 120 });
+
+    const page = document.createElement('div');
+    page.setAttribute('data-dashboard-page', '');
+    page.style.paddingBottom = '24px';
+
+    const panel = document.createElement('div');
+    panel.getBoundingClientRect = () =>
+      ({ top: 100, bottom: 300, left: 0, right: 390, width: 390, height: 200, x: 0, y: 100, toJSON: () => ({}) }) as DOMRect;
+
+    const footer = document.createElement('div');
+    footer.setAttribute('data-band', 'footer');
+    Object.defineProperty(footer, 'offsetHeight', { configurable: true, value: 40 });
+
+    page.appendChild(panel);
+    page.appendChild(footer);
+    document.body.appendChild(page);
+
+    // top = 100 + 120 = 220; below = 24 + 40 = 64; remaining = 844 - 220 - 64 = 560
+    expect(measureRemainingViewportHeight(panel)).toBe(560);
   });
 });

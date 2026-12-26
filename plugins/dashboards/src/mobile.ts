@@ -5,7 +5,17 @@
  * untouched.
  */
 import React from 'react';
+import { GRID_MARGIN, ROW_HEIGHT } from './layout';
 import type { Section, WidgetInstance } from './spec/model';
+
+/** Minimum grid rows used when computing a mobile All-mode slot height for a widget. */
+export const MIN_MOBILE_WIDGET_ROWS = 6;
+
+/** Explicit pixel height for a widget slot in the mobile All view, using the shared grid metrics. */
+export function mobileWidgetHeight(widget: Pick<WidgetInstance, 'h'>): number {
+  const rows = Math.max(1, widget.h || MIN_MOBILE_WIDGET_ROWS);
+  return rows * ROW_HEIGHT + Math.max(0, rows - 1) * GRID_MARGIN[1];
+}
 
 /** Breakpoint (px) below which the dashboard uses the mobile single-column / sub-tab layout. */
 export const MOBILE_BREAKPOINT_PX = 640;
@@ -113,6 +123,42 @@ export function resolveSelectedComponent(
   return preferred?.widget.id ?? items[0]?.widget.id ?? ALL_COMPONENTS_ID;
 }
 
+const px = (v: string): number => Number.parseFloat(v) || 0;
+
+function scrollParentOf(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    if (p.hasAttribute('data-kiosk-scroll')) return p;
+    const oy = getComputedStyle(p).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && p.clientHeight > 0) return p;
+  }
+  return null;
+}
+
+/**
+ * Computes the height left under an element's top edge down to the bottom of the scrolling area,
+ * accounting for scroll offset, bottom padding, and any footer band (matching `fillHeight.ts`).
+ */
+export function measureRemainingViewportHeight(el: HTMLElement): number | undefined {
+  if (typeof window === 'undefined') return undefined;
+  const scroller = scrollParentOf(el);
+  const viewport = scroller
+    ? scroller.clientHeight
+    : window.visualViewport?.height || window.innerHeight || 0;
+  if (viewport <= 0) return undefined;
+  const rect = el.getBoundingClientRect();
+  const base = scroller ? scroller.getBoundingClientRect().top : 0;
+  const scrolled = scroller ? scroller.scrollTop : window.scrollY;
+  const top = Math.max(0, rect.top - base + scrolled);
+  let below = scroller ? px(getComputedStyle(scroller).paddingBottom) : 0;
+  const page = el.closest<HTMLElement>('[data-dashboard-page]');
+  if (page) below += px(getComputedStyle(page).paddingBottom);
+  const root = page ?? el.ownerDocument;
+  const footer = root.querySelector<HTMLElement>('[data-band="footer"]');
+  if (footer) below += footer.offsetHeight;
+  const next = Math.floor(viewport - top - below);
+  return next > 0 ? next : undefined;
+}
+
 /**
  * Measures the remaining viewport height from an element's top edge so a single-component mobile
  * panel fills the visible screen without hardcoded pixel subtractions or double-scroll traps.
@@ -128,22 +174,32 @@ export function useRemainingViewportHeight(
       setHeight(undefined);
       return undefined;
     }
-    const measure = () => {
-      const vh = window.visualViewport?.height || window.innerHeight || 0;
-      if (vh <= 0) {
-        setHeight(undefined);
-        return;
-      }
-      const top = Math.max(0, el.getBoundingClientRect().top);
-      const next = Math.floor(vh - top);
-      setHeight(next > 0 ? next : undefined);
-    };
+    const measure = () => setHeight(measureRemainingViewportHeight(el));
     measure();
     window.addEventListener('resize', measure);
     window.addEventListener('orientationchange', measure);
     window.visualViewport?.addEventListener('resize', measure);
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : undefined;
-    if (ro && el.parentElement) ro.observe(el.parentElement);
+    let ro: ResizeObserver | undefined;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(measure);
+      const scroller = scrollParentOf(el);
+      if (scroller) ro.observe(scroller);
+      ro.observe(el.ownerDocument.documentElement);
+      const page = el.closest<HTMLElement>('[data-dashboard-page]');
+      const footer = (page ?? el.ownerDocument).querySelector<HTMLElement>('[data-band="footer"]');
+      if (footer) ro.observe(footer);
+      // Observe preceding siblings up to the dashboard page root so wrapped headers or alerts
+      // above trigger a re-measure without observing `el` itself (avoids resize loops).
+      let cur: HTMLElement | null = el;
+      while (cur && cur !== page) {
+        let prev = cur.previousElementSibling;
+        while (prev) {
+          ro.observe(prev);
+          prev = prev.previousElementSibling;
+        }
+        cur = cur.parentElement;
+      }
+    }
     return () => {
       window.removeEventListener('resize', measure);
       window.removeEventListener('orientationchange', measure);

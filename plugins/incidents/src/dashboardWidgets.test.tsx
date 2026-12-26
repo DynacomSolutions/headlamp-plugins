@@ -25,6 +25,7 @@ import {
   incidentChatWidget,
   incidentListWidget,
   registerIncidentWidgets,
+  resetPersistedChatIds,
 } from './dashboardWidgets';
 import { fetchAllDiagnoses } from './data';
 import { mockFitSizes, shownRows } from './fitTestUtil';
@@ -105,6 +106,7 @@ afterEach(() => {
   cleanup();
   setSelection(null);
   resetFocus();
+  resetPersistedChatIds();
 });
 
 /** Opens the group of an alert and returns its header. Every group is closed at first. */

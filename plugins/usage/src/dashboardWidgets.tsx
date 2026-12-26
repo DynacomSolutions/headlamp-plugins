@@ -318,9 +318,9 @@ function UsageDonutWidget({
         // The whole widget scrolls, so every group of the legend is reachable. In the kiosk it scrolls by
         // touch, with no visible scrollbar.
         overflowY: 'auto',
-        overflowX: 'auto',
+        overflowX: 'hidden',
         WebkitOverflowScrolling: 'touch',
-        touchAction: 'pan-x pan-y',
+        touchAction: 'pan-y',
         minWidth: 0,
         ...(kiosk ? { scrollbarWidth: 'none', '&::-webkit-scrollbar': { display: 'none' } } : {}),
       }}
