@@ -59,6 +59,7 @@ import {
   collectTabComponents,
   resolveSelectedComponent,
   useIsMobileViewport,
+  useRemainingViewportHeight,
 } from './mobile';
 import { createRefreshStore } from './refreshStore';
 import { getRegistry } from './registry';
@@ -157,10 +158,7 @@ function DashboardView({ name }: { name: string }): JSX.Element {
     sectionId: string;
     widgetId: string;
   } | null>(null);
-  const [mobileSelection, setMobileSelection] = React.useState<{ tabId: string; id: string }>({
-    tabId: '',
-    id: '',
-  });
+  const [mobilePanelEl, setMobilePanelEl] = React.useState<HTMLElement | null>(null);
   const isMobile = useIsMobileViewport();
 
   // The latest draft and the running save, for the callbacks that must not see an old value.
@@ -225,8 +223,16 @@ function DashboardView({ name }: { name: string }): JSX.Element {
       tabSections
         ? collectTabComponents(tabSections, w => w.title || getRegistry().get(w.type)?.title || w.type)
         : [],
-    [tabSections]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tabSections, definitions]
   );
+  const mobileSubTabsActive =
+    isMobile && !kioskOn && !editing && !!activeTab && tabComponents.length > 1;
+  const selectedComponentId = mobileSubTabsActive
+    ? resolveSelectedComponent(tabComponents, query.subtab)
+    : ALL_COMPONENTS_ID;
+  const isSingleMobilePanel = mobileSubTabsActive && selectedComponentId !== ALL_COMPONENTS_ID;
+  const remainingMobileHeight = useRemainingViewportHeight(mobilePanelEl, isSingleMobilePanel);
 
   const specFilters = spec?.filters;
   const specViews = spec?.views;
@@ -257,6 +263,7 @@ function DashboardView({ name }: { name: string }): JSX.Element {
     title?: boolean;
     round?: boolean;
     ring?: FocusRing | '';
+    subtab?: string;
     view?: string;
     refresh?: number;
     filters?: DashboardFilters;
@@ -268,6 +275,7 @@ function DashboardView({ name }: { name: string }): JSX.Element {
       title: next.title ?? query.title,
       round: next.round ?? query.round,
       ring: next.ring ?? query.ring,
+      subtab: 'subtab' in next ? next.subtab ?? '' : query.subtab,
       view: next.view ?? query.view,
       refresh: 'refresh' in next ? next.refresh : query.refresh,
       filters: next.filters ?? filters,
@@ -535,12 +543,12 @@ function DashboardView({ name }: { name: string }): JSX.Element {
   );
 
   // Fit to screen height: the grid rows of the tab stretch to fill the screen. It is off while
-  // editing or showing a single mobile component sub-tab.
+  // editing or in the mobile sub-tab view. Kiosk displays keep their fit-to-height layout.
   const fitOn =
     !!spec &&
     !!activeTab &&
     !focusId &&
-    !isMobile &&
+    !(isMobile && !kioskOn) &&
     tabFitsHeight(spec, activeTab) &&
     !(editing && !save.saving);
   const fill = useFillRowHeight(
@@ -675,17 +683,14 @@ function DashboardView({ name }: { name: string }): JSX.Element {
   }
 
   const sectionsOfTab = activeTab.sections;
-  const mobileSubTabsActive = isMobile && !editing && !focusId && tabComponents.length > 1;
-  const selectedComponentId = mobileSubTabsActive
-    ? resolveSelectedComponent(
-        tabComponents,
-        mobileSelection.tabId === activeTabId ? mobileSelection.id : ''
-      )
-    : ALL_COMPONENTS_ID;
-  const selectedComponent =
-    mobileSubTabsActive && selectedComponentId !== ALL_COMPONENTS_ID
-      ? tabComponents.find(item => item.widget.id === selectedComponentId)
-      : undefined;
+  const siblingChat = mobileSubTabsActive
+    ? tabComponents.find(item => item.widget.type === 'incidents.chat')
+    : undefined;
+  const showOpenChatHint =
+    isSingleMobilePanel &&
+    focus.length > 0 &&
+    !!siblingChat &&
+    selectedComponentId !== siblingChat.widget.id;
   const paletteTarget = sectionsOfTab.some(s => s.id === paletteSection)
     ? paletteSection
     : sectionsOfTab[0].id;
@@ -859,7 +864,7 @@ function DashboardView({ name }: { name: string }): JSX.Element {
         variant="scrollable"
         scrollButtons="auto"
         aria-label="Tab components"
-        onChange={(_e, id: string) => setMobileSelection({ tabId: activeTabId, id })}
+        onChange={(_e, id: string) => replaceQuery({ subtab: id })}
         sx={{
           minHeight: 40,
           '& .MuiTab-root': {
@@ -888,36 +893,73 @@ function DashboardView({ name }: { name: string }): JSX.Element {
     </Box>
   );
 
+  const openChatHint = showOpenChatHint && siblingChat && (
+    <Box sx={{ flex: 'none', mb: 1 }}>
+      <Button
+        size="small"
+        variant="outlined"
+        data-mobile-open-chat=""
+        onClick={() => replaceQuery({ subtab: siblingChat.widget.id })}
+      >
+        Open {siblingChat.label}
+      </Button>
+    </Box>
+  );
+
   const sections = (
     <Box sx={{ flex: 1, minWidth: 0 }}>
       {mobileComponentBar}
-      {selectedComponent ? (
+      {openChatHint}
+      {mobileSubTabsActive ? (
         <Box
-          data-mobile-component-panel={selectedComponent.widget.id}
-          data-scroll-x=""
+          ref={setMobilePanelEl}
+          data-mobile-component-panels=""
           sx={{
             width: '100%',
             minWidth: 0,
-            // Concrete viewport-relative height so flex/self-scroll widgets do not collapse.
-            height: 'calc(100dvh - 220px)',
-            minHeight: 360,
-            overflowX: 'auto',
-            overflowY: 'auto',
-            WebkitOverflowScrolling: 'touch',
-            touchAction: 'pan-x pan-y',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: isSingleMobilePanel ? 0 : 2,
+            height: isSingleMobilePanel && remainingMobileHeight ? remainingMobileHeight : undefined,
           }}
         >
-          <WidgetFrame
-            key={selectedComponent.widget.id}
-            sectionId={selectedComponent.sectionId}
-            id={selectedComponent.widget.id}
-            type={selectedComponent.widget.type}
-            title={selectedComponent.widget.title}
-            config={selectedComponent.widget.config}
-            selfScroll={selectedComponent.widget.selfScroll}
-            actions={frameActions}
-            mobileSingle
-          />
+          {tabComponents.map(item => {
+            const visible = !isSingleMobilePanel || selectedComponentId === item.widget.id;
+            return (
+              <Box
+                key={item.widget.id}
+                data-mobile-component-panel={visible && isSingleMobilePanel ? item.widget.id : undefined}
+                data-mobile-widget-slot={item.widget.id}
+                aria-hidden={!visible || undefined}
+                sx={{
+                  width: '100%',
+                  minWidth: 0,
+                  display: visible ? 'flex' : 'none',
+                  flexDirection: 'column',
+                  ...(isSingleMobilePanel
+                    ? {
+                        flex: '1 1 0',
+                        minHeight: 0,
+                        overflowY: 'auto',
+                        overflowX: 'hidden',
+                        WebkitOverflowScrolling: 'touch',
+                      }
+                    : { flex: 'none', overflowX: 'hidden' }),
+                }}
+              >
+                <WidgetFrame
+                  sectionId={item.sectionId}
+                  id={item.widget.id}
+                  type={item.widget.type}
+                  title={item.widget.title}
+                  config={item.widget.config}
+                  selfScroll={item.widget.selfScroll}
+                  actions={frameActions}
+                  mobileSingle={isSingleMobilePanel}
+                />
+              </Box>
+            );
+          })}
         </Box>
       ) : (
         <Box

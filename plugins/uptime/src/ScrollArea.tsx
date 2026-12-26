@@ -7,8 +7,10 @@
  * left (`flex: 1 1 0`), so no row is ever folded into a "+N more" line or cut off.
  *
  * It shows that there is more: a thin scrollbar that is always visible (also in the kiosk) and a
- * soft fade at each edge that has more rows behind it. It scrolls by touch (`pan-y`), and the wheel
- * scrolls the list, never the page (`overscroll-behavior: contain`).
+ * soft fade at each edge that has more rows behind it. By default it scrolls vertically by touch
+ * (`pan-y`) and clips horizontal overflow (`overflow-x: hidden`). Pass `allowHorizontalScroll` for
+ * wide content that needs horizontal panning. The wheel scrolls the box, never the page
+ * (`overscroll-behavior: contain`).
  */
 import Box from '@mui/material/Box';
 import type { SxProps, Theme } from '@mui/material/styles';
@@ -44,9 +46,12 @@ export function ScrollArea(props: {
   children: React.ReactNode;
   /** A name for tests and for the accessible region. */
   label?: string;
+  /** Allow horizontal scrolling and touch panning for wide content such as tables or logs. */
+  allowHorizontalScroll?: boolean;
   sx?: SxProps<Theme>;
 }): JSX.Element {
   const ref = React.useRef<HTMLDivElement>(null);
+  const allowX = props.allowHorizontalScroll === true;
   const [edges, setEdges] = React.useState<Edges>({ top: false, bottom: false });
   const update = React.useCallback(() => {
     const el = ref.current;
@@ -82,15 +87,15 @@ export function ScrollArea(props: {
           minHeight: 0,
           minWidth: 0,
           overflowY: 'auto',
-          overflowX: 'hidden',
+          overflowX: allowX ? 'auto' : 'hidden',
           overscrollBehavior: 'contain',
-          touchAction: 'pan-y',
+          touchAction: allowX ? 'pan-x pan-y' : 'pan-y',
           WebkitOverflowScrolling: 'touch',
           scrollbarWidth: 'thin',
           scrollbarColor: `${
             theme.palette.mode === 'dark' ? 'rgba(255,255,255,0.4)' : 'rgba(0,0,0,0.4)'
           } transparent`,
-          '&::-webkit-scrollbar': { width: 6 },
+          '&::-webkit-scrollbar': allowX ? { width: 6, height: 6 } : { width: 6 },
           '&::-webkit-scrollbar-track': { background: 'transparent' },
           '&::-webkit-scrollbar-thumb': {
             borderRadius: 3,

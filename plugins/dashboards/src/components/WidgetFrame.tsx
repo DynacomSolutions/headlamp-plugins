@@ -301,9 +301,8 @@ function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
             flex: 1,
             minHeight: 0,
             minWidth: 0,
-            overflow: scroll || mobileSingle ? 'auto' : 'hidden',
+            overflow: scroll ? 'auto' : mobileSingle ? 'visible' : 'hidden',
             WebkitOverflowScrolling: 'touch',
-            ...(mobileSingle ? { touchAction: 'pan-x pan-y' } : {}),
           }}
         >
           {body}
@@ -381,9 +380,9 @@ function WidgetFrameImpl(props: WidgetFrameProps): JSX.Element {
             flex: '1 1 0',
             minHeight: 0,
             minWidth: 0,
-            overflow: scroll || mobileSingle ? 'auto' : 'hidden',
+            overflowY: scroll || mobileSingle ? 'auto' : 'hidden',
+            overflowX: scroll ? 'auto' : 'hidden',
             WebkitOverflowScrolling: 'touch',
-            ...(mobileSingle ? { touchAction: 'pan-x pan-y' } : {}),
             px: 1.25,
             pt: 1.75,
             pb: 0.75,

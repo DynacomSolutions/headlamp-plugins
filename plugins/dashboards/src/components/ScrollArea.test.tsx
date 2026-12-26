@@ -47,12 +47,37 @@ describe('ScrollArea', () => {
     const area = container.querySelector('[data-scroll-area]') as HTMLElement;
     const style = getComputedStyle(area);
     expect(style.overflowY).toBe('auto');
+    expect(style.overflowX).toBe('hidden');
     expect(style.overscrollBehavior).toBe('contain');
+    // jsdom does not parse touch-action into getComputedStyle; verify the emitted style rule.
+    const cssText = Array.from(document.head.querySelectorAll('style'))
+      .map(s => s.textContent ?? '')
+      .join('\n');
+    expect(cssText).toMatch(/touch-action:\s*pan-y/);
+    expect(cssText).not.toMatch(/touch-action:\s*pan-x pan-y/);
     expect(area.getAttribute('aria-label')).toBe('Rows');
     // A list that fits has no edge to fade. A scroll event keeps the state in step.
     expect(area.getAttribute('data-scroll-top')).toBe('end');
     expect(area.getAttribute('data-scroll-bottom')).toBe('end');
     fireEvent.scroll(area);
     expect(area.getAttribute('data-scroll-bottom')).toBe('end');
+  });
+
+  it('allows horizontal scrolling and panning only when opted in', () => {
+    const { container } = render(
+      <ThemeProvider theme={createTheme()}>
+        <ScrollArea label="Wide table" allowHorizontalScroll>
+          <div>wide content</div>
+        </ScrollArea>
+      </ThemeProvider>
+    );
+    const area = container.querySelector('[data-scroll-area]') as HTMLElement;
+    const style = getComputedStyle(area);
+    expect(style.overflowY).toBe('auto');
+    expect(style.overflowX).toBe('auto');
+    const cssText = Array.from(document.head.querySelectorAll('style'))
+      .map(s => s.textContent ?? '')
+      .join('\n');
+    expect(cssText).toMatch(/touch-action:\s*pan-x pan-y/);
   });
 });

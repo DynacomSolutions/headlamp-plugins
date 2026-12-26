@@ -247,6 +247,14 @@ describe('focus segments', () => {
     expect(buildPath({ name: 'ops', tab: 'nodes', focus: [] })).toBe('/dashboards/ops/nodes');
     expect(buildPath({ name: 'ops', tab: '' })).toBe('/dashboards/ops');
   });
+  it('round trips subtab query param while preserving other params', () => {
+    const base = defaultFilters();
+    const q = parseQuery('?subtab=w-2&kiosk=1&w.w1=open');
+    expect(q.subtab).toBe('w-2');
+    const out = serialiseQuery({ ...q, filters: base }, base, '?subtab=w-2&kiosk=1&w.w1=open');
+    expect(out).toBe('?kiosk=1&subtab=w-2&w.w1=open');
+    expect(parseQuery('').subtab).toBe('');
+  });
 });
 
 describe('safeDecode', () => {
