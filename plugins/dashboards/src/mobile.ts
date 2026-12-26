@@ -180,23 +180,52 @@ export function useRemainingViewportHeight(
     window.addEventListener('orientationchange', measure);
     window.visualViewport?.addEventListener('resize', measure);
     let ro: ResizeObserver | undefined;
-    if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver(measure);
-      const scroller = scrollParentOf(el);
-      if (scroller) ro.observe(scroller);
-      ro.observe(el.ownerDocument.documentElement);
+    let mo: MutationObserver | undefined;
+    const observed = new Set<Element>();
+    const observeSiblings = () => {
+      if (!ro) return;
       const page = el.closest<HTMLElement>('[data-dashboard-page]');
       const footer = (page ?? el.ownerDocument).querySelector<HTMLElement>('[data-band="footer"]');
-      if (footer) ro.observe(footer);
-      // Observe preceding siblings up to the dashboard page root so wrapped headers or alerts
-      // above trigger a re-measure without observing `el` itself (avoids resize loops).
+      if (footer && !observed.has(footer)) {
+        ro.observe(footer);
+        observed.add(footer);
+      }
+      // Observe preceding siblings up to the dashboard page root so wrapped headers, alerts, or
+      // dynamically inserted hints above trigger a re-measure without observing `el` itself.
       let cur: HTMLElement | null = el;
       while (cur && cur !== page) {
         let prev = cur.previousElementSibling;
         while (prev) {
-          ro.observe(prev);
+          if (!observed.has(prev)) {
+            ro.observe(prev);
+            observed.add(prev);
+          }
           prev = prev.previousElementSibling;
         }
+        cur = cur.parentElement;
+      }
+    };
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(measure);
+      const scroller = scrollParentOf(el);
+      if (scroller) {
+        ro.observe(scroller);
+        observed.add(scroller);
+      }
+      ro.observe(el.ownerDocument.documentElement);
+      observed.add(el.ownerDocument.documentElement);
+      observeSiblings();
+    }
+    if (typeof MutationObserver !== 'undefined') {
+      mo = new MutationObserver(() => {
+        observeSiblings();
+        measure();
+      });
+      const page = el.closest<HTMLElement>('[data-dashboard-page]');
+      let cur: HTMLElement | null = el.parentElement;
+      while (cur) {
+        mo.observe(cur, { childList: true });
+        if (cur === page) break;
         cur = cur.parentElement;
       }
     }
@@ -205,6 +234,7 @@ export function useRemainingViewportHeight(
       window.removeEventListener('orientationchange', measure);
       window.visualViewport?.removeEventListener('resize', measure);
       ro?.disconnect();
+      mo?.disconnect();
     };
   }, [el, active]);
 

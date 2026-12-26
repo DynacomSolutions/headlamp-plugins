@@ -759,4 +759,64 @@ describe('a group as the chat context', () => {
     await screen.findByText('KubePodCrashLooping');
     expect(groupButton('KubePodCrashLooping')).toBeNull();
   });
+
+  it('persists chatIds across remounts on the same dashboard scope', async () => {
+    const Chat = incidentChatWidget.Component;
+    const origPath = window.location.pathname;
+    window.history.replaceState({}, '', '/c/test/dashboards/ops');
+    try {
+      const first = view(<Chat {...props({}, { instanceId: 'chat-1' })} />);
+      fireEvent.click(await screen.findByText('Summarise the most recent incidents.'));
+      await waitFor(() =>
+        expect(calls.some(c => c.method === 'POST' && c.url.endsWith('/api/chats'))).toBe(true)
+      );
+      expect(await screen.findByText('Why is api failing?', { selector: 'div' })).toBeTruthy();
+      first.unmount();
+
+      // Remount the same widget instance on the same dashboard path; it resumes c1 without POSTing again.
+      calls.length = 0;
+      const second = view(<Chat {...props({}, { instanceId: 'chat-1' })} />);
+      expect(await screen.findByText('Why is api failing?', { selector: 'div' })).toBeTruthy();
+      expect(calls.some(c => c.method === 'POST' && c.url.endsWith('/api/chats'))).toBe(false);
+      second.unmount();
+
+      // A different dashboard path does not collide with /dashboards/ops.
+      window.history.replaceState({}, '', '/c/test/dashboards/other');
+      const other = view(<Chat {...props({}, { instanceId: 'chat-1' })} />);
+      expect(await screen.findByText('Summarise the most recent incidents.')).toBeTruthy();
+      other.unmount();
+    } finally {
+      window.history.replaceState({}, '', origPath);
+    }
+  });
+
+  it('clears a stale persisted chatId when the server returns 404', async () => {
+    const Chat = incidentChatWidget.Component;
+    const origPath = window.location.pathname;
+    window.history.replaceState({}, '', '/c/test/dashboards/ops');
+    try {
+      const first = view(<Chat {...props({}, { instanceId: 'chat-404' })} />);
+      fireEvent.click(await screen.findByText('Summarise the most recent incidents.'));
+      await waitFor(() =>
+        expect(calls.some(c => c.method === 'POST' && c.url.endsWith('/api/chats'))).toBe(true)
+      );
+      expect(await screen.findByText('Why is api failing?', { selector: 'div' })).toBeTruthy();
+      first.unmount();
+
+      const real = request.getMockImplementation()!;
+      request.mockImplementation(async (url: string, params?: any) => {
+        if (url.endsWith('/api/chats/c1')) {
+          throw Object.assign(new Error('not found'), { status: 404 });
+        }
+        return real(url, params);
+      });
+
+      view(<Chat {...props({}, { instanceId: 'chat-404' })} />);
+      // Stale chat id is cleared so the user can start a fresh chat immediately.
+      expect(await screen.findByText('Summarise the most recent incidents.')).toBeTruthy();
+      expect(screen.queryByText('Why is api failing?', { selector: 'div' })).toBeNull();
+    } finally {
+      window.history.replaceState({}, '', origPath);
+    }
+  });
 });

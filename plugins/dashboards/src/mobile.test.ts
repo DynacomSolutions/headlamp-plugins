@@ -1,3 +1,5 @@
+import { act, render } from '@testing-library/react';
+import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { GRID_MARGIN, ROW_HEIGHT } from './layout';
 import {
@@ -7,6 +9,7 @@ import {
   MIN_MOBILE_WIDGET_ROWS,
   mobileWidgetHeight,
   resolveSelectedComponent,
+  useRemainingViewportHeight,
 } from './mobile';
 import { emptySection, Section, WidgetInstance } from './spec/model';
 
@@ -145,5 +148,54 @@ describe('measureRemainingViewportHeight', () => {
 
     // top = 100 + 120 = 220; below = 24 + 40 = 64; remaining = 844 - 220 - 64 = 560
     expect(measureRemainingViewportHeight(panel)).toBe(560);
+  });
+
+  it('re-measures when a sibling is dynamically inserted above the panel', async () => {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 844 });
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
+
+    let panelTop = 100;
+    function Harness() {
+      const [el, setEl] = React.useState<HTMLDivElement | null>(null);
+      const height = useRemainingViewportHeight(el, true);
+      return React.createElement(
+        'div',
+        { 'data-dashboard-page': '' },
+        React.createElement('div', {
+          ref: (node: HTMLDivElement | null) => {
+            if (node) {
+              node.getBoundingClientRect = () =>
+                ({
+                  top: panelTop,
+                  bottom: panelTop + 200,
+                  left: 0,
+                  right: 390,
+                  width: 390,
+                  height: 200,
+                  x: 0,
+                  y: panelTop,
+                  toJSON: () => ({}),
+                }) as DOMRect;
+            }
+            setEl(node);
+          },
+          'data-testid': 'panel',
+          'data-height': height ?? '',
+        })
+      );
+    }
+
+    const { getByTestId } = render(React.createElement(Harness));
+    expect(getByTestId('panel').getAttribute('data-height')).toBe('744');
+
+    const page = document.querySelector('[data-dashboard-page]')!;
+    panelTop = 180;
+    await act(async () => {
+      const hint = document.createElement('div');
+      hint.textContent = 'Open chat';
+      page.insertBefore(hint, getByTestId('panel'));
+      await Promise.resolve();
+    });
+    expect(getByTestId('panel').getAttribute('data-height')).toBe('664');
   });
 });

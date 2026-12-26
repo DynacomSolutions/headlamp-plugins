@@ -907,6 +907,15 @@ function DashboardView({ name }: { name: string }): JSX.Element {
     </Box>
   );
 
+  const selectedMobileWidget = isSingleMobilePanel
+    ? tabComponents.find(item => item.widget.id === selectedComponentId)?.widget
+    : undefined;
+  const singleMobilePanelHeight = isSingleMobilePanel
+    ? Math.max(
+        remainingMobileHeight ?? 0,
+        selectedMobileWidget ? mobileWidgetHeight(selectedMobileWidget) : 0
+      )
+    : undefined;
   const sections = (
     <Box sx={{ flex: 1, minWidth: 0 }}>
       {mobileComponentBar}
@@ -921,7 +930,7 @@ function DashboardView({ name }: { name: string }): JSX.Element {
             display: 'flex',
             flexDirection: 'column',
             gap: isSingleMobilePanel ? 0 : 2,
-            height: isSingleMobilePanel && remainingMobileHeight ? remainingMobileHeight : undefined,
+            height: singleMobilePanelHeight,
           }}
         >
           {tabComponents.map(item => {

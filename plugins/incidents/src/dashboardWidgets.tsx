@@ -308,8 +308,37 @@ const INCIDENT_PROMPTS = [
   'Is this still happening?',
 ];
 
-/** Preserves chat ids per widget instance across remounts (e.g. viewport rotation across 640px). */
+const MAX_PERSISTED_CHAT_ENTRIES = 64;
+
+/** Preserves chat ids per cluster, agent base URL, dashboard, and widget instance across remounts. */
 const persistedChatIds = new Map<string, Record<string, string>>();
+
+function chatCacheKey(settings: Settings, instanceId: string): string {
+  const path = typeof window !== 'undefined' ? window.location.pathname : '';
+  const match = /^((?:\/c\/[^/]+)?\/dashboards\/[^/]+)/.exec(path);
+  const scope = match ? match[1] : path;
+  return `${backendUrl(settings, '')}\u0000${scope}\u0000${instanceId}`;
+}
+
+function readPersistedChatIds(key: string): Record<string, string> {
+  const existing = persistedChatIds.get(key);
+  if (!existing) return {};
+  // Refresh LRU order.
+  persistedChatIds.delete(key);
+  persistedChatIds.set(key, existing);
+  return existing;
+}
+
+function writePersistedChatIds(key: string, value: Record<string, string>): void {
+  persistedChatIds.delete(key);
+  if (Object.keys(value).length === 0) return;
+  persistedChatIds.set(key, value);
+  while (persistedChatIds.size > MAX_PERSISTED_CHAT_ENTRIES) {
+    const oldest = persistedChatIds.keys().next().value;
+    if (oldest === undefined) break;
+    persistedChatIds.delete(oldest);
+  }
+}
 
 /** Clears cached chat ids (for tests). */
 export function resetPersistedChatIds(): void {
@@ -331,22 +360,36 @@ function IncidentChatWidget({
   // One chat per context: the selected incident, the selected group (in its open or all view), or
   // '' for the cluster in general.
   const ctxKey = chatContextKey(selected);
-  const [chatIds, setChatIdsState] = React.useState<Record<string, string>>(
-    () => persistedChatIds.get(instanceId) ?? {}
+  const cacheKey = chatCacheKey(settings, instanceId);
+  const [chatIds, setChatIdsState] = React.useState<Record<string, string>>(() =>
+    readPersistedChatIds(cacheKey)
   );
   const setChatIds = React.useCallback(
     (update: (ids: Record<string, string>) => Record<string, string>) => {
       setChatIdsState(prev => {
         const next = update(prev);
-        persistedChatIds.set(instanceId, next);
+        writePersistedChatIds(cacheKey, next);
         return next;
       });
     },
-    [instanceId]
+    [cacheKey]
   );
   const chatId: string | undefined = chatIds[ctxKey];
   const models = useModels(settings);
   const chat = useChat(settings, chatId);
+
+  // Drop a stale persisted chat id if the server reports it was deleted (404).
+  React.useEffect(() => {
+    if (!chatId || !chat.error) return;
+    if (chat.status === 404 || /\b404\b/.test(chat.error)) {
+      setChatIds(ids => {
+        if (!(ctxKey in ids)) return ids;
+        const next = { ...ids };
+        delete next[ctxKey];
+        return next;
+      });
+    }
+  }, [chatId, chat.error, chat.status, ctxKey, setChatIds]);
   const [favourites, toggleFavourite] = useFavourites();
   const [picked, setPicked] = React.useState<string | null>(null);
   const [sendError, setSendError] = React.useState<string | null>(null);

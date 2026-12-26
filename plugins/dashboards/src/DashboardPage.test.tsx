@@ -22,6 +22,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib/CommonComponents', () => ({
 import { readCachedDashboard, writeCachedDashboard } from './cache/dashboardCache';
 import { lastGoodStore, resetLastGoodStore } from './cache/lastGood';
 import { DashboardPage } from './DashboardPage';
+import { mobileWidgetHeight } from './mobile';
 import { getRegistry } from './registry';
 import { addTab, addWidget } from './spec/edit';
 import { emptySpec } from './spec/model';
@@ -1325,5 +1326,69 @@ describe('mobile component sub-tabs', () => {
     await waitFor(() => expect(screen.getByText('Second desktop panel')).toBeTruthy());
     expect(container.querySelector('[data-mobile-component-tabs]')).toBeNull();
     expect(container.querySelector('[data-mobile-component-panel]')).toBeNull();
+  });
+
+  it('keeps a usable minimum height on the single mobile panel when a tall footer leaves no room', async () => {
+    mockMobile(true);
+    const originalInnerHeight = window.innerHeight;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 400 });
+    try {
+      spec = {
+        ...spec,
+        footer: {
+          ...spec.footer,
+          section: {
+            ...spec.footer.section,
+            widgets: [
+              {
+                id: 'footer-w',
+                type: 'core.header',
+                title: 'Tall footer',
+                config: { text: 'Footer', subtitle: '', style: 'both', size: 'medium', align: 'left' },
+                x: 0,
+                y: 0,
+                w: 12,
+                h: 6,
+              },
+            ],
+          },
+        },
+      };
+      addSecondHeader('Logs panel', 'Metrics panel');
+      const firstWidget = spec.tabs[0].sections[0].widgets[0];
+      const secondWidget = spec.tabs[0].sections[0].widgets[1];
+      // Force the footer to report a height taller than the viewport so remaining height <= 0.
+      const origOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+      Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+        configurable: true,
+        get(this: HTMLElement) {
+          if (this.getAttribute('data-band') === 'footer') return 600;
+          return origOffsetHeight?.get ? origOffsetHeight.get.call(this) : 0;
+        },
+      });
+      try {
+        const { container } = mount('/dashboards/ops');
+        await waitFor(() =>
+          expect(container.querySelector('[data-mobile-component-panels]')).not.toBeNull()
+        );
+        const panels = container.querySelector('[data-mobile-component-panels]') as HTMLElement;
+        expect(Number.parseFloat(getComputedStyle(panels).height)).toBe(
+          mobileWidgetHeight(firstWidget)
+        );
+        const bar = container.querySelector('[data-mobile-component-tabs]') as HTMLElement;
+        fireEvent.click(within(bar).getByRole('tab', { name: 'Metrics panel' }));
+        await waitFor(() =>
+          expect(Number.parseFloat(getComputedStyle(panels).height)).toBe(
+            mobileWidgetHeight(secondWidget)
+          )
+        );
+      } finally {
+        if (origOffsetHeight) {
+          Object.defineProperty(HTMLElement.prototype, 'offsetHeight', origOffsetHeight);
+        }
+      }
+    } finally {
+      Object.defineProperty(window, 'innerHeight', { configurable: true, value: originalInnerHeight });
+    }
   });
 });
