@@ -1,5 +1,5 @@
 import { createTheme, ThemeProvider } from '@mui/material/styles';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,8 +15,9 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
 
 import { parsePanel } from './model';
 import { PanelView } from './PanelView';
-import { clearIconCache } from './rowIcons';
-import { blankDraft, draftToSource } from './sources';
+import { RowIcon } from './RowIcon';
+import { clearIconCache, LIVE_ICON_TTL_MS } from './rowIcons';
+import { agentSource, blankDraft, draftToSource } from './sources';
 
 const hoard = draftToSource({
   ...blankDraft('hoard'),
@@ -146,5 +147,36 @@ describe('icon fetch from the view', () => {
     await waitFor(() => expect(b.container.querySelectorAll('img[data-row-icon]')).toHaveLength(2));
     a.rerender(<div />);
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('refreshes a mounted live repo icon after LIVE_ICON_TTL_MS and swaps its object URL cleanly', async () => {
+    vi.useFakeTimers();
+    try {
+      const agent = agentSource(undefined);
+      request.mockResolvedValue(iconResponse('image/png'));
+      const { container, unmount } = render(
+        <ThemeProvider theme={createTheme({ palette: { mode: 'dark' } })}>
+          <RowIcon source={agent} icon={{ src: 'icons/repo/acme/web', alt: 'acme/web' }} />
+        </ThemeProvider>
+      );
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      const img = () => container.querySelector('img[data-row-icon]');
+      expect(img()?.getAttribute('src')).toBe('blob:test/1');
+      expect(request).toHaveBeenCalledTimes(1);
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(LIVE_ICON_TTL_MS + 1);
+      });
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(img()?.getAttribute('src')).toBe('blob:test/2');
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test/1');
+
+      unmount();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test/2');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

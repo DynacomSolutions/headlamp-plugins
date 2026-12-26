@@ -129,7 +129,7 @@ export class RepoIconSource {
     this.cache.set(url, entry);
     this.cacheSize += entryBytes(entry);
     for (const [key, e] of this.cache) {
-      if (this.now() - e.at >= e.ttlMs) this.drop(key);
+      if (e.answer === null && this.now() - e.at >= e.ttlMs) this.drop(key);
     }
     for (const key of this.cache.keys()) {
       if (this.cacheSize <= ICON_CACHE_BYTES) break;

@@ -7,7 +7,7 @@
 import Box from '@mui/material/Box';
 import React from 'react';
 import type { PanelRowIcon } from './model';
-import { acquireIcon, releaseIcon } from './rowIcons';
+import { acquireIcon, LIVE_ICON_TTL_MS, releaseIcon } from './rowIcons';
 import type { PanelSource } from './sources';
 import { sourceKey } from './sources';
 import { useTokens } from './tokens';
@@ -37,19 +37,29 @@ export function useRowIconUrl(
   React.useEffect(() => {
     if (!source || !icon) return undefined;
     let live = true;
-    let held = false;
-    acquireIcon(source, icon.src).then(url => {
-      if (url === null) return;
-      if (!live) {
-        releaseIcon(source, icon.src);
-        return;
-      }
-      held = true;
-      setState({ key, url });
-    });
+    let heldUrl: string | null = null;
+    const isLiveRepo = icon.src.startsWith('icons/repo/');
+
+    const refresh = () => {
+      acquireIcon(source, icon.src).then(url => {
+        if (url === null) return;
+        if (!live) {
+          releaseIcon(source, icon.src, url);
+          return;
+        }
+        const prev = heldUrl;
+        heldUrl = url;
+        setState({ key, url });
+        if (prev !== null) releaseIcon(source, icon.src, prev);
+      });
+    };
+
+    refresh();
+    const timer = isLiveRepo ? setInterval(refresh, LIVE_ICON_TTL_MS) : undefined;
     return () => {
       live = false;
-      if (held) releaseIcon(source, icon.src);
+      if (timer !== undefined) clearInterval(timer);
+      if (heldUrl !== null) releaseIcon(source, icon.src, heldUrl);
     };
     // `key` covers the source location and the icon path.
     // eslint-disable-next-line react-hooks/exhaustive-deps

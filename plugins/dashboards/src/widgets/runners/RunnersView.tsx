@@ -803,17 +803,25 @@ function RunTree(props: {
 }): JSX.Element {
   const { tree, toggled, expandAll, toggle, icons } = props;
   // One slot for every org or repo row as soon as one has an icon, so the names stay aligned.
-  const [hasLiveRepoIcon, setHasLiveRepoIcon] = React.useState(false);
-  const markLiveRepoIcon = React.useCallback(() => setHasLiveRepoIcon(true), []);
+  const [liveRepoIcons, setLiveRepoIcons] = React.useState<ReadonlySet<string>>(() => new Set());
+  const setLiveRepoIcon = React.useCallback((repoKey: string, loaded: boolean) => {
+    setLiveRepoIcons(prev => {
+      if (loaded === prev.has(repoKey)) return prev;
+      const next = new Set(prev);
+      if (loaded) next.add(repoKey);
+      else next.delete(repoKey);
+      return next;
+    });
+  }, []);
   const orgSlot = React.useMemo(
     () => tree.some(o => orgIconFor(o.name, icons) !== undefined),
     [tree, icons]
   );
   const repoSlot = React.useMemo(
     () =>
-      hasLiveRepoIcon ||
+      liveRepoIcons.size > 0 ||
       tree.some(o => o.repos.some(r => repoIconFor(r.org, r.short, icons) !== undefined)),
-    [tree, icons, hasLiveRepoIcon]
+    [tree, icons, liveRepoIcons]
   );
   const isOrgOpen = (key: string): boolean => !toggled.has(key);
   const isOpen = (key: string): boolean => (expandAll ? !toggled.has(key) : toggled.has(key));
@@ -863,7 +871,7 @@ function RunTree(props: {
                             fallbackSrc={repoIconFor(repo.org, repo.short, icons)}
                             name={repo.name}
                             slot={repoSlot}
-                            onLoaded={markLiveRepoIcon}
+                            onLiveChange={loaded => setLiveRepoIcon(repo.key, loaded)}
                           />
                         ) : undefined
                       }
