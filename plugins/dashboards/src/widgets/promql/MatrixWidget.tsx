@@ -167,9 +167,11 @@ export function MatrixGrid({
       data-matrix-grid
       sx={{
         flex: 1,
+        minWidth: 0,
         minHeight: 0,
         overflow: 'auto',
         ...thinScroll,
+        touchAction: 'pan-x pan-y',
         display: 'grid',
         gridTemplateColumns: `minmax(36px, max-content) repeat(${cols.length}, minmax(46px, 1fr))`,
         gridTemplateRows: `auto repeat(${rows.length}, minmax(26px, 1fr))`,

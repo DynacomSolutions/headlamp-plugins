@@ -89,7 +89,15 @@ function WorkflowsStatusWidget(props: WidgetProps<WidgetConfig>): JSX.Element {
     ? `${counts.total} ${counts.total === 1 ? 'workflow' : 'workflows'}, ${counts.failing} failing, ${counts.overdue} overdue, ${counts.neverRun} never run, ${workloads.length} unhealthy workloads`
     : '';
   return (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+    <Box
+      sx={{
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        minWidth: 0,
+        minHeight: 0,
+      }}
+    >
       {state.error && (
         <Alert severity="error" sx={{ mb: 1 }}>
           Could not read workflow series: {state.error}
@@ -111,7 +119,19 @@ function WorkflowsStatusWidget(props: WidgetProps<WidgetConfig>): JSX.Element {
           {config.onlyFailing && rows.length > 0 ? 'No failing or overdue workflows.' : 'No workflows.'}
         </Typography>
       )}
-      <Box sx={{ flex: '1 1 0', minHeight: 0, overflowY: 'auto' }} role="list" aria-label="Workflows">
+      <Box
+        sx={{
+          flex: '1 1 0',
+          minWidth: 0,
+          minHeight: 0,
+          overflowY: 'auto',
+          overflowX: 'auto',
+          WebkitOverflowScrolling: 'touch',
+          touchAction: 'pan-x pan-y',
+        }}
+        role="list"
+        aria-label="Workflows"
+      >
         {groups.map(g => (
           <Box key={g.key} role="listitem" sx={{ mb: 1 }}>
             <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, px: 0.5, py: 0.25, bgcolor: 'action.hover' }}>

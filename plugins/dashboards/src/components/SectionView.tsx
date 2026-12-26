@@ -218,6 +218,7 @@ function SectionViewImpl(props: SectionViewProps): JSX.Element {
         zIndex: sticky ? 3 : undefined,
         bgcolor: sticky ? 'background.default' : undefined,
         mb: 1,
+        minWidth: 0,
         minHeight: editing ? 96 : undefined,
         ...(editing ? { border: '1px dashed', borderColor: 'divider', borderRadius: 1, p: 1 } : {}),
       }}
@@ -233,9 +234,10 @@ function SectionViewImpl(props: SectionViewProps): JSX.Element {
       <Box
         data-section-scroll={section.mode === 'self-scroll' ? '' : undefined}
         sx={{
+          minWidth: 0,
           height: fixedHeight ? section.height : undefined,
           overflowY: fixedHeight ? 'auto' : undefined,
-          overflowX: fixedHeight ? 'hidden' : undefined,
+          overflowX: fixedHeight ? 'auto' : undefined,
           ...hideScrollbars,
           // The grid animates its height on a change of the row height. The fit measures the height
           // right after the change, so in a fitted tab it must jump, not slide.

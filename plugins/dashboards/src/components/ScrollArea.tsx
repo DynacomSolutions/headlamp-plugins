@@ -79,9 +79,9 @@ export function ScrollArea(props: {
           minHeight: 0,
           minWidth: 0,
           overflowY: 'auto',
-          overflowX: 'hidden',
+          overflowX: 'auto',
           overscrollBehavior: 'contain',
-          touchAction: 'pan-y',
+          touchAction: 'pan-x pan-y',
           WebkitOverflowScrolling: 'touch',
           scrollbarWidth: 'thin',
           scrollbarColor: `${

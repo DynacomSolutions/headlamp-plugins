@@ -155,8 +155,10 @@ function TableWidget({
       data-promql-table
       sx={{
         height: '100%',
+        minWidth: 0,
         overflow: 'auto',
         ...thinScroll,
+        touchAction: 'pan-x pan-y',
         opacity: state.loading ? 0.6 : 1,
         transition: 'opacity 150ms',
         color: ink.primary,

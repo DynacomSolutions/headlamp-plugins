@@ -127,6 +127,15 @@ describe('blocksSwipe', () => {
     expect(blocksSwipe(root.querySelector('#x'), 'tab', window)).toBe(true);
   });
 
+  it('blocks tab swipes inside tablists and mobile component sub-tabs', () => {
+    const root = page(
+      '<div role="tablist"><button id="t">Tab</button></div><div data-mobile-component-tabs><span id="m">Panel</span></div>'
+    );
+    expect(blocksSwipe(root.querySelector('#t'), 'tab', window)).toBe(true);
+    expect(blocksSwipe(root.querySelector('#m'), 'tab', window)).toBe(true);
+    expect(blocksSwipe(root.querySelector('#t'), 'edge', window)).toBe(false);
+  });
+
   it('lets the edge swipe through a scroll area at its left end and blocks it away from the end', () => {
     const root = page('<div id="w"><div id="x"></div></div>');
     const w = root.querySelector('#w') as HTMLElement;

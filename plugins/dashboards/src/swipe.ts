@@ -105,10 +105,13 @@ export class SwipeTracker {
 }
 
 /** An element that takes sideways touch for itself. */
-function takesTouch(el: Element): boolean {
+function takesTouch(el: Element, mode: SwipeMode): boolean {
   if (el.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))
     return true;
-  return el.matches('[data-no-swipe], [role="slider"]');
+  if (el.matches('[data-no-swipe], [role="slider"]')) return true;
+  if (mode === 'tab' && el.matches('[role="tablist"], .MuiTabs-scroller, [data-mobile-component-tabs]'))
+    return true;
+  return false;
 }
 
 function scrollsSideways(el: Element, win: Window): boolean {
@@ -135,7 +138,7 @@ export function blocksSwipe(
   if (hasSelection(win)) return true;
   let el: Element | null = target instanceof Element ? target : null;
   while (el) {
-    if (takesTouch(el)) return true;
+    if (takesTouch(el, mode)) return true;
     if (scrollsSideways(el, win) && (mode === 'tab' || el.scrollLeft > 0)) return true;
     if (el === root) break;
     el = el.parentElement;

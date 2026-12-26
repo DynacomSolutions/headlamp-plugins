@@ -205,7 +205,15 @@ function IncidentListWidget({
     [resolved, setFocus]
   );
   return (
-    <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+    <Box
+      sx={{
+        height: '100%',
+        display: 'flex',
+        flexDirection: 'column',
+        minWidth: 0,
+        minHeight: 0,
+      }}
+    >
       <Box sx={{ flex: 'none' }}>
         <IncidentHero counts={counts} />
         {state.error && (
@@ -411,6 +419,7 @@ function IncidentChatWidget({
           flex: 'none',
           pb: 1,
           minHeight: 28,
+          minWidth: 0,
           display: 'flex',
           alignItems: 'center',
           borderBottom: `1px solid ${theme.palette.divider}`,
@@ -444,7 +453,16 @@ function IncidentChatWidget({
       <Box
         ref={scroll.ref}
         onScroll={scroll.onScroll}
-        sx={{ flex: '1 1 0', minHeight: 0, ...scrollSx(), pr: kiosk ? 0 : 0.5 }}
+        sx={{
+          flex: '1 1 0',
+          minWidth: 0,
+          minHeight: 0,
+          ...scrollSx(),
+          overflowX: 'auto',
+          touchAction: 'pan-x pan-y',
+          WebkitOverflowScrolling: 'touch',
+          pr: kiosk ? 0 : 0.5,
+        }}
       >
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, minHeight: '100%' }}>
           {chatId && chat.loading && !chat.data && <CircularProgress aria-label="Loading" />}
@@ -495,7 +513,7 @@ function IncidentChatWidget({
           ))}
         </Box>
       </Box>
-      <Box sx={{ flex: 'none', pt: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
+      <Box sx={{ flex: 'none', pt: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}>
         {loadError && <Alert severity="error">Could not load the chat: {loadError}</Alert>}
         {sendError && (
           <Alert severity="error" onClose={() => setSendError(null)}>

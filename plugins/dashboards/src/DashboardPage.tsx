@@ -54,6 +54,12 @@ import { findWidget, FocusView } from './kiosk/FocusView';
 import { enterBrowserFullscreen, KioskExitButton, KioskFrame, KioskOverlay } from './kiosk/Kiosk';
 import { useScrollMemory } from './kiosk/scrollMemory';
 import { LinkContext } from './links';
+import {
+  ALL_COMPONENTS_ID,
+  collectTabComponents,
+  resolveSelectedComponent,
+  useIsMobileViewport,
+} from './mobile';
 import { createRefreshStore } from './refreshStore';
 import { getRegistry } from './registry';
 import { useConnection } from './resilience/useConnection';
@@ -151,6 +157,11 @@ function DashboardView({ name }: { name: string }): JSX.Element {
     sectionId: string;
     widgetId: string;
   } | null>(null);
+  const [mobileSelection, setMobileSelection] = React.useState<{ tabId: string; id: string }>({
+    tabId: '',
+    id: '',
+  });
+  const isMobile = useIsMobileViewport();
 
   // The latest draft and the running save, for the callbacks that must not see an old value.
   const draftRef = React.useRef<DashboardSpec | null>(null);
@@ -208,6 +219,14 @@ function DashboardView({ name }: { name: string }): JSX.Element {
 
   const activeTab = spec ? spec.tabs.find(t => t.id === tabParam) ?? spec.tabs[0] : undefined;
   const activeTabId = activeTab?.id ?? '';
+  const tabSections = activeTab?.sections;
+  const tabComponents = React.useMemo(
+    () =>
+      tabSections
+        ? collectTabComponents(tabSections, w => w.title || getRegistry().get(w.type)?.title || w.type)
+        : [],
+    [tabSections]
+  );
 
   const specFilters = spec?.filters;
   const specViews = spec?.views;
@@ -516,11 +535,12 @@ function DashboardView({ name }: { name: string }): JSX.Element {
   );
 
   // Fit to screen height: the grid rows of the tab stretch to fill the screen. It is off while
-  // editing, so a drag or a resize works on rows that stay still.
+  // editing or showing a single mobile component sub-tab.
   const fitOn =
     !!spec &&
     !!activeTab &&
     !focusId &&
+    !isMobile &&
     tabFitsHeight(spec, activeTab) &&
     !(editing && !save.saving);
   const fill = useFillRowHeight(
@@ -655,10 +675,21 @@ function DashboardView({ name }: { name: string }): JSX.Element {
   }
 
   const sectionsOfTab = activeTab.sections;
+  const mobileSubTabsActive = isMobile && !editing && !focusId && tabComponents.length > 1;
+  const selectedComponentId = mobileSubTabsActive
+    ? resolveSelectedComponent(
+        tabComponents,
+        mobileSelection.tabId === activeTabId ? mobileSelection.id : ''
+      )
+    : ALL_COMPONENTS_ID;
+  const selectedComponent =
+    mobileSubTabsActive && selectedComponentId !== ALL_COMPONENTS_ID
+      ? tabComponents.find(item => item.widget.id === selectedComponentId)
+      : undefined;
   const paletteTarget = sectionsOfTab.some(s => s.id === paletteSection)
     ? paletteSection
     : sectionsOfTab[0].id;
-  const left = spec.tabPosition === 'left';
+  const left = spec.tabPosition === 'left' && !isMobile;
   const compact = left && spec.tabRail === 'compact';
   const showTabs = spec.tabs.length > 1 || editing;
 
@@ -807,28 +838,109 @@ function DashboardView({ name }: { name: string }): JSX.Element {
     </Box>
   );
 
-  const sections = (
-    <Box sx={{ flex: 1, minWidth: 0 }}>
-      <Box
-        ref={fill.ref}
-        data-fill-height={fitOn ? fill.rowHeight : undefined}
-        sx={{ display: 'flow-root' }}
+  const mobileComponentBar = mobileSubTabsActive && (
+    <Box
+      data-mobile-component-tabs=""
+      data-scroll-x=""
+      sx={{
+        flex: 'none',
+        minWidth: 0,
+        maxWidth: '100%',
+        borderBottom: 1,
+        borderColor: 'divider',
+        mb: 1,
+        overflowX: 'auto',
+        WebkitOverflowScrolling: 'touch',
+        touchAction: 'pan-x pan-y',
+      }}
+    >
+      <Tabs
+        value={selectedComponentId}
+        variant="scrollable"
+        scrollButtons="auto"
+        aria-label="Tab components"
+        onChange={(_e, id: string) => setMobileSelection({ tabId: activeTabId, id })}
+        sx={{
+          minHeight: 40,
+          '& .MuiTab-root': {
+            minHeight: 40,
+            py: 0.75,
+            px: 1.5,
+            textTransform: 'none',
+            whiteSpace: 'nowrap',
+          },
+        }}
       >
-        {sectionsOfTab.map((section, i) => (
-          <SectionView
-            fit={fitOn}
-            rowHeight={fill.rowHeight}
-            key={section.id}
-            section={section}
-            index={i}
-            count={sectionsOfTab.length}
-            editing={editing && !save.saving}
-            kiosk={query.kiosk}
-            frameActions={frameActions}
-            actions={sectionActions}
+        {tabComponents.map(item => (
+          <Tab
+            key={item.widget.id}
+            value={item.widget.id}
+            label={item.label}
+            data-mobile-component-tab={item.widget.id}
           />
         ))}
-      </Box>
+        <Tab
+          value={ALL_COMPONENTS_ID}
+          label="All"
+          data-mobile-component-tab={ALL_COMPONENTS_ID}
+        />
+      </Tabs>
+    </Box>
+  );
+
+  const sections = (
+    <Box sx={{ flex: 1, minWidth: 0 }}>
+      {mobileComponentBar}
+      {selectedComponent ? (
+        <Box
+          data-mobile-component-panel={selectedComponent.widget.id}
+          data-scroll-x=""
+          sx={{
+            width: '100%',
+            minWidth: 0,
+            // Concrete viewport-relative height so flex/self-scroll widgets do not collapse.
+            height: 'calc(100dvh - 220px)',
+            minHeight: 360,
+            overflowX: 'auto',
+            overflowY: 'auto',
+            WebkitOverflowScrolling: 'touch',
+            touchAction: 'pan-x pan-y',
+          }}
+        >
+          <WidgetFrame
+            key={selectedComponent.widget.id}
+            sectionId={selectedComponent.sectionId}
+            id={selectedComponent.widget.id}
+            type={selectedComponent.widget.type}
+            title={selectedComponent.widget.title}
+            config={selectedComponent.widget.config}
+            selfScroll={selectedComponent.widget.selfScroll}
+            actions={frameActions}
+            mobileSingle
+          />
+        </Box>
+      ) : (
+        <Box
+          ref={fill.ref}
+          data-fill-height={fitOn ? fill.rowHeight : undefined}
+          sx={{ display: 'flow-root', minWidth: 0 }}
+        >
+          {sectionsOfTab.map((section, i) => (
+            <SectionView
+              fit={fitOn}
+              rowHeight={fill.rowHeight}
+              key={section.id}
+              section={section}
+              index={i}
+              count={sectionsOfTab.length}
+              editing={editing && !save.saving}
+              kiosk={query.kiosk}
+              frameActions={frameActions}
+              actions={sectionActions}
+            />
+          ))}
+        </Box>
+      )}
     </Box>
   );
 
@@ -852,6 +964,7 @@ function DashboardView({ name }: { name: string }): JSX.Element {
         sx={{
           display: 'flex',
           flexDirection: 'column',
+          minWidth: 0,
           minHeight: query.kiosk ? '100%' : undefined,
         }}
       >
@@ -866,6 +979,7 @@ function DashboardView({ name }: { name: string }): JSX.Element {
             flexDirection: left ? 'row' : 'column',
             alignItems: 'stretch',
             flex: 1,
+            minWidth: 0,
           }}
         >
           {tabBar}
@@ -1287,12 +1401,15 @@ function DashboardView({ name }: { name: string }): JSX.Element {
             kiosk
               ? {
                   flex: 1,
+                  minWidth: 0,
                   minHeight: 0,
                   overflowY: 'auto',
+                  overflowX: 'auto',
+                  WebkitOverflowScrolling: 'touch',
                   scrollbarWidth: 'none',
                   '&::-webkit-scrollbar': { display: 'none' },
                 }
-              : undefined
+              : { minWidth: 0 }
           }
         >
           {content}
