@@ -106,15 +106,23 @@ export function RowList(props: {
     providerIcon,
   } = props;
   const tk = useTokens();
-  const [hasLiveNameIcon, setHasLiveNameIcon] = React.useState(false);
-  const markLiveNameIcon = React.useCallback(() => setHasLiveNameIcon(true), []);
+  const [liveNameIcons, setLiveNameIcons] = React.useState<ReadonlySet<string>>(() => new Set());
+  const setLiveNameIcon = React.useCallback((rowKey: string, loaded: boolean) => {
+    setLiveNameIcons(prev => {
+      if (loaded === prev.has(rowKey)) return prev;
+      const next = new Set(prev);
+      if (loaded) next.add(rowKey);
+      else next.delete(rowKey);
+      return next;
+    });
+  }, []);
   const items = React.useMemo(() => orderRows(rows), [rows]);
   // Under 360 px a bar would leave the label no room.
   const withBar = (width === 0 || width >= 360) && items.some(isInformative);
   const withIcon = source !== undefined && rows.some(r => r.icon !== undefined);
   // One slot for every row as soon as one row has an icon, so the labels stay aligned.
   const withNameIcon =
-    hasLiveNameIcon || (nameIcon !== undefined && rows.some(r => nameIcon(r) !== undefined));
+    liveNameIcons.size > 0 || (nameIcon !== undefined && rows.some(r => nameIcon(r) !== undefined));
   const withProviderIcon = providerIcon !== undefined && rows.some(r => providerIcon(r) !== null);
   const rowHeight = !compact ? ROW_HEIGHT : withIcon ? COMPACT_ROW_HEIGHT_ICON : COMPACT_ROW_HEIGHT;
   return (
@@ -167,6 +175,7 @@ export function RowList(props: {
             )}
             {(() => {
               const parts = liveRepoIcons ? repoPartsForLabel(r.label) : undefined;
+              const rowKey = `${r.label}-${i}`;
               if (parts) {
                 return (
                   <RepoGroupIcon
@@ -175,7 +184,7 @@ export function RowList(props: {
                     fallbackSrc={nameIcon?.(r)}
                     name={r.label}
                     slot={withNameIcon}
-                    onLoaded={markLiveNameIcon}
+                    onLiveChange={loaded => setLiveNameIcon(rowKey, loaded)}
                   />
                 );
               }

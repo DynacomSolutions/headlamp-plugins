@@ -286,6 +286,28 @@ describe('icon fetch', () => {
     expect(request).toHaveBeenCalledTimes(2);
     releaseIcon(agent, 'icons/repo/acme/web');
   });
+  it('mints a fresh object URL after LIVE_ICON_TTL_MS without revoking an old URL still in use', async () => {
+    let now = 1000;
+    request
+      .mockResolvedValueOnce(iconResponse('image/png', 16))
+      .mockResolvedValueOnce(iconResponse('image/png', 24));
+    const url1 = await acquireIcon(agent, 'icons/repo/acme/web', () => now);
+    expect(url1).toBe('blob:test/1');
+
+    now += LIVE_ICON_TTL_MS + 1;
+    const url2 = await acquireIcon(agent, 'icons/repo/acme/web', () => now);
+    expect(url2).toBe('blob:test/2');
+    expect(request).toHaveBeenCalledTimes(2);
+    // Old URL is still held by the first caller so it must not be revoked yet.
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+
+    releaseIcon(agent, 'icons/repo/acme/web', url1!);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test/1');
+    expect(URL.revokeObjectURL).not.toHaveBeenCalledWith('blob:test/2');
+
+    releaseIcon(agent, 'icons/repo/acme/web', url2!);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test/2');
+  });
   it('gives no object URL for a failed icon', async () => {
     request.mockResolvedValue(iconResponse('text/html'));
     expect(await acquireIcon(hoard, 'icons/a.svg')).toBeNull();

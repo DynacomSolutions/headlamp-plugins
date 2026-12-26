@@ -99,7 +99,7 @@ A group shows its icon from the first source that has one:
 1. **Node glyph.** A node group (see above) shows a plain server glyph.
 2. **Icon map.** An optional ConfigMap `uptime-icons` in the namespace
    `headlamp-dashboards`. Each key is a group name and each value is a small
-   `data:image/svg+xml` or `data:image/png` address (at most 192 KiB). A key also
+   `data:image/svg+xml` or `data:image/png` address. A key also
    covers every group whose name starts with it and a `-` or `.`, so the key
    `app` covers `app-preview` and the longest key wins. The map needs no Service
    proxy access. A map that is absent (404) is empty. Any other read failure

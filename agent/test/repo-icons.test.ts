@@ -219,6 +219,32 @@ describe('repo icons: source', () => {
     expect(calls).toBe(3);
   });
 
+  it('retains multiple stale good icons during an upstream 503 burst', async () => {
+    let now = 1_000;
+    let fail = false;
+    const bodyA = Buffer.from([1, 1, 1]);
+    const bodyB = Buffer.from([2, 2, 2]);
+    const src = new RepoIconSource({
+      baseUrl: 'http://project-icons.example.svc',
+      cacheSeconds: DEFAULT_REPO_ICON_CACHE_SECONDS,
+      now: () => now,
+      serviceGetBytes: async url => {
+        if (fail) throw new Error('HTTP 503');
+        if (url.includes('/a/')) return { type: 'image/png', body: bodyA };
+        return { type: 'image/png', body: bodyB };
+      },
+    });
+
+    expect((await src.icon('icons/repo/acme/a'))?.body).toEqual(bodyA);
+    expect((await src.icon('icons/repo/acme/b'))?.body).toEqual(bodyB);
+
+    now += DEFAULT_REPO_ICON_CACHE_SECONDS * 1000;
+    fail = true;
+
+    expect((await src.icon('icons/repo/acme/a'))?.body).toEqual(bodyA);
+    expect((await src.icon('icons/repo/acme/b'))?.body).toEqual(bodyB);
+  });
+
   it('coalesces concurrent requests for the same repo icon', async () => {
     let calls = 0;
     const src = new RepoIconSource({

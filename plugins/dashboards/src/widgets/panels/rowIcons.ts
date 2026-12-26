@@ -39,12 +39,18 @@ interface Loaded {
 }
 
 interface Use {
+  key: string;
+  blob: Blob;
   count: number;
-  url: string;
 }
 
 const loads = new Map<string, Promise<Loaded>>();
-const uses = new Map<string, Use>();
+/** Active object URLs, keyed by the object URL string so old and refreshed URLs count separately. */
+const urlUses = new Map<string, Use>();
+/** Most recently minted active object URL for a cache key. */
+const keyUrls = new Map<string, string>();
+/** Total active uses across all object URLs for a cache key. */
+const keyCounts = new Map<string, number>();
 
 const cacheKey = (source: PanelSource, path: string): string => `${sourceKey(source)} ${path}`;
 
@@ -96,36 +102,56 @@ export async function loadIcon(
  * Takes one use of an icon and gives its object URL, or null when it cannot be shown. Every
  * successful call must be paired with one `releaseIcon`.
  */
-export async function acquireIcon(source: PanelSource, path: string): Promise<string | null> {
-  const blob = await loadIcon(source, path);
+export async function acquireIcon(
+  source: PanelSource,
+  path: string,
+  now: () => number = Date.now
+): Promise<string | null> {
+  const blob = await loadIcon(source, path, now);
   if (blob === null) return null;
   const key = cacheKey(source, path);
-  const use = uses.get(key);
-  if (use) {
-    use.count += 1;
-    return use.url;
+  const existingUrl = keyUrls.get(key);
+  const existingUse = existingUrl ? urlUses.get(existingUrl) : undefined;
+  if (existingUrl && existingUse && existingUse.blob === blob) {
+    existingUse.count += 1;
+    keyCounts.set(key, (keyCounts.get(key) ?? 0) + 1);
+    return existingUrl;
   }
   const url = URL.createObjectURL(blob);
-  uses.set(key, { count: 1, url });
+  urlUses.set(url, { key, blob, count: 1 });
+  keyUrls.set(key, url);
+  keyCounts.set(key, (keyCounts.get(key) ?? 0) + 1);
   return url;
 }
 
-/** Gives one use back. The object URL is revoked with the last use. */
-export function releaseIcon(source: PanelSource, path: string): void {
+/** Gives one use back. The object URL is revoked with the last use of that URL. */
+export function releaseIcon(source: PanelSource, path: string, url?: string): void {
   const key = cacheKey(source, path);
-  const use = uses.get(key);
+  const targetUrl = url ?? keyUrls.get(key);
+  if (!targetUrl) return;
+  const use = urlUses.get(targetUrl);
   if (!use) return;
   use.count -= 1;
   if (use.count <= 0) {
-    URL.revokeObjectURL(use.url);
-    uses.delete(key);
+    URL.revokeObjectURL(targetUrl);
+    urlUses.delete(targetUrl);
+    if (keyUrls.get(key) === targetUrl) keyUrls.delete(key);
+  }
+  const remaining = (keyCounts.get(key) ?? 1) - 1;
+  if (remaining <= 0) {
+    keyCounts.delete(key);
+    keyUrls.delete(key);
     if (isLiveRepoPath(path)) loads.delete(key);
+  } else {
+    keyCounts.set(key, remaining);
   }
 }
 
 /** For tests: forgets every cached icon and revokes every object URL. */
 export function clearIconCache(): void {
-  for (const use of uses.values()) URL.revokeObjectURL(use.url);
-  uses.clear();
+  for (const url of urlUses.keys()) URL.revokeObjectURL(url);
+  urlUses.clear();
+  keyUrls.clear();
+  keyCounts.clear();
   loads.clear();
 }

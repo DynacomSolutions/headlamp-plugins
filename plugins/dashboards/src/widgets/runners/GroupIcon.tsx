@@ -62,16 +62,25 @@ export function RepoGroupIcon(props: {
   fallbackSrc: string | undefined;
   name: string;
   slot: boolean;
-  onLoaded?: () => void;
+  onLiveChange?: (loaded: boolean) => void;
 }): JSX.Element | null {
   const liveSrc = useRepoIconUrl(props.org, props.repo);
   const [failedSrc, setFailedSrc] = React.useState<string | undefined>(undefined);
   const activeLive = liveSrc !== undefined && liveSrc !== failedSrc ? liveSrc : undefined;
   const src = activeLive ?? props.fallbackSrc;
-  const onLoaded = props.onLoaded;
+  const onLiveChangeRef = React.useRef(props.onLiveChange);
+  onLiveChangeRef.current = props.onLiveChange;
+  const hasActiveLive = activeLive !== undefined;
   React.useEffect(() => {
-    if (activeLive !== undefined && onLoaded) onLoaded();
-  }, [activeLive, onLoaded]);
+    if (!hasActiveLive) {
+      onLiveChangeRef.current?.(false);
+      return undefined;
+    }
+    onLiveChangeRef.current?.(true);
+    return () => {
+      onLiveChangeRef.current?.(false);
+    };
+  }, [hasActiveLive]);
   const handleError = React.useCallback(() => {
     if (activeLive !== undefined) setFailedSrc(activeLive);
   }, [activeLive]);
