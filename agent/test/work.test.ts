@@ -143,6 +143,19 @@ describe('work in flight: project, parent and icon', () => {
     expect(await src.icon('icons/work/n1/p.svg')).toBeNull();
     expect(await src.icon('icons/work/n1/html.svg')).toBeNull();
   });
+
+  it('accepts ico and webp project icons', async () => {
+    const ico = Buffer.from([0, 0, 1, 0]);
+    const webp = Buffer.from([82, 73, 70, 70]);
+    const src = new WorkSource({
+      config: { threadsUrls: ['http://t3-n1.example.svc:9479/threads'], cacheSeconds: 300 },
+      serviceGet: async () => projectList('ico-proj', 'webp-proj'),
+      serviceGetBytes: async url =>
+        url.includes('/ico-proj/') ? { type: 'image/x-icon', body: ico } : { type: 'image/webp', body: webp },
+    });
+    expect(await src.icon('icons/work/n1/ico-proj.svg')).toEqual({ type: 'image/x-icon', body: ico });
+    expect(await src.icon('icons/work/n1/webp-proj.svg')).toEqual({ type: 'image/webp', body: webp });
+  });
 });
 
 describe('work in flight: age of the data', () => {
@@ -220,7 +233,10 @@ describe('work in flight: age of the data', () => {
 
 describe('work in flight: icon cache', () => {
   /** A source on a clock that the test sets. It counts the reads of the lists and of the icons. */
-  const setup = (projects: string[], options: { bytes?: number; gateway?: unknown } = {}) => {
+  const setup = (
+    projects: string[],
+    options: { bytes?: number | ((id: string) => number); gateway?: unknown } = {},
+  ) => {
     const state = { now: 0, projects, lists: 0, icons: [] as string[], down: false };
     const source = new WorkSource({
       config: { threadsUrls: ['http://t3-n1.example.svc:9479/threads'], gatewayUrls: options.gateway ? ['http://gw.example.svc/api/processes'] : [], cacheSeconds: 15 },
@@ -235,7 +251,8 @@ describe('work in flight: icon cache', () => {
         const id = url.split('/').at(-2)!;
         state.icons.push(id);
         if (id.startsWith('none')) throw new Error('404');
-        return { type: 'image/svg+xml', body: Buffer.alloc(options.bytes ?? 10, 1) };
+        const size = typeof options.bytes === 'function' ? options.bytes(id) : (options.bytes ?? 10);
+        return { type: 'image/svg+xml', body: Buffer.alloc(size, 1) };
       },
     });
     return { state, source, icon: (id: string) => source.icon(`icons/work/n1/${id}.svg`) };
@@ -298,10 +315,21 @@ describe('work in flight: icon cache', () => {
     expect(state.icons).toEqual(['a', 'b', 'c', 'd', 'b']);
   });
 
-  it('serves an icon that is larger than the limit and does not keep it', async () => {
-    const { source, icon } = setup(['big'], { bytes: ICON_CACHE_BYTES });
+  it('serves an icon that is larger than the limit without evicting existing cached icons', async () => {
+    const { state, source, icon } = setup(['a', 'b', 'big'], {
+      bytes: id => (id === 'big' ? ICON_CACHE_BYTES : 10),
+    });
+    await icon('a');
+    await icon('b');
+    const before = source.iconCacheStats();
+    expect(before.entries).toBe(2);
+
     expect((await icon('big'))!.body).toHaveLength(ICON_CACHE_BYTES);
-    expect(source.iconCacheStats()).toEqual({ entries: 0, bytes: 0 });
+    expect(source.iconCacheStats()).toEqual(before);
+
+    await icon('a');
+    await icon('b');
+    expect(state.icons).toEqual(['a', 'b', 'big']);
   });
 
   it('keeps an empty answer for the cache time, then drops it', async () => {
@@ -361,14 +389,17 @@ describe('work in flight: sources', () => {
     const w = loadConfig({
       WORK_THREADS_URL: 'http://a.example.svc/x, http://b.example.svc/x',
       WORK_GATEWAY_URL: 'http://ais.example.svc:47140/api/widgets/agents',
+      PROJECT_ICONS_URL: 'http://project-icons.example.svc///',
       WORK_CACHE_SECONDS: '10',
     } as NodeJS.ProcessEnv).work;
     expect(w.threadsUrls).toEqual(['http://a.example.svc/x', 'http://b.example.svc/x']);
     expect(w.gatewayUrls).toEqual(['http://ais.example.svc:47140/api/widgets/agents']);
+    expect(w.projectIconsUrl).toBe('http://project-icons.example.svc');
     expect(w.cacheSeconds).toBe(10);
     const defaults = loadConfig({} as NodeJS.ProcessEnv).work;
     expect(defaults.threadsUrls).toEqual([]);
     expect(defaults.gatewayUrls).toEqual([]);
+    expect(defaults.projectIconsUrl).toBe('');
     expect(defaults.cacheSeconds).toBe(15);
     expect(PANELS.find(p => p.id === 'work-in-flight')?.refreshSeconds).toBe(15);
   });

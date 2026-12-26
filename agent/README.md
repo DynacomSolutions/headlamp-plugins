@@ -182,7 +182,7 @@ environment:
   (`meta.projectId`, `meta.projectTitle`), the thread id (`meta.threadId`), the parent thread (`meta.parentId`, only for a
   delegated child) and an `icon` of the form `icons/work/<node>/<projectId>.svg`. The agent serves that path at
   `GET /api/widgets/icons/work/<node>/<projectId>.svg`: it reads `/projects/<projectId>/icon` from the node address (cached for
-  `WORK_CACHE_SECONDS`) and passes SVG or PNG only, else 404. A project that no thread list names gives 404 and no call to the node.
+  `WORK_CACHE_SECONDS`) and passes safe image types only (SVG, PNG, ICO, WebP, JPEG, GIF, AVIF), else 404. A project that no thread list names gives 404 and no call to the node.
   All cached icons share 16 MiB. The icon that nobody asked for the longest goes first, and the next request reads it again.
   The browser never calls a node.
 - `WORK_GATEWAY_URL`: comma separated in-cluster URLs (`*.svc`) of AIS Console endpoints
@@ -192,6 +192,11 @@ environment:
 - `WORK_CACHE_SECONDS`: how long a result is kept (default `15`). After that time the panel shows the older result once
   more while the agent reads a new one. A result older than four cache times never shows: the request waits for the new
   one. `generatedAt` is the time of the read, so a client can show the real age.
+- `PROJECT_ICONS_URL`: optional in-cluster base URL of a project icons service (for example
+  `http://project-icons.example.svc`). When set, `GET /api/widgets/icons/repo/<owner>/<repo>` proxies
+  `/api/projects/<owner>/<repo>/icon`, validates both path segments, accepts safe image MIME types
+  (`svg`, `png`, `ico`, `webp`, `jpeg`, `gif`, `avif`), coalesces concurrent fetches and caches hits and misses
+  for 300 seconds in a 16 MiB LRU cache. When unset, the route returns 404.
 
 Panels never cut their output to a top N. Every panel returns every row, and the
 rings return every segment and child, each at its real size. Rows are sorted

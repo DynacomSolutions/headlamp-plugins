@@ -33,6 +33,7 @@ import { Reconciler, readVmalert } from './reconcile.js';
 import { AutomaticInvestigations } from './settings.js';
 import { ACP_PATH, AcpEndpoint } from './acp-endpoint.js';
 import { checkBearer, SCOPES, tokensFromFile, type AuthResult } from './auth/scopes.js';
+import { RepoIconSource } from './work/repo-icons.js';
 import { WorkSource } from './work/source.js';
 
 const MAX_BODY = 1024 * 1024;
@@ -522,7 +523,7 @@ async function chatBody<T>(req: IncomingMessage, schema: z.ZodType<T>): Promise<
 }
 
 /** `deps.store` replaces the diagnosis store, for tests. The caller then closes it. */
-export async function startServer(config: Config = loadConfig(), version = '0.0.0', deps: { store?: DiagnosisStore; automaticInvestigations?: AutomaticInvestigationsView; watchVolumes?: boolean; storageEnv?: NodeJS.ProcessEnv; pushFetch?: typeof fetch; now?: () => number; signal?: AbortSignal } = {}): Promise<{ close(): Promise<void>; port: number; sessionPort?: number; privateMcpPort?: number }> {
+export async function startServer(config: Config = loadConfig(), version = '0.0.0', deps: { store?: DiagnosisStore; automaticInvestigations?: AutomaticInvestigationsView; watchVolumes?: boolean; storageEnv?: NodeJS.ProcessEnv; pushFetch?: typeof fetch; serviceGetBytes?: typeof serviceGetBytes; now?: () => number; signal?: AbortSignal } = {}): Promise<{ close(): Promise<void>; port: number; sessionPort?: number; privateMcpPort?: number }> {
   const privateHttps = config.mcp.privateHttps;
   const readPrivateTls = privateHttps && (() => ({
     cert: readFileSync(privateHttps.certFile),
@@ -532,7 +533,9 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
   const store = deps.store ?? (await openDiagnosisStore(config.databaseUrl, config.dataDir, (message, extra) => log('info', message, extra)));
   const launchStore = new LaunchStore(config.dataDir, config.maxLaunches);
   const runtime = new Runtime(config, store, launchStore);
-  const work = new WorkSource({ config: config.work, serviceGet, serviceGetBytes });
+  const fetchBytes = deps.serviceGetBytes ?? serviceGetBytes;
+  const work = new WorkSource({ config: config.work, serviceGet, serviceGetBytes: fetchBytes });
+  const repoIcons = new RepoIconSource({ baseUrl: config.work.projectIconsUrl, serviceGetBytes: fetchBytes, now: deps.now });
   const push = new PushService({
     store: store.pushStore(),
     keys: config.push.publicKey && config.push.privateKey ? { publicKey: config.push.publicKey, privateKey: config.push.privateKey, subject: config.push.subject } : undefined,
@@ -803,9 +806,22 @@ export async function startServer(config: Config = loadConfig(), version = '0.0.
         return send(res, 200, { default: def || null, defaultOrder, models: models.map(({ id, route, model, name, provider, identity, contextWindow }) => ({ id, route, model, name, provider, identity, ...(contextWindow ? { contextWindow } : {}) })) });
       }
       if (path === '/api/widgets' && req.method === 'GET') return send(res, 200, listPanels());
-      // The icon of a T3 project of the work-in-flight panel, read from the node that owns it. SVG or PNG only.
+      // The icon of a T3 project of the work-in-flight panel, read from the node that owns it.
       if (path.startsWith('/api/widgets/icons/work/') && req.method === 'GET') {
         const icon = await work.icon(path.slice('/api/widgets/'.length));
+        if (!icon) return send(res, 404, { error: 'no icon' });
+        res.writeHead(200, {
+          'content-type': icon.type,
+          'content-length': icon.body.length,
+          'cache-control': 'private, max-age=300',
+          'x-content-type-options': 'nosniff',
+          'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        });
+        return void res.end(icon.body);
+      }
+      // Live repository favicon from the optional project icons service.
+      if (path.startsWith('/api/widgets/icons/repo/') && req.method === 'GET') {
+        const icon = await repoIcons.icon(path.slice('/api/widgets/'.length));
         if (!icon) return send(res, 404, { error: 'no icon' });
         res.writeHead(200, {
           'content-type': icon.type,

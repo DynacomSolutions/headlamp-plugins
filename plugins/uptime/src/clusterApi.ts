@@ -3,7 +3,7 @@
  *
  *  - The node addresses (`/api/v1/nodes`): a check that probes a node address groups under the node name.
  *  - The optional icon map, a ConfigMap `uptime-icons` in the namespace `headlamp-dashboards`: each key is a
- *    group name (or the first part of it) and each value is a small `data:image/svg+xml` or `data:image/png`
+ *    group name (or the first part of it) and each value is a `data:image/svg+xml` or `data:image/png`
  *    address. The map needs no Service proxy access, so it works for the Headlamp service account as it is.
  *
  * A read that fails (not installed, not allowed) gives an empty result and the widget goes on without it.
@@ -14,8 +14,6 @@ import type { NodeAddresses } from './groups';
 
 export const ICON_MAP_NAMESPACE = 'headlamp-dashboards';
 export const ICON_MAP_NAME = 'uptime-icons';
-/** The largest icon value that is accepted, in characters. */
-export const ICON_MAP_VALUE_MAX = 192 * 1024;
 export const CLUSTER_CACHE_MS = 60_000;
 
 const DATA_IMAGE = /^data:image\/(?:svg\+xml|png)[;,]/i;
@@ -45,7 +43,7 @@ export function iconMapFrom(configMap: unknown): ReadonlyMap<string, string> {
   for (const [key, value] of Object.entries(data as Record<string, unknown>)) {
     if (typeof value !== 'string') continue;
     const v = value.trim();
-    if (v.length > ICON_MAP_VALUE_MAX || !DATA_IMAGE.test(v)) continue;
+    if (!DATA_IMAGE.test(v)) continue;
     out.set(key.trim().toLowerCase(), v);
   }
   return out;

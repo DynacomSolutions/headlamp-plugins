@@ -302,13 +302,13 @@ const ICON_SEGMENT = /^[A-Za-z0-9._~-]+$/;
 /**
  * An icon path is safe when it is relative to the source's `/api/widgets/` base: no scheme, no
  * leading slash, no backslash, no empty, `.` or `..` segment, no query or fragment, only URL-safe
- * characters, a `.svg` or `.png` ending and a limited length. Anything else gives undefined.
+ * characters, a supported image ending and a limited length. Anything else gives undefined.
  */
 export function safeIconPath(v: unknown): string | undefined {
   if (typeof v !== 'string') return undefined;
   const path = v.trim();
   if (path === '' || path.length > ICON_PATH_MAX) return undefined;
-  if (!/\.(svg|png)$/i.test(path)) return undefined;
+  if (!/\.(svg|png|ico|webp|jpe?g|gif|avif)$/i.test(path)) return undefined;
   const segments = path.split('/');
   const ok = segments.every(seg => seg !== '.' && seg !== '..' && ICON_SEGMENT.test(seg));
   return ok ? path : undefined;

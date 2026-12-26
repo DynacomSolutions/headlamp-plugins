@@ -5,11 +5,16 @@
 import Box from '@mui/material/Box';
 import React from 'react';
 import { useTokens } from '../panels/tokens';
+import { useRepoIconUrl } from './icons';
 
 export const GROUP_ICON_TILE = 22;
 export const GROUP_ICON_SIZE = 16;
 
-export function GroupIcon(props: { src: string | undefined; name: string }): JSX.Element {
+export function GroupIcon(props: {
+  src: string | undefined;
+  name: string;
+  onError?: () => void;
+}): JSX.Element {
   const tk = useTokens();
   return (
     <Box
@@ -33,6 +38,7 @@ export function GroupIcon(props: { src: string | undefined; name: string }): JSX
           src={props.src}
           alt=""
           title={props.name}
+          onError={props.onError}
           sx={{
             width: GROUP_ICON_SIZE,
             height: GROUP_ICON_SIZE,
@@ -43,5 +49,38 @@ export function GroupIcon(props: { src: string | undefined; name: string }): JSX
         />
       )}
     </Box>
+  );
+}
+
+/**
+ * Like `GroupIcon`, but prefers the live repository favicon from `headlamp-agent`
+ * and falls back to `fallbackSrc` while loading, when unavailable, or if decoding fails.
+ */
+export function RepoGroupIcon(props: {
+  org: string;
+  repo: string;
+  fallbackSrc: string | undefined;
+  name: string;
+  slot: boolean;
+  onLoaded?: () => void;
+}): JSX.Element | null {
+  const liveSrc = useRepoIconUrl(props.org, props.repo);
+  const [failedSrc, setFailedSrc] = React.useState<string | undefined>(undefined);
+  const activeLive = liveSrc !== undefined && liveSrc !== failedSrc ? liveSrc : undefined;
+  const src = activeLive ?? props.fallbackSrc;
+  const onLoaded = props.onLoaded;
+  React.useEffect(() => {
+    if (activeLive !== undefined && onLoaded) onLoaded();
+  }, [activeLive, onLoaded]);
+  const handleError = React.useCallback(() => {
+    if (activeLive !== undefined) setFailedSrc(activeLive);
+  }, [activeLive]);
+  if (!props.slot && src === undefined) return null;
+  return (
+    <GroupIcon
+      src={src}
+      name={props.name}
+      onError={activeLive !== undefined ? handleError : undefined}
+    />
   );
 }

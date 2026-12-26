@@ -14,7 +14,7 @@ import {
   acquireIcon,
   clearIconCache,
   FAILURE_RETRY_MS,
-  ICON_MAX_BYTES,
+  LIVE_ICON_TTL_MS,
   loadIcon,
   mediaType,
   releaseIcon,
@@ -52,7 +52,18 @@ const iconResponse = (
 };
 
 describe('safeIconPath', () => {
-  it.each(['icons/postgresql.svg', 'icons/a-b_c.v2.png', 'x.SVG', 'a/b/c.svg'])('accepts %s', p => {
+  it.each([
+    'icons/postgresql.svg',
+    'icons/a-b_c.v2.png',
+    'icons/favicon.ico',
+    'icons/logo.webp',
+    'icons/avatar.jpg',
+    'icons/avatar.jpeg',
+    'icons/anim.gif',
+    'icons/modern.avif',
+    'x.SVG',
+    'a/b/c.svg',
+  ])('accepts %s', p => {
     expect(safeIconPath(p)).toBe(p);
   });
   it.each([
@@ -195,15 +206,25 @@ describe('icon fetch', () => {
     const blob = await loadIcon(hoard, 'icons/a.svg');
     expect(blob?.type).toBe('image/svg+xml');
   });
-  it('gives null for a body that is too large, by header or by size', async () => {
-    request.mockResolvedValueOnce(
-      iconResponse('image/svg+xml', 10, { 'content-length': String(ICON_MAX_BYTES + 1) })
-    );
-    request.mockResolvedValueOnce(iconResponse('image/svg+xml', ICON_MAX_BYTES + 1));
-    request.mockResolvedValueOnce(iconResponse('image/svg+xml', ICON_MAX_BYTES));
-    expect(await loadIcon(hoard, 'icons/a.svg')).toBeNull();
-    expect(await loadIcon(hoard, 'icons/b.svg')).toBeNull();
-    expect((await loadIcon(hoard, 'icons/c.svg'))?.size).toBe(ICON_MAX_BYTES);
+  it.each([
+    ['image/x-icon', 'icons/a.ico'],
+    ['image/vnd.microsoft.icon', 'icons/b.ico'],
+    ['image/jpeg', 'icons/c.jpg'],
+    ['image/webp', 'icons/d.webp'],
+    ['image/gif', 'icons/e.gif'],
+    ['image/avif', 'icons/f.avif'],
+  ])('accepts %s for %s', async (mime, path) => {
+    request.mockResolvedValueOnce(iconResponse(mime, 128 * 1024));
+    const blob = await loadIcon(hoard, path);
+    expect(blob?.type).toBe(mime);
+    expect(blob?.size).toBe(128 * 1024);
+  });
+  it('accepts large project PNG favicons without an arbitrary byte-size cap', async () => {
+    const size = 5 * 1024 * 1024;
+    request.mockResolvedValueOnce(iconResponse('image/png', size));
+    const blob = await loadIcon(hoard, 'icons/large.png');
+    expect(blob?.type).toBe('image/png');
+    expect(blob?.size).toBe(size);
   });
   it('gives null for a failed request, quietly', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -241,6 +262,29 @@ describe('icon fetch', () => {
     const c = await acquireIcon(hoard, 'icons/a.svg');
     expect(c).toBe('blob:test/2');
     expect(request).toHaveBeenCalledTimes(1);
+  });
+  it('refreshes live repo icons after LIVE_ICON_TTL_MS and drops their cached blob on final release', async () => {
+    let now = 1000;
+    request.mockResolvedValue(iconResponse('image/png', 16));
+    expect(await loadIcon(agent, 'icons/repo/acme/web', () => now)).not.toBeNull();
+    expect(await loadIcon(agent, 'icons/repo/acme/web', () => now)).not.toBeNull();
+    expect(request).toHaveBeenCalledTimes(1);
+
+    now += LIVE_ICON_TTL_MS + 1;
+    expect(await loadIcon(agent, 'icons/repo/acme/web', () => now)).not.toBeNull();
+    expect(request).toHaveBeenCalledTimes(2);
+
+    clearIconCache();
+    request.mockClear();
+    const url = await acquireIcon(agent, 'icons/repo/acme/web');
+    expect(url).toBe('blob:test/1');
+    expect(request).toHaveBeenCalledTimes(1);
+    releaseIcon(agent, 'icons/repo/acme/web');
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test/1');
+    // Releasing the last use drops the live repo blob so a later acquire fetches fresh bytes.
+    await acquireIcon(agent, 'icons/repo/acme/web');
+    expect(request).toHaveBeenCalledTimes(2);
+    releaseIcon(agent, 'icons/repo/acme/web');
   });
   it('gives no object URL for a failed icon', async () => {
     request.mockResolvedValue(iconResponse('text/html'));

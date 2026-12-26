@@ -487,18 +487,19 @@ Shows one panel of a source. The widget settings pick a **source**, then a **pan
   base, for example `icons/postgresql.svg` (for a service source that is the service proxy path, for a URL source
   it is relative to the base URL). `alt` is the kind, for example `PostgreSQL`, and defaults to the row label. A
   safe `src` has no scheme, no leading `/`, no `\`, no `.` or `..` segment, no query or fragment, only letters,
-  digits and `. _ ~ -`, a `.svg` or `.png` ending and at most 200 characters. A bad value drops the icon and keeps
-  the row. The plugin fetches the icon through the same request path as the panel (so the Headlamp login applies),
-  accepts only `image/svg+xml` or `image/png` of at most 64 KiB, and shows it as a 20 px `<img>` from an object
-  URL before the row label, in the list and in grouped bars. It fetches each icon once per page session. When
-  some rows have icons, every row keeps an empty slot of the same size so the labels line up. A failed fetch
-  shows nothing.
+  digits and `. _ ~ -`, a `.svg`, `.png`, `.ico`, `.webp`, `.jpg`, `.jpeg`, `.gif` or `.avif` ending and at most
+  200 characters. A bad value drops the icon and keeps the row. The plugin fetches the icon through the same
+  request path as the panel (so the Headlamp login applies), accepts only safe image MIME types (`image/svg+xml`,
+  `image/png`, `image/x-icon`, `image/vnd.microsoft.icon`, `image/webp`, `image/jpeg`, `image/gif`, `image/avif`)
+  with no arbitrary byte-size cap, and shows it as a 20 px `<img>` from an object URL before the row label, in the
+  list and in grouped bars. It fetches each icon once per page session. When some rows have icons, every row keeps
+  an empty slot of the same size so the labels line up. A failed fetch shows nothing.
 - **Display options**: `showSummary` (default true) shows the status and summary line, `showStats` (default
   true) shows the stat tiles, and `rowLayout` is `list` (default, the table above) or `grouped-bars`. A saved
   widget without these keys uses the defaults. `showRows` (default true) off leaves only the stat tiles, the plot and the
   summary line, as a compact strip of the numbers of a panel. `compact` (default false) draws one line for each
   row, with the detail after the label, and smaller tile numerals. A compact tile row in a widget under 330 px
-  wide draws its tiles in two columns, so no label is cut. The panel widgets of the runner pool tab use both. `orgIcons` (default false) puts an icon before each row whose label is `org/repo`: the repo icon, else the org avatar, from the icon map described under the runner widget. A row with another label has an empty slot.
+  wide draws its tiles in two columns, so no label is cut. The panel widgets of the runner pool tab use both. `orgIcons` (default false) puts an icon before each row whose label is `org/repo`: first the live repository icon from `headlamp-agent` (`icons/repo/<org>/<repo>`), else the repo icon or org avatar from the icon map described under the runner widget. A row with another label has an empty slot.
 - **Grouped bars**: rows are grouped by `label` (for example the account or identity), in order of first sight.
   A group is exactly one horizontal track from 0 to 100 %. Every row of the group is drawn on that same track, in
   the colour of its limit name (the row `detail`), at the `fraction` of the row. The fills overlap: the largest
@@ -684,15 +685,17 @@ and `queue` panels of the source. It fetches the optional `runs` panel only when
   and only the "jobs not listed" note stays). `expand: "all"` opens every org, repo, ref, workflow and job at
   first, so a tab can show the whole queue. A click still folds any row. Without `expand` the defaults above
   apply. In the settings, "Open at first" has the values "Orgs and repos" and "Everything".
-- **Org and repo icons**. An org or repo row shows a small icon when the icon map has one. The map is the two
-  ConfigMaps `runner-icons` (the `gh.` keys) and `uptime-icons` (the app icons of the Uptime widget), merged, in
-  the namespace `headlamp-dashboards`: a value is a small `data:image/svg+xml` or `data:image/png` address, and a
-  key is lower case. A ConfigMap key cannot hold a slash, so the avatar of an org is the key `gh.<org>` and the
-  own icon of a repo is `gh.<org>.<repo>`. An org row takes the avatar of its org. A repo row takes its own key,
-  then a key with the repo name (the app icons of the Uptime widget, with the same suffix match), then the avatar
-  of its org. A repo that the source does not know has the avatar of its org. With no key there is no icon: the
-  widget never draws a made-up logo and never loads an icon from an external host. When one org or repo row has an
-  icon, every row at that level keeps an empty slot of the same size, so the names line up.
+- **Org and repo icons**. A repo row first asks the built-in `headlamp-agent` source for its live repository
+  icon (`icons/repo/<org>/<repo>`). When unavailable or still loading, it falls back to the static icon map. The
+  map is the two ConfigMaps `runner-icons` (the `gh.` keys) and `uptime-icons` (the app icons of the Uptime
+  widget), merged, in the namespace `headlamp-dashboards`: a value is a `data:image/svg+xml` or `data:image/png`
+  address, and a key is lower case. A ConfigMap key cannot hold a slash, so the avatar of an org is the key
+  `gh.<org>` and the own icon of a repo is `gh.<org>.<repo>`. An org row takes the avatar of its org. A repo row
+  takes its live agent icon, then its own key, then a key with the repo name (the app icons of the Uptime widget,
+  with the same suffix match), then the avatar of its org. A repo that the source does not know has the avatar of
+  its org. With nothing available there is no icon: the widget never draws a made-up logo and never loads an icon
+  from an external host. When one org or repo row has an icon, every row at that level keeps an empty slot of the
+  same size, so the names line up.
 
 #### Optional `runs` panel (v1 extension)
 

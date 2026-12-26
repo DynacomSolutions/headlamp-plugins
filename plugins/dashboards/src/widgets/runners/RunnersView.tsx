@@ -30,7 +30,7 @@ import type { JobPhase, PanelStatus, PanelStep, Stat, StepState } from '../panel
 import { StatusMark } from '../panels/StatusMark';
 import { useTokens } from '../panels/tokens';
 import { useElementSize } from '../promql/useElementSize';
-import { GroupIcon } from './GroupIcon';
+import { GroupIcon, RepoGroupIcon } from './GroupIcon';
 import { type IconMap, orgIconFor, repoIconFor, useIconMap } from './icons';
 import {
   type Counted,
@@ -42,6 +42,7 @@ import {
   jobRunSecondsOf,
   jobWaitSecondsOf,
   NO_BRANCH,
+  NO_ORG,
   type OrgNode,
   parseNodeKeys,
   progressOf,
@@ -55,6 +56,7 @@ import {
   stepBarLayout,
   treeKeys,
   type TreeOptions,
+  UNKNOWN_REPO,
 } from './join';
 
 /** What the widget draws: the tiles, the rings and the list, or only one part. */
@@ -602,10 +604,12 @@ function GroupRow(props: {
   toggle: () => void;
   /** The icon address, or undefined. Used only when `slot` is true. */
   icon?: string;
+  /** Custom icon element, replacing the default `GroupIcon` when set. */
+  iconNode?: React.ReactNode;
   /** Draw the icon slot, even when this row has no icon. */
   slot?: boolean;
 }): JSX.Element {
-  const { kind, group, depth, open, expandable, toggle, icon, slot = false } = props;
+  const { kind, group, depth, open, expandable, toggle, icon, iconNode, slot = false } = props;
   const tk = useTokens();
   return (
     <Box
@@ -622,7 +626,7 @@ function GroupRow(props: {
       }}
     >
       <Chevron open={open} show={expandable} />
-      {slot && <GroupIcon src={icon} name={props.name} />}
+      {iconNode ?? (slot && <GroupIcon src={icon} name={props.name} />)}
       <Box
         data-group-name
         sx={{
@@ -799,13 +803,17 @@ function RunTree(props: {
 }): JSX.Element {
   const { tree, toggled, expandAll, toggle, icons } = props;
   // One slot for every org or repo row as soon as one has an icon, so the names stay aligned.
+  const [hasLiveRepoIcon, setHasLiveRepoIcon] = React.useState(false);
+  const markLiveRepoIcon = React.useCallback(() => setHasLiveRepoIcon(true), []);
   const orgSlot = React.useMemo(
     () => tree.some(o => orgIconFor(o.name, icons) !== undefined),
     [tree, icons]
   );
   const repoSlot = React.useMemo(
-    () => tree.some(o => o.repos.some(r => repoIconFor(r.org, r.short, icons) !== undefined)),
-    [tree, icons]
+    () =>
+      hasLiveRepoIcon ||
+      tree.some(o => o.repos.some(r => repoIconFor(r.org, r.short, icons) !== undefined)),
+    [tree, icons, hasLiveRepoIcon]
   );
   const isOrgOpen = (key: string): boolean => !toggled.has(key);
   const isOpen = (key: string): boolean => (expandAll ? !toggled.has(key) : toggled.has(key));
@@ -847,6 +855,18 @@ function RunTree(props: {
                       expandable={expandable}
                       toggle={() => toggle(repo.key)}
                       icon={repoIconFor(repo.org, repo.short, icons)}
+                      iconNode={
+                        repo.org !== NO_ORG && repo.short !== UNKNOWN_REPO ? (
+                          <RepoGroupIcon
+                            org={repo.org}
+                            repo={repo.short}
+                            fallbackSrc={repoIconFor(repo.org, repo.short, icons)}
+                            name={repo.name}
+                            slot={repoSlot}
+                            onLoaded={markLiveRepoIcon}
+                          />
+                        ) : undefined
+                      }
                       slot={repoSlot}
                     />
                     {repoOpen &&
