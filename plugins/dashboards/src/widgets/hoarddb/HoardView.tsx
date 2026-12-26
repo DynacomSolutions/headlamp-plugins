@@ -109,6 +109,20 @@ export const VERTICAL = {
 } as const;
 
 /**
+ * The minimum height needed to show `count` vertical tiles at `VERTICAL.minRing` without clipping
+ * their labels. When the measured box is shorter, the grid scrolls inside `ScrollArea`.
+ */
+export function verticalMinHeight(count: number): number {
+  if (count <= 0) return 0;
+  const tile =
+    VERTICAL.minRing +
+    2 * VERTICAL.padY +
+    2 * VERTICAL.inner +
+    Math.ceil(2 * VERTICAL.fontSize * VERTICAL.lineHeight);
+  return count * tile + VERTICAL.gap * Math.max(0, count - 1);
+}
+
+/**
  * The side of one square ring in the vertical layout. The ring fills the tile: it is the smaller of
  * the free width and the free height of one tile, after the padding, the gaps and the two label
  * lines (name and count). A taller or wider box gives a bigger ring. Width and height are equal.
@@ -230,10 +244,12 @@ function EngineTile(props: {
   link?: string;
   editing: boolean;
   vertical?: boolean;
+  /** True when the vertical box is too short for all tiles at minRing, so rows scroll naturally. */
+  verticalOverflow?: boolean;
   /** The measured side of the ring in the vertical layout. */
   ringSize?: number;
 }): JSX.Element {
-  const { engine, source, link, editing, vertical, ringSize } = props;
+  const { engine, source, link, editing, vertical, verticalOverflow, ringSize } = props;
   const tk = useTokens();
   const count = engine.countText;
   const body = (
@@ -249,13 +265,19 @@ function EngineTile(props: {
         alignItems: 'center',
         gap: vertical ? '2px' : '3px',
         ...(vertical
-          ? {
-              justifyContent: 'center',
-              height: '100%',
-              boxSizing: 'border-box',
-              minHeight: 0,
-              overflow: 'hidden',
-            }
+          ? verticalOverflow
+            ? {
+                justifyContent: 'center',
+                boxSizing: 'border-box',
+                minHeight: 0,
+              }
+            : {
+                justifyContent: 'center',
+                height: '100%',
+                boxSizing: 'border-box',
+                minHeight: 0,
+                overflow: 'hidden',
+              }
           : {}),
         minWidth: 0,
         p: vertical ? '3px 2px' : '6px 2px',
@@ -367,6 +389,9 @@ export function HoardView(props: {
   // The vertical grid fills the free height, so its measured box sizes the rings.
   const { ref: gridRef, size: box } = useElementSize<HTMLDivElement>();
   const ringSize = vertical ? verticalRingSize(box, model.engines.length) : 0;
+  const verticalOverflow = Boolean(
+    vertical && box.height > 0 && box.height < verticalMinHeight(model.engines.length)
+  );
   return (
     <Box
       data-hoard
@@ -384,15 +409,21 @@ export function HoardView(props: {
         <Box
           ref={gridRef}
           data-hoard-grid
+          data-hoard-overflow={verticalOverflow ? 'true' : undefined}
           sx={{
             display: 'grid',
             gridTemplateColumns: vertical ? '1fr' : 'repeat(auto-fill, minmax(68px, 1fr))',
             gap: '4px',
             // A vertical box spreads its tiles over the whole height, in rows of equal height.
             // `minmax(0, 1fr)` lets a row go below the tile's content height, so six engines
-            // fit a 1 x 15 kiosk box without a scrollbar.
-            alignContent: vertical ? 'stretch' : 'start',
-            ...(vertical ? { gridAutoRows: 'minmax(0, 1fr)', height: '100%' } : {}),
+            // fit a 1 x 15 kiosk box without a scrollbar. When shorter than verticalMinHeight,
+            // fall back to natural row heights so ScrollArea scrolls without clipping labels.
+            alignContent: vertical && !verticalOverflow ? 'stretch' : 'start',
+            ...(vertical
+              ? verticalOverflow
+                ? { gridAutoRows: 'auto' }
+                : { gridAutoRows: 'minmax(0, 1fr)', height: '100%' }
+              : {}),
             minWidth: 0,
           }}
         >
@@ -404,6 +435,7 @@ export function HoardView(props: {
               link={resolveLink(engine.link, { panelId: 'hoarddb', sourceId })}
               editing={editing}
               vertical={vertical}
+              verticalOverflow={verticalOverflow}
               ringSize={ringSize}
             />
           ))}

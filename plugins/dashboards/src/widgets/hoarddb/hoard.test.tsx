@@ -15,7 +15,14 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
 
 import { LinkContext } from '../../links';
 import { parsePanel } from '../panels/model';
-import { engineTitle, HoardView, sectionsOf, VERTICAL, verticalRingSize } from './HoardView';
+import {
+  engineTitle,
+  HoardView,
+  sectionsOf,
+  VERTICAL,
+  verticalMinHeight,
+  verticalRingSize,
+} from './HoardView';
 import { countText, engineStatusWord, joinHoard, nodeStatusWord } from './join';
 
 afterEach(cleanup);
@@ -248,6 +255,57 @@ describe('vertical ring size', () => {
         expect(r.style.width || getComputedStyle(r).width).toBe(`${expected}px`);
         expect(getComputedStyle(r).height).toBe(getComputedStyle(r).width);
       }
+    } finally {
+      if (w) Object.defineProperty(HTMLElement.prototype, 'clientWidth', w);
+      if (h) Object.defineProperty(HTMLElement.prototype, 'clientHeight', h);
+    }
+  });
+  it('computes verticalMinHeight and scrolls naturally when the vertical box is too short', () => {
+    expect(verticalMinHeight(0)).toBe(0);
+    const tileMin =
+      VERTICAL.minRing +
+      2 * VERTICAL.padY +
+      2 * VERTICAL.inner +
+      Math.ceil(2 * VERTICAL.fontSize * VERTICAL.lineHeight);
+    expect(verticalMinHeight(6)).toBe(6 * tileMin + 5 * VERTICAL.gap);
+
+    const sixEngines = panel('engines', [
+      { label: 'postgres', detail: 'cnpg, 1 instances', value: '1 db' },
+      { label: 'kv', detail: 'kv, 1 instances', value: '-' },
+      { label: 'queue', detail: 'queue, 1 instances', value: '-' },
+      { label: 'search', detail: 'search, 1 instances', value: '-' },
+      { label: 'vector', detail: 'vector, 1 instances', value: '-' },
+      { label: 'cache', detail: 'cache, 1 instances', value: '-' },
+    ]);
+    const sixModel = joinHoard({ engines: sixEngines });
+    const w = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    const h = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+    try {
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+        configurable: true,
+        value: 145,
+      });
+      Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+        configurable: true,
+        value: 300,
+      });
+      const short = view(sixModel, undefined, true);
+      const shortGrid = short.container.querySelector('[data-hoard-grid]') as HTMLElement;
+      expect(shortGrid.getAttribute('data-hoard-overflow')).toBe('true');
+      expect(getComputedStyle(shortGrid).gridAutoRows).toBe('auto');
+      const shortTile = short.container.querySelector('[data-engine="postgres"]') as HTMLElement;
+      expect(getComputedStyle(shortTile).height).not.toBe('100%');
+      expect(getComputedStyle(shortTile).overflow).not.toBe('hidden');
+      cleanup();
+
+      Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+        configurable: true,
+        value: 560,
+      });
+      const tall = view(sixModel, undefined, true);
+      const tallGrid = tall.container.querySelector('[data-hoard-grid]') as HTMLElement;
+      expect(tallGrid.getAttribute('data-hoard-overflow')).toBeNull();
+      expect(getComputedStyle(tallGrid).gridAutoRows).toBe('minmax(0, 1fr)');
     } finally {
       if (w) Object.defineProperty(HTMLElement.prototype, 'clientWidth', w);
       if (h) Object.defineProperty(HTMLElement.prototype, 'clientHeight', h);
