@@ -58,15 +58,60 @@ export interface PodsModel {
   unassignedPending: number;
 }
 
+const DECIMAL_EXPONENTS: Record<string, number> = {
+  k: 3,
+  M: 6,
+  G: 9,
+  T: 12,
+  P: 15,
+  E: 18,
+};
+
+const BINARY_MULTIPLIERS: Record<string, number> = {
+  Ki: 1024,
+  Mi: 1024 ** 2,
+  Gi: 1024 ** 3,
+  Ti: 1024 ** 4,
+  Pi: 1024 ** 5,
+  Ei: 1024 ** 6,
+};
+
+/**
+ * Parse a Kubernetes resource Quantity string for whole pod counts.
+ * Supports plain non-negative integers, decimals (including `.5k` and `2.k`),
+ * optional leading `+`, scientific notation, decimal SI suffixes (k..E),
+ * and binary suffixes (Ki..Ei). Rejects combined exponent + suffix forms,
+ * negative, non-finite, unknown-suffix, or non-string values.
+ */
+export function podQuantity(raw: unknown): number | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  const m = /^\+?(\d+(?:\.\d*)?|\.\d+)(?:([eE][+-]?\d+)|(Ki|Mi|Gi|Ti|Pi|Ei)|([kMGTPE]))?$/.exec(
+    trimmed
+  );
+  if (!m) return undefined;
+  let value: number;
+  if (m[2]) {
+    value = Number(`${m[1]}${m[2]}`);
+  } else if (m[3]) {
+    value = Number(m[1]) * BINARY_MULTIPLIERS[m[3]];
+  } else if (m[4]) {
+    value = Number(`${m[1]}e${DECIMAL_EXPONENTS[m[4]]}`);
+  } else {
+    value = Number(m[1]);
+  }
+  if (!Number.isFinite(value) || value < 0) return undefined;
+  return Math.floor(value);
+}
+
 export function podsModel(nodes: RawNode[], pods: RawPod[]): PodsModel {
   const rows = new Map<string, NodePods>();
   for (const n of nodes) {
     const node = n.metadata?.name;
     if (!node) continue;
-    const raw = n.status?.allocatable?.pods;
     rows.set(node, {
       node,
-      allocatable: raw && /^\d+$/.test(raw) ? Number(raw) : undefined,
+      allocatable: podQuantity(n.status?.allocatable?.pods),
       running: 0,
       pending: 0,
       other: 0,

@@ -4,6 +4,7 @@
  * requests and limits, init containers count by their largest). Pure functions, no React.
  */
 import type { SunburstData, SunburstNode } from '../sunburst/geometry';
+import { podQuantity } from './pods';
 
 export const GPU_RESOURCES = ['nvidia.com/gpu', 'amd.com/gpu'] as const;
 
@@ -22,8 +23,8 @@ export interface GpuNode {
 
 /** A whole, non-negative GPU quantity. Anything else is 0. */
 export function gpuQuantity(value: unknown): number {
-  const n = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN;
-  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+  const n = typeof value === 'number' ? value : podQuantity(value);
+  return n !== undefined && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 }
 
 /** The GPUs that a pod asks for: its containers together, or its largest init container. */
