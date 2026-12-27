@@ -185,8 +185,15 @@ describe('pods', () => {
   });
   it('parses Kubernetes quantity strings for allocatable pods', () => {
     expect(podQuantity('110')).toBe(110);
+    expect(podQuantity('+110')).toBe(110);
     expect(podQuantity('2k')).toBe(2000);
+    expect(podQuantity('+2k')).toBe(2000);
     expect(podQuantity('1.5k')).toBe(1500);
+    expect(podQuantity('2.01k')).toBe(2010);
+    expect(podQuantity('2.03k')).toBe(2030);
+    expect(podQuantity('1.005k')).toBe(1005);
+    expect(podQuantity('.5k')).toBe(500);
+    expect(podQuantity('2.k')).toBe(2000);
     expect(podQuantity('1Ki')).toBe(1024);
     expect(podQuantity('2e3')).toBe(2000);
     expect(podQuantity('2E3')).toBe(2000);
@@ -194,6 +201,9 @@ describe('pods', () => {
     expect(podQuantity('  110  ')).toBe(110);
     expect(podQuantity('')).toBeUndefined();
     expect(podQuantity('-5')).toBeUndefined();
+    expect(podQuantity('2e3k')).toBeUndefined();
+    expect(podQuantity('1e3Ki')).toBeUndefined();
+    expect(podQuantity('1e400')).toBeUndefined();
     expect(podQuantity('abc')).toBeUndefined();
     expect(podQuantity('2m')).toBeUndefined();
     expect(podQuantity(undefined)).toBeUndefined();
@@ -234,6 +244,11 @@ describe('gpu', () => {
   });
   it('counts held GPUs, holders and the queue', () => {
     expect(gpuQuantity('1')).toBe(1);
+    expect(gpuQuantity('+2')).toBe(2);
+    expect(gpuQuantity('1k')).toBe(1000);
+    expect(gpuQuantity(-1)).toBe(0);
+    expect(gpuQuantity(Number.NaN)).toBe(0);
+    expect(gpuQuantity(Number.POSITIVE_INFINITY)).toBe(0);
     expect(gpuQuantity('abc')).toBe(0);
     expect(podGpus(pod('a', 'gpu-1', '2'))).toBe(2);
     const m = gpuModel(

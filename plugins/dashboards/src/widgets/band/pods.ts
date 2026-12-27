@@ -58,13 +58,16 @@ export interface PodsModel {
   unassignedPending: number;
 }
 
-const QUANTITY_MULTIPLIERS: Record<string, number> = {
-  k: 1e3,
-  M: 1e6,
-  G: 1e9,
-  T: 1e12,
-  P: 1e15,
-  E: 1e18,
+const DECIMAL_EXPONENTS: Record<string, number> = {
+  k: 3,
+  M: 6,
+  G: 9,
+  T: 12,
+  P: 15,
+  E: 18,
+};
+
+const BINARY_MULTIPLIERS: Record<string, number> = {
   Ki: 1024,
   Mi: 1024 ** 2,
   Gi: 1024 ** 3,
@@ -75,18 +78,28 @@ const QUANTITY_MULTIPLIERS: Record<string, number> = {
 
 /**
  * Parse a Kubernetes resource Quantity string for whole pod counts.
- * Supports plain non-negative integers, decimals, scientific notation,
- * decimal SI suffixes (k..E), and binary suffixes (Ki..Ei).
- * Returns undefined for negative, non-finite, unknown-suffix, or non-string values.
+ * Supports plain non-negative integers, decimals (including `.5k` and `2.k`),
+ * optional leading `+`, scientific notation, decimal SI suffixes (k..E),
+ * and binary suffixes (Ki..Ei). Rejects combined exponent + suffix forms,
+ * negative, non-finite, unknown-suffix, or non-string values.
  */
 export function podQuantity(raw: unknown): number | undefined {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
-  const m = /^(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(Ki|Mi|Gi|Ti|Pi|Ei|[kMGTPE])?$/.exec(trimmed);
+  const m = /^\+?(\d+(?:\.\d*)?|\.\d+)(?:([eE][+-]?\d+)|(Ki|Mi|Gi|Ti|Pi|Ei)|([kMGTPE]))?$/.exec(
+    trimmed
+  );
   if (!m) return undefined;
-  const base = Number(m[1]);
-  const mult = m[2] ? QUANTITY_MULTIPLIERS[m[2]] : 1;
-  const value = base * mult;
+  let value: number;
+  if (m[2]) {
+    value = Number(`${m[1]}${m[2]}`);
+  } else if (m[3]) {
+    value = Number(m[1]) * BINARY_MULTIPLIERS[m[3]];
+  } else if (m[4]) {
+    value = Number(`${m[1]}e${DECIMAL_EXPONENTS[m[4]]}`);
+  } else {
+    value = Number(m[1]);
+  }
   if (!Number.isFinite(value) || value < 0) return undefined;
   return Math.floor(value);
 }
