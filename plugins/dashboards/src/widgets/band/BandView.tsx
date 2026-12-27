@@ -301,6 +301,7 @@ export interface BandViewProps {
 }
 
 const GAP = 6;
+const STACKED_RING_GAP = 8;
 export const BAND_STACK_WIDTH = 680;
 
 /** The side of one ring when `count` rings share the box, on one row or in a grid. */
@@ -535,7 +536,7 @@ export function BandView({
         110,
         Math.min(
           180,
-          Math.floor((box.size.width - GAP) / (visible.length === 1 ? 1 : 2))
+          Math.floor((box.size.width - STACKED_RING_GAP) / (visible.length === 1 ? 1 : 2))
         )
       )
     : Math.max(
@@ -604,6 +605,9 @@ export function BandView({
       data-usage-pair
       data-layout="band"
       data-band-stacked={stacked ? 'true' : undefined}
+      tabIndex={stacked ? 0 : undefined}
+      role={stacked ? 'region' : undefined}
+      aria-label={stacked ? 'Resources summary' : undefined}
       sx={{
         display: 'flex',
         flexDirection: stacked ? 'column' : 'row',
@@ -611,7 +615,14 @@ export function BandView({
         gap: stacked ? '12px' : `${GAP}px`,
         height: '100%',
         width: '100%',
-        ...(stacked ? { overflowY: 'auto', overflowX: 'hidden', minHeight: 0 } : {}),
+        ...(stacked
+          ? {
+              overflowY: 'auto',
+              overflowX: 'hidden',
+              overscrollBehavior: 'contain',
+              minHeight: 0,
+            }
+          : {}),
       }}
     >
       <Box
@@ -650,13 +661,17 @@ export function BandView({
         {stacked ? (
           <Box
             data-band-scroll
+            tabIndex={0}
+            role="region"
+            aria-label="Nodes table"
             sx={{
               overflowX: 'auto',
+              overscrollBehavior: 'contain',
               minWidth: 0,
               touchAction: 'pan-x pan-y',
             }}
           >
-            <Box sx={{ minWidth: 380, display: 'flex', flexDirection: 'column' }}>
+            <Box sx={{ minWidth: 440, display: 'flex', flexDirection: 'column' }}>
               {nodeTable}
             </Box>
           </Box>
@@ -691,7 +706,7 @@ export function BandView({
                 gridTemplateColumns:
                   visible.length === 1 ? '1fr' : 'repeat(2, minmax(0, 1fr))',
                 justifyItems: 'center',
-                gap: '8px',
+                gap: `${STACKED_RING_GAP}px`,
               }
             : {
                 flex: '1 1 0',

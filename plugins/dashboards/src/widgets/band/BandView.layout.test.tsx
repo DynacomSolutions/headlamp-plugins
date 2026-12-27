@@ -60,10 +60,15 @@ describe('BandView narrow viewport stacking', () => {
       const { container } = renderBand(false);
       const root = container.querySelector('[data-usage-pair]') as HTMLElement;
       expect(root.getAttribute('data-band-stacked')).toBe('true');
-      expect(container.querySelector('[data-band-scroll]')).not.toBeNull();
+      expect(root.getAttribute('role')).toBe('region');
+      expect(root.getAttribute('tabindex')).toBe('0');
+      const scroll = container.querySelector('[data-band-scroll]') as HTMLElement;
+      expect(scroll).not.toBeNull();
+      expect(scroll.getAttribute('role')).toBe('region');
+      expect(scroll.getAttribute('tabindex')).toBe('0');
       const rings = container.querySelector('[data-band-rings]') as HTMLElement;
       expect(getComputedStyle(rings).display).toBe('grid');
-      const expectedSide = Math.max(110, Math.min(180, Math.floor((375 - 6) / 2)));
+      const expectedSide = Math.max(110, Math.min(180, Math.floor((375 - 8) / 2)));
       expect(expectedSide).toBeGreaterThanOrEqual(110);
       const svgs = [...rings.querySelectorAll<SVGSVGElement>('svg')];
       expect(svgs).toHaveLength(2);

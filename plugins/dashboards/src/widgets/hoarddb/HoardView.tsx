@@ -244,12 +244,10 @@ function EngineTile(props: {
   link?: string;
   editing: boolean;
   vertical?: boolean;
-  /** True when the vertical box is too short for all tiles at minRing, so rows scroll naturally. */
-  verticalOverflow?: boolean;
   /** The measured side of the ring in the vertical layout. */
   ringSize?: number;
 }): JSX.Element {
-  const { engine, source, link, editing, vertical, verticalOverflow, ringSize } = props;
+  const { engine, source, link, editing, vertical, ringSize } = props;
   const tk = useTokens();
   const count = engine.countText;
   const body = (
@@ -265,19 +263,13 @@ function EngineTile(props: {
         alignItems: 'center',
         gap: vertical ? '2px' : '3px',
         ...(vertical
-          ? verticalOverflow
-            ? {
-                justifyContent: 'center',
-                boxSizing: 'border-box',
-                minHeight: 0,
-              }
-            : {
-                justifyContent: 'center',
-                height: '100%',
-                boxSizing: 'border-box',
-                minHeight: 0,
-                overflow: 'hidden',
-              }
+          ? {
+              justifyContent: 'center',
+              height: '100%',
+              boxSizing: 'border-box',
+              minHeight: 0,
+              overflow: 'hidden',
+            }
           : {}),
         minWidth: 0,
         p: vertical ? '3px 2px' : '6px 2px',
@@ -389,9 +381,7 @@ export function HoardView(props: {
   // The vertical grid fills the free height, so its measured box sizes the rings.
   const { ref: gridRef, size: box } = useElementSize<HTMLDivElement>();
   const ringSize = vertical ? verticalRingSize(box, model.engines.length) : 0;
-  const verticalOverflow = Boolean(
-    vertical && box.height > 0 && box.height < verticalMinHeight(model.engines.length)
-  );
+  const minGridHeight = vertical ? verticalMinHeight(model.engines.length) : 0;
   return (
     <Box
       data-hoard
@@ -409,20 +399,22 @@ export function HoardView(props: {
         <Box
           ref={gridRef}
           data-hoard-grid
-          data-hoard-overflow={verticalOverflow ? 'true' : undefined}
           sx={{
             display: 'grid',
             gridTemplateColumns: vertical ? '1fr' : 'repeat(auto-fill, minmax(68px, 1fr))',
             gap: '4px',
             // A vertical box spreads its tiles over the whole height, in rows of equal height.
             // `minmax(0, 1fr)` lets a row go below the tile's content height, so six engines
-            // fit a 1 x 15 kiosk box without a scrollbar. When shorter than verticalMinHeight,
-            // fall back to natural row heights so ScrollArea scrolls without clipping labels.
-            alignContent: vertical && !verticalOverflow ? 'stretch' : 'start',
+            // fit a 1 x 15 kiosk box without a scrollbar. Setting `minHeight` to
+            // `verticalMinHeight` lets `ScrollArea` scroll on shorter slots without removing
+            // `height: 100%`, so resizing back to a tall slot grows the rings again.
+            alignContent: vertical ? 'stretch' : 'start',
             ...(vertical
-              ? verticalOverflow
-                ? { gridAutoRows: 'auto' }
-                : { gridAutoRows: 'minmax(0, 1fr)', height: '100%' }
+              ? {
+                  gridAutoRows: 'minmax(0, 1fr)',
+                  height: '100%',
+                  minHeight: minGridHeight > 0 ? `${minGridHeight}px` : undefined,
+                }
               : {}),
             minWidth: 0,
           }}
@@ -435,7 +427,6 @@ export function HoardView(props: {
               link={resolveLink(engine.link, { panelId: 'hoarddb', sourceId })}
               editing={editing}
               vertical={vertical}
-              verticalOverflow={verticalOverflow}
               ringSize={ringSize}
             />
           ))}
