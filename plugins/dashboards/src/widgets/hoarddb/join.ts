@@ -77,6 +77,24 @@ export interface HoardPanels {
 const RANK: Record<PanelStatus, number> = { ok: 0, unknown: 1, warn: 2, crit: 3 };
 export const worse = (a: PanelStatus, b: PanelStatus): PanelStatus => (RANK[b] > RANK[a] ? b : a);
 
+/** Shared health predicate for HoardDB engines across the widget summary, rings, and detail tab. */
+export const isEngineHealthy = (engine: Pick<HoardEngine, 'status'>): boolean =>
+  engine.status === 'ok';
+
+/**
+ * The status colour used to render a ring section. When an engine is not ok and none of its nodes
+ * already carries a non-ok status, the engine-level status is applied to its sections so the ring
+ * does not appear solid green while the summary reports the engine as unhealthy.
+ */
+export function ringSectionStatus(
+  engine: Pick<HoardEngine, 'status' | 'nodes'>,
+  sectionStatus: PanelStatus
+): PanelStatus {
+  if (isEngineHealthy(engine)) return sectionStatus;
+  if (engine.nodes.some(n => n.status !== 'ok')) return sectionStatus;
+  return engine.status;
+}
+
 /** The words for a status in this widget: degraded for a warning and down for a critical status. */
 export const ENGINE_WORD: Record<PanelStatus, string> = {
   ok: 'OK',
@@ -245,8 +263,7 @@ export function joinHoard(panels: HoardPanels): HoardModel {
       // An instance that is not ok makes the engine at least degraded. The row status can say more.
       if (nodes.some(n => n.status !== 'ok')) status = worse(status, 'warn');
     } else {
-      for (const n of nodes)
-        if (n.status === 'warn' || n.status === 'crit') status = worse(status, n.status);
+      for (const n of nodes) if (n.status !== 'ok') status = worse(status, n.status);
     }
     const badInstance = nodes.find(n => n.status !== 'ok');
     const badWord = badInstance ? nodeStatusWord(badInstance.status, badInstance.note) : '';
@@ -292,7 +309,7 @@ export function joinHoard(panels: HoardPanels): HoardModel {
     }
   const nodes = Object.keys(nodeStatus).sort((a, b) => a.localeCompare(b));
   const databases = engines.reduce((s, e) => s + (e.databases ?? 0), 0);
-  const healthy = engines.filter(e => e.status === 'ok').length;
+  const healthy = engines.filter(isEngineHealthy).length;
   let status: PanelStatus = engines.length === 0 ? 'unknown' : 'ok';
   let worst: HoardEngine | undefined;
   for (const e of engines) {

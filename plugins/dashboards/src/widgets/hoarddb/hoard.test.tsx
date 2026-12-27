@@ -23,7 +23,14 @@ import {
   verticalMinHeight,
   verticalRingSize,
 } from './HoardView';
-import { countText, engineStatusWord, joinHoard, nodeStatusWord } from './join';
+import {
+  countText,
+  engineStatusWord,
+  isEngineHealthy,
+  joinHoard,
+  nodeStatusWord,
+  ringSectionStatus,
+} from './join';
 
 afterEach(cleanup);
 
@@ -747,5 +754,145 @@ describe('HoardView with the live fields', () => {
     expect(container.querySelector('[data-hoard-summary]')?.textContent).toBe(
       '0 of 1 engines healthy, 14 databases. Worst: postgres degraded'
     );
+  });
+});
+
+describe('HoardDB status consistency (mo-gr15gn)', () => {
+  it('evaluates isEngineHealthy and ringSectionStatus correctly', () => {
+    expect(isEngineHealthy({ status: 'ok' })).toBe(true);
+    expect(isEngineHealthy({ status: 'unknown' })).toBe(false);
+    expect(isEngineHealthy({ status: 'warn' })).toBe(false);
+    expect(isEngineHealthy({ status: 'crit' })).toBe(false);
+
+    const allOk = [
+      { name: 'node-a', status: 'ok' as const, primary: true },
+      { name: 'node-b', status: 'ok' as const, primary: false },
+    ];
+    expect(ringSectionStatus({ status: 'ok', nodes: allOk }, 'ok')).toBe('ok');
+    expect(ringSectionStatus({ status: 'unknown', nodes: allOk }, 'ok')).toBe('unknown');
+    expect(ringSectionStatus({ status: 'warn', nodes: allOk }, 'ok')).toBe('warn');
+    expect(ringSectionStatus({ status: 'crit', nodes: allOk }, 'ok')).toBe('crit');
+
+    const oneBad = [
+      { name: 'node-a', status: 'ok' as const, primary: true },
+      { name: 'node-b', status: 'ok' as const, primary: false },
+      { name: 'node-c', status: 'crit' as const, primary: false },
+    ];
+    expect(ringSectionStatus({ status: 'warn', nodes: oneBad }, 'ok')).toBe('ok');
+    expect(ringSectionStatus({ status: 'warn', nodes: oneBad }, 'crit')).toBe('crit');
+  });
+
+  it('keeps unknown engine ring non-green when all instances report ok', () => {
+    const p = panel('engines', [
+      {
+        label: 'engine-a',
+        status: 'ok',
+        instances: [inst('a-1', 'node-a', 'primary'), inst('a-2', 'node-b', 'standby')],
+      },
+      {
+        label: 'engine-b',
+        status: 'unknown',
+        instances: [inst('b-1', 'node-a', 'primary'), inst('b-2', 'node-b', 'standby')],
+      },
+      {
+        label: 'engine-c',
+        status: 'ok',
+        instances: [inst('c-1', 'node-a', 'single')],
+      },
+    ]);
+    const m = joinHoard({ engines: p });
+    expect(m.healthy).toBe(2);
+    expect(m.engines[1].status).toBe('unknown');
+    expect(m.engines[1].nodes.every(n => n.status === 'ok')).toBe(true);
+
+    const { container } = view(m, undefined, true);
+    expect(container.querySelector('[data-hoard-summary]')?.textContent).toBe('2 of 3 ok');
+
+    const unknownSegs = [
+      ...container.querySelectorAll('[data-engine="engine-b"] [data-section]'),
+    ];
+    expect(unknownSegs).toHaveLength(2);
+    for (const seg of unknownSegs) {
+      expect(seg.getAttribute('data-section-status')).toBe('unknown');
+      expect(seg.getAttribute('opacity')).toBe('0.55');
+      expect(seg.getAttribute('fill')).not.toMatch(/#2e7d32|#66bb6a/i);
+      expect(seg.querySelector('title')?.textContent).toContain('status ok');
+      expect(seg.querySelector('title')?.textContent).toContain('engine status unknown');
+    }
+
+    const greenRingCount = [...container.querySelectorAll('[data-engine]')].filter(tile => {
+      const segs = [...tile.querySelectorAll('[data-section]')];
+      return segs.length > 0 && segs.every(s => s.getAttribute('data-section-status') === 'ok');
+    }).length;
+    expect(greenRingCount).toBe(m.healthy);
+  });
+
+  it('keeps healthy peer segments green when another instance is degraded', () => {
+    const p = panel('engines', [
+      {
+        label: 'engine-a',
+        status: 'warn',
+        instances: [
+          inst('a-1', 'node-a', 'primary', 'ok'),
+          inst('a-2', 'node-b', 'standby', 'ok'),
+          inst('a-3', 'node-c', 'standby', 'crit', 'replication stopped'),
+        ],
+      },
+    ]);
+    const { container } = view(joinHoard({ engines: p }));
+    const segs = [...container.querySelectorAll('[data-engine="engine-a"] [data-section]')];
+    expect(segs.map(s => s.getAttribute('data-section-status'))).toEqual(['ok', 'ok', 'crit']);
+    expect(segs[0].querySelector('title')?.textContent).not.toContain('engine status');
+  });
+
+  it('renders engine-level warn and crit rings in the engine colour when all instances report ok', () => {
+    const p = panel('engines', [
+      {
+        label: 'engine-warn',
+        status: 'warn',
+        instances: [inst('w-1', 'node-a', 'primary'), inst('w-2', 'node-b', 'standby')],
+      },
+      {
+        label: 'engine-crit',
+        status: 'crit',
+        instances: [inst('c-1', 'node-a', 'single')],
+      },
+    ]);
+    const { container } = view(joinHoard({ engines: p }));
+    const warnSegs = [
+      ...container.querySelectorAll('[data-engine="engine-warn"] [data-section]'),
+    ];
+    expect(warnSegs.map(s => s.getAttribute('data-section-status'))).toEqual(['warn', 'warn']);
+    for (const seg of warnSegs) {
+      expect(seg.getAttribute('fill')).not.toMatch(/#2e7d32|#66bb6a/i);
+      expect(seg.getAttribute('opacity')).toBe('1');
+    }
+
+    const critSegs = [
+      ...container.querySelectorAll('[data-engine="engine-crit"] [data-section]'),
+    ];
+    expect(critSegs.map(s => s.getAttribute('data-section-status'))).toEqual(['crit']);
+    expect(critSegs[0].getAttribute('fill')).not.toMatch(/#2e7d32|#66bb6a/i);
+    expect(critSegs[0].getAttribute('opacity')).toBe('1');
+  });
+
+  it('propagates an unknown node status to the engine in the non-instance join path', () => {
+    const m = joinHoard({
+      engines: panel('engines', [
+        { label: 'engine-a', detail: 'single, 2 instances', value: '2 dbs', status: 'ok' },
+      ]),
+      clusters: panel('clusters', [
+        { label: 'engine-a', detail: 'nodes node-a, node-b, home node-a', value: '2/2', status: 'ok' },
+      ]),
+      replication: panel('replication', [
+        { label: 'engine-a/rep-1', detail: 'node node-b', value: 'pending', status: 'unknown' },
+      ]),
+    });
+    const eng = m.engines[0];
+    expect(eng.fromInstances).toBe(false);
+    expect(eng.nodes.find(n => n.name === 'node-b')?.status).toBe('unknown');
+    expect(eng.status).toBe('unknown');
+    expect(isEngineHealthy(eng)).toBe(false);
+    expect(m.healthy).toBe(0);
   });
 });

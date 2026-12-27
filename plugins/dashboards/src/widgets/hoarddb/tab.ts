@@ -13,7 +13,7 @@
  */
 import type { PanelModel, PanelRow, PanelRowIcon, PanelStatus } from '../panels/model';
 import { bySeverity } from '../panels/tokens';
-import { ENGINE_WORD, type HoardNode, joinHoard, worse } from './join';
+import { ENGINE_WORD, type HoardNode, isEngineHealthy, joinHoard, worse } from './join';
 
 /** The ids of the panels that the HoardDB tab reads. */
 export const TAB_PANELS = [
@@ -231,7 +231,7 @@ export function detailSummary(rows: ReadonlyArray<DetailRow>): {
   text: string;
   status: PanelStatus;
 } {
-  const bad = rows.filter(r => r.status !== 'ok');
+  const bad = rows.filter(r => !isEngineHealthy(r));
   const status = rows.length === 0 ? 'unknown' : worstOf(rows);
   if (rows.length === 0) return { text: 'No engines', status };
   if (bad.length === 0) return { text: `${rows.length} of ${rows.length} engines healthy`, status };
