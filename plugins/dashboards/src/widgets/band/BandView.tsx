@@ -204,7 +204,15 @@ const GRID = [
   'minmax(0, 0.8fr)',
 ].join(' ');
 
-function NodeRow({ n, colours }: { n: NodeLines; colours: NodeColours }): JSX.Element {
+function NodeRow({
+  n,
+  colours,
+  stacked = false,
+}: {
+  n: NodeLines;
+  colours: NodeColours;
+  stacked?: boolean;
+}): JSX.Element {
   return (
     <Box
       component="li"
@@ -214,8 +222,8 @@ function NodeRow({ n, colours }: { n: NodeLines; colours: NodeColours }): JSX.El
         gridTemplateColumns: GRID,
         columnGap: '8px',
         alignItems: 'center',
-        flex: '1 1 0',
-        minHeight: 0,
+        flex: stacked ? 'none' : '1 1 0',
+        ...(stacked ? { py: '4px' } : { minHeight: 0 }),
         borderBottom: 1,
         borderColor: 'divider',
         '&:last-of-type': { borderBottom: 0 },
@@ -293,6 +301,8 @@ export interface BandViewProps {
 }
 
 const GAP = 6;
+const STACKED_RING_GAP = 8;
+export const BAND_STACK_WIDTH = 680;
 
 /** The side of one ring when `count` rings share the box, on one row or in a grid. */
 export function bandRingSize(width: number, height: number, count: number): number {
@@ -519,14 +529,23 @@ export function BandView({
     );
   }
 
+  const stacked = !kiosk && box.size.width > 0 && box.size.width < BAND_STACK_WIDTH;
   const leftWidth = Math.max(380, Math.min(560, Math.round(box.size.width * 0.34)));
-  const ringSide = Math.max(
-    0,
-    Math.min(
-      box.size.height,
-      Math.floor((box.size.width - leftWidth - GAP * specs.length) / specs.length)
-    )
-  );
+  const ringSide = stacked
+    ? Math.max(
+        110,
+        Math.min(
+          180,
+          Math.floor((box.size.width - STACKED_RING_GAP) / (visible.length === 1 ? 1 : 2))
+        )
+      )
+    : Math.max(
+        0,
+        Math.min(
+          box.size.height,
+          Math.floor((box.size.width - leftWidth - GAP * specs.length) / specs.length)
+        )
+      );
   const keyEntries: Array<[string, React.ReactNode]> = [
     ['Kubernetes', <LegendSwatch key="k" colour={colours.baseColour(KUBERNETES_KEY)} />],
     ['System', <LegendSwatch key="s" colour={colours.baseColour(SYSTEM_KEY)} />],
@@ -537,25 +556,82 @@ export function BandView({
   ];
   const podsTotal = data.pods?.nodes.reduce((s, n) => s + n.running + n.pending + n.other, 0);
   const slots = data.pods?.nodes.reduce((s, n) => s + (n.allocatable ?? 0), 0);
+  const nodeTable = (
+    <>
+      <Box
+        data-band-head
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: GRID,
+          columnGap: '8px',
+          flex: 'none',
+          fontSize: 11,
+          lineHeight: '14px',
+          fontWeight: 700,
+          color: 'text.secondary',
+          borderBottom: 1,
+          borderColor: 'divider',
+        }}
+      >
+        <span>Node</span>
+        {COLUMNS.map(c => (
+          <Box key={c} component="span" sx={{ textAlign: 'right' }}>
+            {c}
+          </Box>
+        ))}
+      </Box>
+      <Box
+        component="ul"
+        aria-label="Nodes"
+        sx={{
+          listStyle: 'none',
+          m: 0,
+          p: 0,
+          flex: stacked ? 'none' : '1 1 0',
+          ...(stacked ? {} : { minHeight: 0, overflow: kiosk ? 'hidden' : 'auto' }),
+          display: 'flex',
+          flexDirection: 'column',
+        }}
+      >
+        {lines.map(n => (
+          <NodeRow key={n.name} n={n} colours={colours} stacked={stacked} />
+        ))}
+      </Box>
+    </>
+  );
   return (
     <Box
       ref={box.ref}
       data-usage-pair
       data-layout="band"
+      data-band-stacked={stacked ? 'true' : undefined}
+      tabIndex={stacked ? 0 : undefined}
+      role={stacked ? 'region' : undefined}
+      aria-label={stacked ? 'Resources summary' : undefined}
       sx={{
         display: 'flex',
+        flexDirection: stacked ? 'column' : 'row',
         alignItems: 'stretch',
-        gap: `${GAP}px`,
+        gap: stacked ? '12px' : `${GAP}px`,
         height: '100%',
         width: '100%',
+        ...(stacked
+          ? {
+              overflowY: 'auto',
+              overflowX: 'hidden',
+              overscrollBehavior: 'contain',
+              minHeight: 0,
+            }
+          : {}),
       }}
     >
       <Box
         data-band-list
         sx={{
-          width: leftWidth,
+          width: stacked ? '100%' : leftWidth,
           flex: 'none',
           minHeight: 0,
+          ...(stacked ? { minWidth: 0 } : {}),
           display: 'flex',
           flexDirection: 'column',
         }}
@@ -582,46 +658,26 @@ export function BandView({
             </Box>
           ))}
         </Box>
-        <Box
-          data-band-head
-          sx={{
-            display: 'grid',
-            gridTemplateColumns: GRID,
-            columnGap: '8px',
-            flex: 'none',
-            fontSize: 11,
-            lineHeight: '14px',
-            fontWeight: 700,
-            color: 'text.secondary',
-            borderBottom: 1,
-            borderColor: 'divider',
-          }}
-        >
-          <span>Node</span>
-          {COLUMNS.map(c => (
-            <Box key={c} component="span" sx={{ textAlign: 'right' }}>
-              {c}
+        {stacked ? (
+          <Box
+            data-band-scroll
+            tabIndex={0}
+            role="region"
+            aria-label="Nodes table"
+            sx={{
+              overflowX: 'auto',
+              overscrollBehavior: 'contain',
+              minWidth: 0,
+              touchAction: 'pan-x pan-y',
+            }}
+          >
+            <Box sx={{ minWidth: 440, display: 'flex', flexDirection: 'column' }}>
+              {nodeTable}
             </Box>
-          ))}
-        </Box>
-        <Box
-          component="ul"
-          aria-label="Nodes"
-          sx={{
-            listStyle: 'none',
-            m: 0,
-            p: 0,
-            flex: '1 1 0',
-            minHeight: 0,
-            overflow: kiosk ? 'hidden' : 'auto',
-            display: 'flex',
-            flexDirection: 'column',
-          }}
-        >
-          {lines.map(n => (
-            <NodeRow key={n.name} n={n} colours={colours} />
-          ))}
-        </Box>
+          </Box>
+        ) : (
+          nodeTable
+        )}
         <Box
           data-band-foot
           sx={{
@@ -642,13 +698,24 @@ export function BandView({
       </Box>
       <Box
         data-band-rings
-        sx={{
-          flex: '1 1 0',
-          minWidth: 0,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-around',
-        }}
+        sx={
+          stacked
+            ? {
+                flex: 'none',
+                display: 'grid',
+                gridTemplateColumns:
+                  visible.length === 1 ? '1fr' : 'repeat(2, minmax(0, 1fr))',
+                justifyItems: 'center',
+                gap: `${STACKED_RING_GAP}px`,
+              }
+            : {
+                flex: '1 1 0',
+                minWidth: 0,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-around',
+              }
+        }
       >
         {visible.map(v => ringBox(v.s, v.d, v.z, ringSide))}
       </Box>

@@ -109,6 +109,20 @@ export const VERTICAL = {
 } as const;
 
 /**
+ * The minimum height needed to show `count` vertical tiles at `VERTICAL.minRing` without clipping
+ * their labels. When the measured box is shorter, the grid scrolls inside `ScrollArea`.
+ */
+export function verticalMinHeight(count: number): number {
+  if (count <= 0) return 0;
+  const tile =
+    VERTICAL.minRing +
+    2 * VERTICAL.padY +
+    2 * VERTICAL.inner +
+    Math.ceil(2 * VERTICAL.fontSize * VERTICAL.lineHeight);
+  return count * tile + VERTICAL.gap * Math.max(0, count - 1);
+}
+
+/**
  * The side of one square ring in the vertical layout. The ring fills the tile: it is the smaller of
  * the free width and the free height of one tile, after the padding, the gaps and the two label
  * lines (name and count). A taller or wider box gives a bigger ring. Width and height are equal.
@@ -367,6 +381,7 @@ export function HoardView(props: {
   // The vertical grid fills the free height, so its measured box sizes the rings.
   const { ref: gridRef, size: box } = useElementSize<HTMLDivElement>();
   const ringSize = vertical ? verticalRingSize(box, model.engines.length) : 0;
+  const minGridHeight = vertical ? verticalMinHeight(model.engines.length) : 0;
   return (
     <Box
       data-hoard
@@ -390,9 +405,17 @@ export function HoardView(props: {
             gap: '4px',
             // A vertical box spreads its tiles over the whole height, in rows of equal height.
             // `minmax(0, 1fr)` lets a row go below the tile's content height, so six engines
-            // fit a 1 x 15 kiosk box without a scrollbar.
+            // fit a 1 x 15 kiosk box without a scrollbar. Setting `minHeight` to
+            // `verticalMinHeight` lets `ScrollArea` scroll on shorter slots without removing
+            // `height: 100%`, so resizing back to a tall slot grows the rings again.
             alignContent: vertical ? 'stretch' : 'start',
-            ...(vertical ? { gridAutoRows: 'minmax(0, 1fr)', height: '100%' } : {}),
+            ...(vertical
+              ? {
+                  gridAutoRows: 'minmax(0, 1fr)',
+                  height: '100%',
+                  minHeight: minGridHeight > 0 ? `${minGridHeight}px` : undefined,
+                }
+              : {}),
             minWidth: 0,
           }}
         >

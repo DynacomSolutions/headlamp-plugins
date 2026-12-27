@@ -1,5 +1,5 @@
 import { createTheme, ThemeProvider } from '@mui/material/styles';
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import React from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -15,7 +15,14 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
 
 import { LinkContext } from '../../links';
 import { parsePanel } from '../panels/model';
-import { engineTitle, HoardView, sectionsOf, VERTICAL, verticalRingSize } from './HoardView';
+import {
+  engineTitle,
+  HoardView,
+  sectionsOf,
+  VERTICAL,
+  verticalMinHeight,
+  verticalRingSize,
+} from './HoardView';
 import { countText, engineStatusWord, joinHoard, nodeStatusWord } from './join';
 
 afterEach(cleanup);
@@ -249,6 +256,117 @@ describe('vertical ring size', () => {
         expect(getComputedStyle(r).height).toBe(getComputedStyle(r).width);
       }
     } finally {
+      if (w) Object.defineProperty(HTMLElement.prototype, 'clientWidth', w);
+      if (h) Object.defineProperty(HTMLElement.prototype, 'clientHeight', h);
+    }
+  });
+  it('sets minHeight on vertical grid and recovers ring size on short-to-tall resize', () => {
+    expect(verticalMinHeight(0)).toBe(0);
+    const tileMin =
+      VERTICAL.minRing +
+      2 * VERTICAL.padY +
+      2 * VERTICAL.inner +
+      Math.ceil(2 * VERTICAL.fontSize * VERTICAL.lineHeight);
+    expect(verticalMinHeight(1)).toBe(tileMin);
+    expect(verticalMinHeight(2)).toBe(2 * tileMin + VERTICAL.gap);
+    expect(verticalMinHeight(6)).toBe(6 * tileMin + 5 * VERTICAL.gap);
+
+    const sixEngines = panel('engines', [
+      { label: 'postgres', detail: 'cnpg, 1 instances', value: '1 db' },
+      { label: 'kv', detail: 'kv, 1 instances', value: '-' },
+      { label: 'queue', detail: 'queue, 1 instances', value: '-' },
+      { label: 'search', detail: 'search, 1 instances', value: '-' },
+      { label: 'vector', detail: 'vector, 1 instances', value: '-' },
+      { label: 'cache', detail: 'cache, 1 instances', value: '-' },
+    ]);
+    const sixModel = joinHoard({ engines: sixEngines });
+    const w = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+    const h = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+    const origRO = globalThis.ResizeObserver;
+    let measuredHeight = 300;
+    const observers: Array<() => void> = [];
+    class FakeResizeObserver {
+      private cb: ResizeObserverCallback;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = cb;
+      }
+      observe() {
+        observers.push(() =>
+          this.cb(
+            [{ contentRect: { width: 145, height: measuredHeight } } as ResizeObserverEntry],
+            this as unknown as ResizeObserver
+          )
+        );
+      }
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = FakeResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+        configurable: true,
+        get: () => 145,
+      });
+      Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+        configurable: true,
+        get: () => measuredHeight,
+      });
+      const { container } = view(sixModel, undefined, true);
+      const grid = container.querySelector('[data-hoard-grid]') as HTMLElement;
+      expect(getComputedStyle(grid).gridAutoRows).toBe('minmax(0, 1fr)');
+      expect(getComputedStyle(grid).height).toBe('100%');
+      expect(getComputedStyle(grid).minHeight).toBe(`${verticalMinHeight(6)}px`);
+      const shortRings = [...container.querySelectorAll<HTMLElement>('[data-hoard-ring]')];
+      expect(shortRings).toHaveLength(6);
+      expect(shortRings[0].style.width || getComputedStyle(shortRings[0]).width).toBe(
+        `${VERTICAL.minRing}px`
+      );
+
+      // Resize the same mounted instance from short (300 px) to tall (700 px).
+      measuredHeight = 700;
+      act(() => {
+        for (const fire of observers) fire();
+      });
+      const tallExpected = verticalRingSize({ width: 145, height: 700 }, 6);
+      expect(tallExpected).toBeGreaterThan(VERTICAL.minRing);
+      const tallRings = [...container.querySelectorAll<HTMLElement>('[data-hoard-ring]')];
+      expect(tallRings[0].style.width || getComputedStyle(tallRings[0]).width).toBe(
+        `${tallExpected}px`
+      );
+      expect(getComputedStyle(grid).height).toBe('100%');
+      expect(getComputedStyle(grid).minHeight).toBe(`${verticalMinHeight(6)}px`);
+      cleanup();
+
+      // Verify 1-engine and 2-engine short slots stay stable with minHeight.
+      for (const [count, slotH] of [
+        [1, 50],
+        [2, 100],
+      ] as const) {
+        measuredHeight = slotH;
+        const smallModel = joinHoard({
+          engines: panel(
+            'engines',
+            Array.from({ length: count }, (_, i) => ({
+              label: `eng-${i + 1}`,
+              detail: 'kv, 1 instances',
+              value: '1 db',
+            }))
+          ),
+        });
+        const mounted = view(smallModel, undefined, true);
+        const smallGrid = mounted.container.querySelector('[data-hoard-grid]') as HTMLElement;
+        expect(getComputedStyle(smallGrid).height).toBe('100%');
+        expect(getComputedStyle(smallGrid).gridAutoRows).toBe('minmax(0, 1fr)');
+        expect(getComputedStyle(smallGrid).minHeight).toBe(`${verticalMinHeight(count)}px`);
+        const rings = [...mounted.container.querySelectorAll<HTMLElement>('[data-hoard-ring]')];
+        expect(rings).toHaveLength(count);
+        expect(rings[0].style.width || getComputedStyle(rings[0]).width).toBe(
+          `${VERTICAL.minRing}px`
+        );
+        cleanup();
+      }
+    } finally {
+      globalThis.ResizeObserver = origRO;
       if (w) Object.defineProperty(HTMLElement.prototype, 'clientWidth', w);
       if (h) Object.defineProperty(HTMLElement.prototype, 'clientHeight', h);
     }
