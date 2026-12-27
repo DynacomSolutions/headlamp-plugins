@@ -18,7 +18,13 @@ import { StatusMark } from '../panels/StatusMark';
 import { useTokens } from '../panels/tokens';
 import { useElementSize } from '../promql/useElementSize';
 import { arcPath, TAU } from '../sunburst/geometry';
-import { engineStatusWord, type HoardEngine, type HoardModel, nodeStatusWord } from './join';
+import {
+  engineStatusWord,
+  type HoardEngine,
+  type HoardModel,
+  nodeStatusWord,
+  ringSectionStatus,
+} from './join';
 
 /** The ring, in the units of its 100 by 100 view box. */
 export const RING = { outer: 46, inner: 35, gap: 0.07 } as const;
@@ -181,20 +187,29 @@ function EngineRing(props: {
           <title>{engineTitle(engine)}</title>
         </circle>
         {sections.length === 0 && <path d={arcPath(RING.inner, RING.outer, 0, TAU)} fill={track} />}
-        {sections.map(s => (
-          <path
-            key={`${s.instance ?? ''}/${s.node}`}
-            data-section={s.node}
-            data-instance={s.instance}
-            data-section-status={s.status}
-            data-primary={s.primary ? '' : undefined}
-            d={s.path}
-            fill={tk.status[s.status]}
-            opacity={s.status === 'unknown' ? 0.55 : 1}
-          >
-            <title>{sectionTitle(engine, s)}</title>
-          </path>
-        ))}
+        {sections.map(s => {
+          const displayStatus = ringSectionStatus(engine, s.status);
+          return (
+            <path
+              key={`${s.instance ?? ''}/${s.node}`}
+              data-section={s.node}
+              data-instance={s.instance}
+              data-section-status={displayStatus}
+              data-primary={s.primary ? '' : undefined}
+              d={s.path}
+              fill={tk.status[displayStatus]}
+              opacity={displayStatus === 'unknown' ? 0.55 : 1}
+            >
+              <title>
+                {displayStatus !== s.status
+                  ? `${sectionTitle(engine, s)} (engine status ${engineStatusWord(
+                      engine
+                    ).toLowerCase()})`
+                  : sectionTitle(engine, s)}
+              </title>
+            </path>
+          );
+        })}
         {sections
           .filter(s => s.primary)
           .map(s => (
