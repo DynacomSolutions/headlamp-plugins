@@ -16,7 +16,7 @@ vi.mock('@kinvolk/headlamp-plugin/lib', () => ({
 import { BAND_QUERIES, samplesOf } from './data';
 import { gpuModel, gpuQuantity, gpuQueueTrack, podGpus } from './gpu';
 import { bandOrder, nodeLines } from './lines';
-import { ipv4Capacity, nodeIpCapacity, podsModel } from './pods';
+import { ipv4Capacity, nodeIpCapacity, podQuantity, podsModel } from './pods';
 import {
   apfsContainer,
   distinctFilesystems,
@@ -182,6 +182,33 @@ describe('pods', () => {
       ipUsed: 2,
     });
     expect(m.nodes[1]).toMatchObject({ running: 0, pending: 0, ipCapacity: undefined });
+  });
+  it('parses Kubernetes quantity strings for allocatable pods', () => {
+    expect(podQuantity('110')).toBe(110);
+    expect(podQuantity('2k')).toBe(2000);
+    expect(podQuantity('1.5k')).toBe(1500);
+    expect(podQuantity('1Ki')).toBe(1024);
+    expect(podQuantity('2e3')).toBe(2000);
+    expect(podQuantity('2E3')).toBe(2000);
+    expect(podQuantity('0')).toBe(0);
+    expect(podQuantity('  110  ')).toBe(110);
+    expect(podQuantity('')).toBeUndefined();
+    expect(podQuantity('-5')).toBeUndefined();
+    expect(podQuantity('abc')).toBeUndefined();
+    expect(podQuantity('2m')).toBeUndefined();
+    expect(podQuantity(undefined)).toBeUndefined();
+  });
+  it('shows allocatable pods in SI quantity format as used/total in nodeLines', () => {
+    const pods = podsModel(
+      [{ metadata: { name: 'worker-1' }, status: { allocatable: { pods: '2k' } } }],
+      [
+        { spec: { nodeName: 'worker-1' }, status: { phase: 'Running' } },
+        { spec: { nodeName: 'worker-1' }, status: { phase: 'Pending' } },
+      ]
+    );
+    expect(pods.nodes[0]?.allocatable).toBe(2000);
+    const lines = nodeLines(['worker-1'], { pods });
+    expect(lines[0].pods?.text).toBe('2/2000');
   });
   it('computes the pod IP capacity of IPv4 ranges only', () => {
     expect(ipv4Capacity('198.51.100.0/24')).toBe(253);

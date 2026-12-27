@@ -58,15 +58,47 @@ export interface PodsModel {
   unassignedPending: number;
 }
 
+const QUANTITY_MULTIPLIERS: Record<string, number> = {
+  k: 1e3,
+  M: 1e6,
+  G: 1e9,
+  T: 1e12,
+  P: 1e15,
+  E: 1e18,
+  Ki: 1024,
+  Mi: 1024 ** 2,
+  Gi: 1024 ** 3,
+  Ti: 1024 ** 4,
+  Pi: 1024 ** 5,
+  Ei: 1024 ** 6,
+};
+
+/**
+ * Parse a Kubernetes resource Quantity string for whole pod counts.
+ * Supports plain non-negative integers, decimals, scientific notation,
+ * decimal SI suffixes (k..E), and binary suffixes (Ki..Ei).
+ * Returns undefined for negative, non-finite, unknown-suffix, or non-string values.
+ */
+export function podQuantity(raw: unknown): number | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  const m = /^(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(Ki|Mi|Gi|Ti|Pi|Ei|[kMGTPE])?$/.exec(trimmed);
+  if (!m) return undefined;
+  const base = Number(m[1]);
+  const mult = m[2] ? QUANTITY_MULTIPLIERS[m[2]] : 1;
+  const value = base * mult;
+  if (!Number.isFinite(value) || value < 0) return undefined;
+  return Math.floor(value);
+}
+
 export function podsModel(nodes: RawNode[], pods: RawPod[]): PodsModel {
   const rows = new Map<string, NodePods>();
   for (const n of nodes) {
     const node = n.metadata?.name;
     if (!node) continue;
-    const raw = n.status?.allocatable?.pods;
     rows.set(node, {
       node,
-      allocatable: raw && /^\d+$/.test(raw) ? Number(raw) : undefined,
+      allocatable: podQuantity(n.status?.allocatable?.pods),
       running: 0,
       pending: 0,
       other: 0,
